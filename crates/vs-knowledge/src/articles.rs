@@ -184,7 +184,7 @@ mod tests {
     #[test]
     fn library_is_present_and_searchable() {
         let all = all();
-        assert!(all.len() >= 12, "only {} articles", all.len());
+        assert!(all.len() >= 33, "only {} articles", all.len());
         for a in &all {
             assert!(
                 !a.title.is_empty() && !a.summary.is_empty(),
