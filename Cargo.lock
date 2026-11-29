@@ -5085,6 +5085,8 @@ dependencies = [
  "vs-kernel",
  "vs-parts",
  "vs-render",
+ "vs-scene",
+ "vs-texture",
 ]
 
 [[package]]

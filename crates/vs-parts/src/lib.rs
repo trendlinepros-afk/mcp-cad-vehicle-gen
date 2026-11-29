@@ -6,6 +6,7 @@ pub mod custom;
 pub mod details;
 pub mod excavator;
 pub mod interior;
+pub mod smooth;
 
 pub use builder::{srgb_to_linear, BuildError};
 

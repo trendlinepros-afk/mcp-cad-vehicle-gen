@@ -5,9 +5,7 @@
 use vs_kernel::Kernel;
 use vs_scene::{Anchor, Hose, Joint};
 
-use crate::builder::{
-    ball, block, block_at, pin_y, rod_x, soften, tube, BuildResult, Ctx, NodeBuilder,
-};
+use crate::builder::{ball, block, block_at, pin_y, rod_x, tube, BuildResult, Ctx, NodeBuilder};
 
 /// Standard handrail: 42 mm tube, posts at every point, top rail at 1.0 m
 /// and a knee rail at 0.5 m.
@@ -116,8 +114,30 @@ pub fn mirror<K: Kernel>(
             0.012,
         )?,
     );
-    let shell = block_at(k, centre, [d, w, h], yaw)?;
-    nb.add(housing_material, soften(k, shell, 0.012));
+    // Moulded shell: generous radius, back bowed out like a real housing.
+    {
+        use crate::smooth::{place, rounded, Soft};
+        let rot = glam::Quat::from_rotation_z(yaw as f32)
+            * glam::Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
+        let at = glam::Vec3::new(centre[0] as f32, centre[1] as f32, centre[2] as f32);
+        // Local z (the crowned face) points along +X of the housing: its back.
+        nb.add_mesh(
+            housing_material,
+            place(
+                rounded(
+                    [h as f32, w as f32, d as f32],
+                    Soft {
+                        radius: 0.022,
+                        crown: 0.012,
+                        bulge: 0.0,
+                        step: 0.04,
+                    },
+                ),
+                rot,
+                at,
+            ),
+        );
+    }
     // Glass set into the rear face, inside a thin bezel.
     let (s, c) = (sy, cy);
     let off = -d / 2.0 - 0.001;
@@ -133,30 +153,84 @@ pub fn mirror<K: Kernel>(
     Ok(())
 }
 
-/// Work light: housing with a lens on its front face, aimed along `yaw`.
+/// LED work light aimed along `yaw`: a moulded housing with cooling fins on
+/// the back, a recessed lens behind a bezel, held by a U bracket on a stem
+/// that ends in a mounting plate at `mount` (a point on the machine's
+/// surface), so it never floats.
+#[allow(clippy::too_many_arguments)]
 pub fn work_light<K: Kernel>(
-    k: &mut K,
+    _k: &mut K,
     nb: &mut NodeBuilder,
     housing_material: usize,
     lens_material: usize,
     c: [f64; 3],
     yaw: f64,
     size: f64,
+    mount: [f64; 3],
 ) -> BuildResult<()> {
-    nb.add(
+    use crate::smooth::{place, rounded, sweep, Soft};
+    use glam::{Quat, Vec3};
+    let s = size as f32;
+    let rot = Quat::from_rotation_z(yaw as f32);
+    let at = Vec3::new(c[0] as f32, c[1] as f32, c[2] as f32);
+    let p = |x: f32, y: f32, z: f32| at + rot * Vec3::new(x, y, z);
+    let (d, w, h) = (s * 0.45, s, s * 0.72);
+    nb.add_mesh(
         housing_material,
-        block_at(k, c, [size * 0.6, size, size * 0.75], yaw)?,
+        place(rounded([d, w, h], Soft::round(s * 0.11)), rot, at),
     );
-    let (s, co) = yaw.sin_cos();
-    let off = size * 0.3 + 0.003;
-    nb.add(
+    // Fins on the back.
+    for i in 0..6 {
+        let z = -h * 0.36 + h * 0.72 * i as f32 / 5.0;
+        nb.add_mesh(
+            housing_material,
+            place(
+                rounded([s * 0.12, w * 0.86, s * 0.035], Soft::round(s * 0.012)),
+                rot,
+                p(-d * 0.5 - s * 0.04, 0.0, z),
+            ),
+        );
+    }
+    // Bezel ring and lens.
+    nb.add_mesh(
+        housing_material,
+        place(
+            rounded([s * 0.04, w * 0.96, h * 0.92], Soft::round(s * 0.09)),
+            rot,
+            p(d * 0.5, 0.0, 0.0),
+        ),
+    );
+    nb.add_mesh(
         lens_material,
-        block_at(
-            k,
-            [c[0] + co * off, c[1] + s * off, c[2]],
-            [0.006, size * 0.85, size * 0.6],
-            yaw,
-        )?,
+        place(
+            rounded([s * 0.02, w * 0.84, h * 0.76], Soft::round(s * 0.07)),
+            rot,
+            p(d * 0.5 + s * 0.012, 0.0, 0.0),
+        ),
+    );
+    // U bracket round the housing's underside, then a stem to the mount.
+    let yoke = -h * 0.5 - s * 0.08;
+    for y in [-w * 0.5 - s * 0.03, w * 0.5 + s * 0.03] {
+        nb.add_mesh(
+            housing_material,
+            sweep(
+                &[p(0.0, y, 0.0), p(0.0, y, yoke), p(0.0, 0.0, yoke)],
+                false,
+                s * 0.03,
+                10,
+            ),
+        );
+    }
+    let m = Vec3::new(mount[0] as f32, mount[1] as f32, mount[2] as f32);
+    let foot = p(0.0, 0.0, yoke);
+    nb.add_mesh(housing_material, sweep(&[foot, m], false, s * 0.04, 12));
+    nb.add_mesh(
+        housing_material,
+        place(
+            rounded([s * 0.36, s * 0.36, s * 0.36], Soft::round(s * 0.06)),
+            rot,
+            m,
+        ),
     );
     Ok(())
 }

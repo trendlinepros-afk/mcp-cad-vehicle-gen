@@ -212,9 +212,10 @@ pub(crate) fn build<K: Kernel>(
             &mut boom,
             DARK,
             LENS,
-            [lp[0], bw / 2.0 + 0.1, lp[1] + 0.1 * s],
+            [lp[0], bw / 2.0 + 0.12, lp[1] + 0.1 * s],
             0.0,
             0.16,
+            [lp[0], bw / 2.0, lp[1] + 0.1 * s - 0.16 * 0.42],
         )?;
         boom.add(
             DARK,

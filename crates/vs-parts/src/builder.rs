@@ -199,8 +199,13 @@ pub fn post_z<K: Kernel>(
 /// fillet; OpenCascade may refuse a radius on tiny features).
 pub fn soften<K: Kernel>(k: &mut K, shape: ShapeId, radius: f64) -> ShapeId {
     use vs_kernel::EdgeSelector;
-    k.fillet(shape, &EdgeSelector::All, radius)
-        .or_else(|_| k.chamfer(shape, &EdgeSelector::All, radius * 0.7))
+    // Big radii first; smaller if the geometry can't take it; chamfer last.
+    for f in [1.0, 0.6, 0.35] {
+        if let Ok(s) = k.fillet(shape, &EdgeSelector::All, radius * f) {
+            return s;
+        }
+    }
+    k.chamfer(shape, &EdgeSelector::All, radius * 0.3)
         .unwrap_or(shape)
 }
 
@@ -371,6 +376,14 @@ pub fn place<K: Kernel>(k: &mut K, shape: ShapeId, yaw: f64, at: [f64; 3]) -> Bu
         shape
     };
     Ok(k.transform(s, &Transform::translation(at))?)
+}
+
+/// Box from `min` with `size`, edges rounded in proportion to its
+/// thinnest side (frames, posts, rails), so nothing is razor-edged.
+pub fn rblock<K: Kernel>(k: &mut K, min: [f64; 3], size: [f64; 3]) -> BuildResult<ShapeId> {
+    let b = block(k, min, size)?;
+    let r = (size.iter().cloned().fold(f64::MAX, f64::min) * 0.3).min(0.02);
+    Ok(soften(k, b, r))
 }
 
 /// Box centred on `c` with size `size`, turned by `yaw` about Z.

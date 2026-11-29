@@ -12,8 +12,8 @@ use super::{
     TREAD, TRIM,
 };
 use crate::builder::{
-    arc, ball, block, block_at, pin_y, post_z, side_prism, soften, thick_path, top_prism, tube,
-    BuildResult, Ctx, NodeBuilder,
+    arc, ball, block, block_at, pin_y, post_z, rblock, side_prism, soften, thick_path, top_prism,
+    tube, BuildResult, Ctx, NodeBuilder,
 };
 use crate::details::{
     handle, handrail, louvres, mirror, seam_horizontal, seam_vertical, side_louvres, step,
@@ -45,7 +45,7 @@ pub(crate) fn build<K: Kernel>(ctx: &mut Ctx<K>, p: &Params, l: &Layout) -> Buil
         [l.x_cw - 0.05, -hw * 0.98, 0.0],
         [p.upper_front - l.x_cw + 0.05, hw * 1.96, deck_h],
     )?;
-    up.add(PAINT, soften(k, deck, 0.025 * s));
+    up.add(PAINT, soften(k, deck, 0.04 * s));
     // Dark skirt line along the frame's lower edge.
     for side in [-1.0, 1.0] {
         let y = side * hw * 0.98;
@@ -116,7 +116,7 @@ pub(crate) fn build<K: Kernel>(ctx: &mut Ctx<K>, p: &Params, l: &Layout) -> Buil
         [l.x_cw - 0.02, -hw, deck_h],
         [x_eng - l.x_cw + 0.02, 2.0 * hw, house_h],
     )?;
-    up.add(PAINT, soften(k, eng, 0.035 * s));
+    up.add(PAINT, soften(k, eng, 0.08 * s));
     let (hx0, hx1) = (l.x_cw + 0.1 * s, x_eng - 0.35 * s);
     let (hy0, hy1) = (-hw + 0.28 * s, hw - 0.3 * s);
     let hood_h = 0.28 * s;
@@ -127,7 +127,7 @@ pub(crate) fn build<K: Kernel>(ctx: &mut Ctx<K>, p: &Params, l: &Layout) -> Buil
         [hx0 + 0.12 * s, top + hood_h],
     ];
     let hood = side_prism(k, &hood_profile, hy0, hy1 - hy0)?;
-    up.add(PAINT, soften(k, hood, 0.03 * s));
+    up.add(PAINT, soften(k, hood, 0.07 * s));
     // Radiator grille on the hood top (rear half) and the left side.
     louvres(
         k,
@@ -231,7 +231,7 @@ pub(crate) fn build<K: Kernel>(ctx: &mut Ctx<K>, p: &Params, l: &Layout) -> Buil
         [x_eng, -hw, deck_h],
         [p.upper_front - x_eng, l.tank_w, house_h],
     )?;
-    up.add(PAINT, soften(k, tank, 0.035 * s));
+    up.add(PAINT, soften(k, tank, 0.07 * s));
     {
         let x = x_eng + (p.upper_front - x_eng) * 0.45;
         seam_vertical(
@@ -269,9 +269,14 @@ pub(crate) fn build<K: Kernel>(ctx: &mut Ctx<K>, p: &Params, l: &Layout) -> Buil
         &mut up,
         DARK,
         LENS,
-        [p.upper_front + 0.06, -hw + l.tank_w * 0.5, top - 0.18 * s],
+        [p.upper_front + 0.1, -hw + l.tank_w * 0.5, top - 0.18 * s],
         0.0,
         0.16,
+        [
+            p.upper_front,
+            -hw + l.tank_w * 0.5,
+            top - 0.18 * s - 0.16 * 0.42,
+        ],
     )?;
     // Steps up the right side, then a handrail round the top edge.
     let step_y = -hw - 0.14;
@@ -379,15 +384,18 @@ pub(crate) fn build<K: Kernel>(ctx: &mut Ctx<K>, p: &Params, l: &Layout) -> Buil
     // Hollow cab: floor, lower panels, pillars and roof rails, so the
     // interior shows through the glass.
     let fr = 0.055; // pillar section
-    up.add(FRAME, block(k, [cx0, cy0, cz0], [cl, cw_, 0.08])?);
+    up.add(FRAME, rblock(k, [cx0, cy0, cz0], [cl, cw_, 0.08])?);
     for y in [cy0, hw - 0.03] {
         // Lower side panels below the window line.
-        up.add(FRAME, block(k, [cx0, y, cz0], [cl, 0.03, 0.12 * ch])?);
+        up.add(FRAME, rblock(k, [cx0, y, cz0], [cl, 0.03, 0.12 * ch])?);
         // Rear and front-lower corner posts.
-        up.add(FRAME, block(k, [cx0, y - 0.012, cz0], [fr, fr, ch * 0.96])?);
         up.add(
             FRAME,
-            block(k, [cx0 + cl - fr, y - 0.012, cz0], [fr, fr, 0.44 * ch])?,
+            rblock(k, [cx0, y - 0.012, cz0], [fr, fr, ch * 0.96])?,
+        );
+        up.add(
+            FRAME,
+            rblock(k, [cx0 + cl - fr, y - 0.012, cz0], [fr, fr, 0.44 * ch])?,
         );
         // A-pillar along the raked front.
         let pillar = thick_path(
@@ -398,17 +406,20 @@ pub(crate) fn build<K: Kernel>(ctx: &mut Ctx<K>, p: &Params, l: &Layout) -> Buil
             [fr / 2.0, fr / 2.0],
             2,
         );
-        up.add(FRAME, side_prism(k, &pillar, y - 0.012, fr)?);
+        {
+            let pr = side_prism(k, &pillar, y - 0.012, fr)?;
+            up.add(FRAME, soften(k, pr, 0.015));
+        }
         // Roof rail.
         up.add(
             FRAME,
-            block(k, [cx0, y - 0.012, cz0 + ch - fr], [rake_top, fr, fr])?,
+            rblock(k, [cx0, y - 0.012, cz0 + ch - fr], [rake_top, fr, fr])?,
         );
     }
     // Door post on the left, front sill, rear lower panel, window crossbars.
     up.add(
         FRAME,
-        block(
+        rblock(
             k,
             [cx0 + cl * 0.62 - fr / 2.0, hw - 0.04, cz0],
             [fr, fr, ch],
@@ -416,17 +427,17 @@ pub(crate) fn build<K: Kernel>(ctx: &mut Ctx<K>, p: &Params, l: &Layout) -> Buil
     );
     up.add(
         FRAME,
-        block(k, [cx0 + cl - 0.03, cy0, cz0], [0.03, cw_, 0.06 * ch])?,
+        rblock(k, [cx0 + cl - 0.03, cy0, cz0], [0.03, cw_, 0.06 * ch])?,
     );
     up.add(
         FRAME,
-        block(
+        rblock(
             k,
             [cx0 + cl - 0.035, cy0, cz0 + 0.39 * ch],
             [0.035, cw_, 0.05 * ch],
         )?,
     );
-    up.add(FRAME, block(k, [cx0, cy0, cz0], [0.03, cw_, 0.5 * ch])?);
+    up.add(FRAME, rblock(k, [cx0, cy0, cz0], [0.03, cw_, 0.5 * ch])?);
     // Side windows (the door on the left), proud of the frame by 4 mm.
     let win = [
         [cx0 + 0.08, cz0 + 0.12 * ch],
@@ -509,12 +520,35 @@ pub(crate) fn build<K: Kernel>(ctx: &mut Ctx<K>, p: &Params, l: &Layout) -> Buil
         )?,
     );
     // Roof with work lights along its front edge.
-    let roof = block(
-        k,
-        [cx0 - 0.03, cy0 - 0.03, cz0 + ch - 0.01],
-        [rake_top + 0.06, cw_ + 0.06, 0.05],
-    )?;
-    up.add(FRAME, soften(k, roof, 0.015));
+    // Moulded roof: crowned, generous edge radius, with a drip rail.
+    {
+        use crate::smooth::{place, rounded, rounded_rect, sweep, Soft};
+        let (rl, rw) = ((rake_top + 0.07) as f32, (cw_ + 0.07) as f32);
+        let centre = glam::Vec3::new(
+            (cx0 - 0.035) as f32 + rl / 2.0,
+            (cy0 + cw_ / 2.0) as f32,
+            (cz0 + ch + 0.012) as f32,
+        );
+        up.add_mesh(
+            FRAME,
+            place(
+                rounded(
+                    [rl, rw, 0.06],
+                    Soft {
+                        radius: 0.028,
+                        crown: 0.025,
+                        bulge: 0.0,
+                        step: 0.06,
+                    },
+                ),
+                glam::Quat::IDENTITY,
+                centre,
+            ),
+        );
+        let rail = rounded_rect(rl / 2.0 - 0.01, rw / 2.0 - 0.01, 0.03, -0.018, 6);
+        let rail: Vec<glam::Vec3> = rail.into_iter().map(|p| p + centre).collect();
+        up.add_mesh(FRAME, sweep(&rail, true, 0.008, 8));
+    }
     let lights = if cw_ > 1.05 { 4 } else { 2 };
     for i in 0..lights {
         let y = cy0 + cw_ * (i as f64 + 0.5) / lights as f64;
@@ -523,9 +557,10 @@ pub(crate) fn build<K: Kernel>(ctx: &mut Ctx<K>, p: &Params, l: &Layout) -> Buil
             &mut up,
             DARK,
             LENS,
-            [cx0 + rake_top - 0.03, y, cz0 + ch + 0.1],
+            [cx0 + rake_top - 0.06, y, cz0 + ch + 0.04 + 0.16],
             0.0,
             0.13,
+            [cx0 + rake_top - 0.06, y, cz0 + ch + 0.05],
         )?;
     }
     // Falling-object guard: bars in front of the windscreen.
