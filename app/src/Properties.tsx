@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { api, type ExcavatorParams, type Field, type MachineDoc, type Rgb } from "./api";
+import { useState } from "react";
+import { type ExcavatorParams, type Field, type Rgb } from "./api";
 
 const toHex = (c: Rgb) => "#" + c.map((v) => Math.round(v * 255).toString(16).padStart(2, "0")).join("");
 const fromHex = (h: string): Rgb => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255) as Rgb;
@@ -21,10 +21,6 @@ export function Properties({
   params: ExcavatorParams;
   onChange: (p: ExcavatorParams) => void;
 }) {
-  const [presets, setPresets] = useState<{ name: string; machine: MachineDoc }[]>([]);
-  useEffect(() => {
-    api.machinePresets().then(setPresets).catch(() => setPresets([]));
-  }, []);
   const groups = [...new Set(fields.map((f) => f.group)), "Colours"];
   const [group, setGroup] = useState(groups[0]);
   const set = (key: string, value: number | boolean | Rgb) => onChange({ ...params, [key]: value });
@@ -37,27 +33,6 @@ export function Properties({
           </button>
         ))}
       </div>
-      {presets.length > 0 && (
-        <label className="prop preset">
-          <span>Start from</span>
-          <select
-            value=""
-            onChange={(e) => {
-              const p = presets.find((x) => x.name === e.target.value);
-              if (p && p.machine.family === "excavator") onChange(p.machine.params);
-            }}
-          >
-            <option value="" disabled>
-              Machine class…
-            </option>
-            {presets.map((p) => (
-              <option key={p.name} value={p.name}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
       {groups.filter((g) => g === group && g !== "Colours").map((g) => (
         <fieldset key={g}>
           <legend>{g}</legend>

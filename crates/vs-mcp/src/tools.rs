@@ -78,17 +78,26 @@ pub fn list() -> Vec<Value> {
             }),
             &["project", "values"],
         ),
-        tool("apply_spec", "Excavators: set the generator's parameters from the saved spec (typical proportions fill gaps). Returns what was set and why.", json!({ "project": p }), &["project"]),
-        tool("get_machine", "The project's parametric machine (family and parameters, or custom parts).", json!({ "project": p }), &["project"]),
-        tool("machine_fields", "Excavator parameters with their limits, and the class presets.", json!({}), &[]),
-        tool("set_machine_params", "Excavators: change parameters (merged into the current ones), then rebuild to check they're valid.",
-            json!({ "project": p, "params": { "type": "object", "description": "Any subset of the excavator parameters (see machine_fields)." } }), &["project", "params"]),
-        tool("use_preset", "Excavators: start from a class preset (see machine_fields).", json!({ "project": p, "preset": { "type": "string" } }), &["project", "preset"]),
+        tool("get_machine", "The project's machine as you designed it (materials, parts, tracks, cylinders).", json!({ "project": p }), &["project"]),
+        tool("set_machine_params", "Only for older projects made with the retired excavator generator: change their parameters. Every new model is designed from scratch with set_custom_machine.",
+            json!({ "project": p, "params": { "type": "object" } }), &["project", "params"]),
         tool(
             "set_custom_machine",
-            "Any equipment: replace the project's machine with a custom assembly of CAD parts. Parts: box{size}, cylinder{radius,length,axis}, sphere{radius}, extrude{points,thickness,axis}, tube{from,to,radius}; each with position, rotation_deg, material, fillet (edge radius), optional parent (listed earlier), optional hinge{axis,min_deg,max_deg,default_deg} for moving parts, and contacts[{with, kind: pin{point,radius} | slides | meshes}] for real-life overlaps only. HARD RULES checked on every save: no part may pass through another at rest or at any hinge limit (hinge ranges are stopped where parts would meet), and every piece must touch the machine the way the real part is fastened (brackets, bolts, welds, hinge pins reaching the frame); a model that breaks them is refused. Materials: name, color (sRGB 0-1), roughness, metallic, opacity, wear. Metres, X forward, Y left, Z up.",
-            json!({ "project": p, "machine": { "type": "object", "properties": { "materials": { "type": "array" }, "parts": { "type": "array" } }, "required": ["materials", "parts"] } }),
+            CUSTOM_MACHINE_DOC,
+            json!({ "project": p, "machine": { "type": "object", "properties": {
+                "materials": { "type": "array" }, "parts": { "type": "array" }, "tracks": { "type": "array" },
+                "cylinders": { "type": "array" }, "condition": { "type": "number" } }, "required": ["materials", "parts"] } }),
             &["project", "machine"],
+        ),
+        tool(
+            "edit_custom_machine",
+            "Change part of the machine without resending all of it (for long builds). upsert_* replace items with the same name in place, or append new ones (a new part's parent must already exist or come earlier in the list); remove deletes parts, tracks or cylinders by name (remove a part's children too). The whole machine is rebuilt and checked against the hard rules; a change that breaks them is refused and nothing is saved. Same part format as set_custom_machine.",
+            json!({ "project": p,
+                "upsert_materials": { "type": "array" }, "upsert_parts": { "type": "array" },
+                "upsert_tracks": { "type": "array" }, "upsert_cylinders": { "type": "array" },
+                "remove": { "type": "array", "items": { "type": "string" } },
+                "condition": { "type": "number" } }),
+            &["project"],
         ),
         tool(
             "render_view",
@@ -251,19 +260,7 @@ impl Server {
         if file.is_file() {
             return vs_project::read_json(&file).map_err(|e| e.to_string());
         }
-        Err("No model yet. Build it first from the photos and spec: excavators with apply_spec / set_machine_params (or use_preset as a starting point), anything else with set_custom_machine.".into())
-    }
-
-    /// The model, or the excavator generator's neutral starting point when
-    /// Claude is about to set its dimensions.
-    fn machine_or_start(&self, p: &Project) -> Result<Machine, String> {
-        match self.machine(p) {
-            Ok(m) => Ok(m),
-            Err(_) if p.meta.machine_class == MachineClass::Excavator => Ok(Machine::Excavator {
-                params: Default::default(),
-            }),
-            Err(e) => Err(e),
-        }
+        Err("No model yet. Design it from scratch from the photos and spec with set_custom_machine, part by part (then edit_custom_machine).".into())
     }
 
     fn build(&mut self, m: &Machine) -> Result<(String, String), String> {
@@ -304,13 +301,16 @@ impl Server {
         let limits: Vec<String> = scene
             .joints()
             .iter()
-            .map(|j| {
-                format!(
-                    "{} {:.0}..{:.0}",
+            .map(|j| match j.kind {
+                vs_scene::JointKind::Angle => format!(
+                    "{} {:.0}..{:.0} deg",
                     j.name,
                     j.min.to_degrees(),
                     j.max.to_degrees()
-                )
+                ),
+                vs_scene::JointKind::Distance => {
+                    format!("{} travel {:.0}..{:.0} m", j.name, j.min, j.max)
+                }
             })
             .collect();
         Ok(format!(
@@ -603,29 +603,17 @@ impl Server {
                     spec.extras.len()
                 )))
             }
-            "apply_spec" => {
-                let mut p = self.project(args)?;
-                let spec: MachineSpec = vs_project::read_json(&p.path.join(SPEC_FILE))
-                    .map_err(|_| "no spec yet: research and record it with set_spec")?;
-                let Machine::Excavator { params } = self.machine_or_start(&p)? else {
-                    return Err("apply_spec is for excavators; build custom equipment from the spec with set_custom_machine".into());
-                };
-                let (params, applied) = vs_research::apply::excavator_params(&spec, &params);
-                let summary = self.save_machine(&mut p, &Machine::Excavator { params })?;
-                Ok(text(format!("{summary}\n{}", pretty(&applied))))
-            }
             "get_machine" => {
                 let p = self.project(args)?;
                 Ok(text(pretty(&self.machine(&p)?)))
             }
-            "machine_fields" => Ok(text(pretty(&json!({
-                "excavator": { "fields": excavator::FIELDS, "presets": excavator::PRESETS,
-                    "other_params": ["front_guard (bool)", "paint, undercarriage, cylinder_paint, bucket_paint (sRGB 0-1)"] }
-            })))),
             "set_machine_params" => {
                 let mut p = self.project(args)?;
-                let Machine::Excavator { params } = self.machine_or_start(&p)? else {
-                    return Err("this project is custom equipment: use set_custom_machine".into());
+                let Machine::Excavator { params } = self.machine(&p)? else {
+                    return Err(
+                        "this model was designed part by part: change it with edit_custom_machine"
+                            .into(),
+                    );
                 };
                 let mut current = serde_json::to_value(&params).map_err(|e| e.to_string())?;
                 let changes = args["params"]
@@ -644,18 +632,74 @@ impl Server {
                     self.save_machine(&mut p, &Machine::Excavator { params })?,
                 ))
             }
-            "use_preset" => {
-                let mut p = self.project(args)?;
-                let params = excavator::preset(s(args, "preset")?)
-                    .ok_or("unknown preset (see machine_fields)")?;
-                Ok(text(
-                    self.save_machine(&mut p, &Machine::Excavator { params })?,
-                ))
-            }
             "set_custom_machine" => {
                 let mut p = self.project(args)?;
                 let m: CustomMachine = serde_json::from_value(args["machine"].clone())
                     .map_err(|e| format!("machine: {e}"))?;
+                Self::check_branding(
+                    &p,
+                    m.parts
+                        .iter()
+                        .map(|x| x.name.clone())
+                        .chain(m.materials.iter().map(|x| x.name.clone())),
+                )?;
+                m.validate().map_err(|e| e.to_string())?;
+                Ok(text(
+                    self.save_machine(&mut p, &Machine::Custom { params: m })?,
+                ))
+            }
+            "edit_custom_machine" => {
+                let mut p = self.project(args)?;
+                let Machine::Custom { params: mut m } = self.machine(&p)? else {
+                    return Err("this project has no part-by-part model yet: start it with set_custom_machine".into());
+                };
+                fn upsert<T: serde::de::DeserializeOwned>(
+                    list: &mut Vec<T>,
+                    items: &Value,
+                    what: &str,
+                    name: impl Fn(&T) -> &str,
+                ) -> Result<(), String> {
+                    let Some(arr) = items.as_array() else {
+                        return Ok(());
+                    };
+                    for v in arr {
+                        let item: T = serde_json::from_value(v.clone())
+                            .map_err(|e| format!("{what}: {e}"))?;
+                        match list.iter().position(|x| name(x) == name(&item)) {
+                            Some(i) => list[i] = item,
+                            None => list.push(item),
+                        }
+                    }
+                    Ok(())
+                }
+                upsert(
+                    &mut m.materials,
+                    &args["upsert_materials"],
+                    "material",
+                    |x| &x.name,
+                )?;
+                upsert(&mut m.parts, &args["upsert_parts"], "part", |x| &x.name)?;
+                upsert(&mut m.tracks, &args["upsert_tracks"], "track", |x| &x.name)?;
+                upsert(
+                    &mut m.cylinders,
+                    &args["upsert_cylinders"],
+                    "cylinder",
+                    |x| &x.name,
+                )?;
+                if let Some(names) = args["remove"].as_array() {
+                    for n in names.iter().filter_map(|v| v.as_str()) {
+                        let before = m.parts.len() + m.tracks.len() + m.cylinders.len();
+                        m.parts.retain(|x| x.name != n);
+                        m.tracks.retain(|x| x.name != n);
+                        m.cylinders.retain(|x| x.name != n);
+                        if m.parts.len() + m.tracks.len() + m.cylinders.len() == before {
+                            return Err(format!("nothing named `{n}` to remove"));
+                        }
+                    }
+                }
+                if let Some(c) = args["condition"].as_f64() {
+                    m.condition = c as f32;
+                }
                 Self::check_branding(
                     &p,
                     m.parts
@@ -1260,3 +1304,27 @@ pub fn downscale(bytes: &[u8], max: u32) -> Result<(String, &'static str), Strin
         "image/jpeg",
     ))
 }
+
+/// How to describe a machine part by part (the set_custom_machine tool).
+pub const CUSTOM_MACHINE_DOC: &str = "Design the machine from scratch, part by part, from the reference photos (every machine \
+type, excavators included: there are no templates). Replaces the project's machine. Metres, X forward, Y left, Z up. \
+materials: [{name, color (sRGB 0-1), roughness, metallic, opacity, wear, finish}]. \
+parts (parents listed before children): {name, parent?, position (in the parent's frame), rotation_deg [x,y,z], material, \
+fillet (edge radius), shape?, shapes?: [{shape, position (offset in the part), rotation_deg, material?, fillet}], \
+hinge?: {axis, min_deg, max_deg, default_deg}, spins_with?: {track, axis (default Y), radius}, \
+contacts?: [{with, kind: pin{point,radius} | slides | meshes}] (real-life overlaps only)}. \
+Shapes: box{size}; rounded_box{size, radius, crown, bulge} (smooth panels, hoods, roofs, cushions, counterweights); \
+cylinder{radius, length, axis}; sphere{radius}; extrude{points (closed outline), thickness, axis} (side plates, booms, brackets); \
+tube{from, to, radius}; sweep{path [[x,y,z]...], radius, closed} (bent pipes, hoses, handrails, welts); \
+lathe{profile [[radius, height]...], axis} (wheels, tyres, hubs, idlers, rollers, lenses, knobs, tanks, exhaust tips); \
+bellows{bottom_radius, top_radius, height, folds, depth, axis} (joystick boots, gaiters). Use many shapes per part: \
+real parts have plates, gussets, bosses, bolts, seams, lips and fillets; nothing may look blocky. \
+tracks: [{name, parent, rear [x,z], front [x,z], rear_radius, front_radius (pitch line), y, shoe_width, shoe_pitch, \
+grouser_height?, material}]: a chain of shoes round the sprocket and idler that runs with a drive input named after the \
+track; sprockets, idlers and rollers you model with spins_with that track. \
+cylinders: [{name, from, from_point, to, to_point, radius, barrel_material, rod_material, fitting_material?}]: barrel and \
+rod on pins between two parts, staying on both pins as the Y-axis hinges between them move (booms, sticks, buckets, loader \
+arms, dump bodies). Model the lugs the pins pass through. \
+condition: 0 new .. 1 derelict. HARD RULES checked on every save: no part may pass through another at rest or at any \
+hinge limit (hinge ranges stop where parts would meet), no piece inside a part may pass through another piece, and every \
+piece must touch the machine the way the real part is fastened; a model that breaks them is refused with the list to fix.";

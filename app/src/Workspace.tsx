@@ -233,8 +233,8 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
               <div className="vp-empty">
                 <h3>No model yet</h3>
                 <p className="muted small">
-                  Models are built from your reference photos (and the real machine's specs, if you give the make and model),
-                  not from a stock machine.
+                  Claude designs every model from scratch, part by part, from your reference photos (and the real machine's
+                  specs, if you give the make and model). Nothing is imported or started from a stock machine.
                 </p>
                 <ol>
                   <li>
@@ -253,7 +253,7 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
                   <li>
                     <strong>Build it</strong>
                     <div className="row">
-                      <button className="primary" disabled={photoCount === 0} onClick={() => ask("Build the model from the reference photos.")}>
+                      <button className="primary" disabled={photoCount === 0} onClick={() => ask("Design the model from scratch, part by part, from the reference photos and the spec.")}>
                         Build from photos with Claude
                       </button>
                     </div>
@@ -361,7 +361,7 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
             )}
             {tab === "model" && (
               <>
-                <Research project={project} machine={machine ?? null} onMachine={setMachine} onChanged={changed} specVersion={version} />
+                <Research project={project} onChanged={changed} specVersion={version} />
                 {machine?.family === "excavator" && (
                   <Properties
                     fields={fields[machine.family] ?? []}
@@ -375,7 +375,7 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
                     <ul className="parts">
                       {machine.params.parts.map((p) => (
                         <li key={p.name}>
-                          <span>{p.name}</span> <span className="muted small">{p.shape.type} · {p.material}</span>
+                          <span>{p.name}</span> <span className="muted small">{p.shape ? p.shape.type : `${p.shapes?.length ?? 0} shapes`} · {p.material}</span>
                         </li>
                       ))}
                     </ul>

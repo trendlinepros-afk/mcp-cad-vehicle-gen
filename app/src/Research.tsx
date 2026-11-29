@@ -1,19 +1,15 @@
 import { useEffect, useState } from "react";
-import { api, type MachineDoc, type MachineSpec, type Project } from "./api";
+import { api, type MachineSpec, type Project } from "./api";
 
 /** Real-machine identity and researched specs. Research runs through the
  * Claude API when a key is set; over MCP, Claude fills the spec itself. */
 export function Research({
   project,
-  machine,
-  onMachine,
   onChanged,
   specVersion,
 }: {
   project: Project;
-  machine: MachineDoc | null;
-  onMachine: (m: MachineDoc) => void;
-  /** Research changed project files (photos, maybe the model). */
+  /** Research changed project files (spec, photos). */
   onChanged: () => void;
   specVersion: number;
 }) {
@@ -44,23 +40,13 @@ export function Research({
       setMsg(
         `Found ${r.spec.values.length} values and ${n} reference photo${n === 1 ? "" : "s"}` +
           (n < 5 ? ` (fewer than 5 usable: paste or browse more in Photos)` : "") +
-          (r.built ? ". Built the model from the spec." : "."),
+          ". Claude uses it when designing the model.",
       );
       onChanged();
     } catch (e) {
       setMsg(String(e));
     } finally {
       setBusy(false);
-    }
-  };
-  const apply = async () => {
-    if (!machine) return;
-    try {
-      const r = await api.applySpec(project.path, machine);
-      onMachine(r.machine);
-      setMsg(`Applied ${r.applied.length} parameters (${r.applied.filter((a) => a.from === "spec").length} straight from the spec).`);
-    } catch (e) {
-      setMsg(String(e));
     }
   };
   const named = identity.make.trim() && identity.model.trim();
@@ -104,7 +90,6 @@ export function Research({
             </tbody>
           </table>
           {spec.notes && <p className="muted small">{spec.notes}</p>}
-          {machine?.family === "excavator" && <button onClick={apply}>Apply to model</button>}
         </>
       )}
       {msg && <p className="small muted">{msg}</p>}
