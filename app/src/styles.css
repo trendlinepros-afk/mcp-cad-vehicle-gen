@@ -286,3 +286,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 /* Resume an interrupted run */
 .chat-resume { border: 1px solid #6b5a2a; background: #2a2416; border-radius: 6px; padding: 8px 10px; margin: 6px 0; }
 .chat-resume .row { display: flex; gap: 6px; margin-top: 6px; }
+
+.chat-compose .chat-suggest { grid-column: span 2; display: flex; flex-wrap: wrap; gap: 4px; }
+.chat-compose .chat-suggest button { font-size: 11px; padding: 3px 8px; }
+.build-card { border: 1px solid #3f6fb5; background: #17233a; border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; display: grid; gap: 6px; }
