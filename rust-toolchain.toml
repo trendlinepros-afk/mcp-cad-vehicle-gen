@@ -1,0 +1,5 @@
+# Pinned so a new Rust release (and its new lints) can't break the release build.
+# Bump deliberately.
+[toolchain]
+channel = "1.97.0"
+components = ["rustfmt", "clippy"]
