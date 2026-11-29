@@ -6,6 +6,8 @@
 //! it, builds with the in-process preview kernel instead, and starts a fresh
 //! worker on the next request.
 
+pub mod project;
+
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};

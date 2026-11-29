@@ -16,6 +16,7 @@ wgpu.workspace = true
 pollster = "1"
 
 [dev-dependencies]
+vs-texture.workspace = true
 vs-kernel.workspace = true
 vs-parts.workspace = true
 image = { version = "0.25", default-features = false, features = ["png"] }

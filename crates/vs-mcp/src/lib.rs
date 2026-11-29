@@ -20,7 +20,10 @@ angles with add_photo_url. Without a make and model, work from the photos and ty
 2. Model: excavators with apply_spec, then refine with set_machine_params; other equipment with set_custom_machine from CAD parts. \
 New projects have no model until you build one. render_view at the photos' angles, compare, and iterate until they match.\n\
 3. Texture: once the shape is right, get_texture and set_texture: sample each material's colour from the photos, set its finish, \
-and weather it (chips, rust, dust, mud, fade, streaks, overall condition) to match what the photos show. Render to check.\n\
+pick a real scanned texture with search_textures where the default isn't right (seat leather or fabric, floor mat, plates), \
+and weather it (chips, rust, dust, mud, fade, streaks, overall condition) to match what the photos show. Then bake_textures \
+and render to check. compare_photo puts each photo beside the model from the same angle: use it to match shape and finish.\n\
+5. Export: export_model writes a .glb (hierarchy, joints, baked maps) for Unreal.\n\
 4. Pins and chat: the user marks issues by dropping numbered pins and talks to you in the app's chat box. get_chat shows waiting \
 messages and the pins they mention; get_pin shows a close-up of a pin. Write your plan with update_pin (status planned), make the \
 change, render to check, mark it fixed, and reply with post_chat. You can drop pins yourself (add_pin) to point things out.\n\

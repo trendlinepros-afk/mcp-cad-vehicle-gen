@@ -24,6 +24,8 @@ vs-mcp = { path = "crates/vs-mcp" }
 vs-build = { path = "crates/vs-build" }
 vs-parts = { path = "crates/vs-parts" }
 vs-render = { path = "crates/vs-render" }
+vs-texture = { path = "crates/vs-texture" }
+vs-export = { path = "crates/vs-export" }
 glam = { version = "0.34", features = ["serde", "bytemuck"] }
 bytemuck = { version = "1", features = ["derive"] }
 wgpu = "30"

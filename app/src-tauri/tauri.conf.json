@@ -21,7 +21,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' asset: data:; style-src 'self' 'unsafe-inline'"
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' asset: data: https://acg-media.struffelproductions.com https://ambientcg.com https://cdn.polyhaven.com; style-src 'self' 'unsafe-inline'"
     }
   },
   "bundle": {

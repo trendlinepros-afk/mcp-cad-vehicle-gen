@@ -1,0 +1,12 @@
+[package]
+name = "vs-export"
+version = "0.1.0"
+description = "Exports machines as glTF binary (.glb) with node hierarchy, joints and baked PBR maps, for Unreal Engine."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+vs-scene.workspace = true
+glam.workspace = true
+serde_json.workspace = true

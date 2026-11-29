@@ -330,6 +330,7 @@ impl NodeBuilder {
                     positions: m.positions,
                     normals: m.normals,
                     indices: m.indices,
+                    uvs: Vec::new(),
                 },
             ));
         }
@@ -345,6 +346,7 @@ impl NodeBuilder {
                     self.node.surfaces.push(Surface {
                         material,
                         mesh: MeshData::default(),
+                        texture_size: 0,
                     });
                     self.node.surfaces.last_mut().unwrap()
                 }
@@ -420,6 +422,7 @@ impl<'k, K: Kernel> Ctx<'k, K> {
             positions: m.positions,
             normals: m.normals,
             indices: m.indices,
+            uvs: Vec::new(),
         })
     }
 

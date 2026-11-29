@@ -40,6 +40,11 @@ pub struct MaterialTexture {
     pub wear: Option<f32>,
     #[serde(default)]
     pub layers: Option<Layers>,
+    /// Scanned texture to build the surface from, e.g. "ambientcg:Leather026"
+    /// or "polyhaven:fabric_pattern_07" ("" = procedural only; unset = the
+    /// default for its finish).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub library: Option<String>,
 }
 
 pub fn srgb_to_linear(c: f32) -> f32 {
@@ -148,6 +153,7 @@ mod tests {
                 opacity: 1.0,
                 finish: Finish::Paint,
                 layers: Layers::default(),
+                emissive: 0.0,
             }],
             paths: vec![],
             hoses: vec![],

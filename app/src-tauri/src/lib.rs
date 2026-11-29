@@ -12,6 +12,7 @@ use vs_project::{MachineClass, Project, MACHINE_FILE};
 struct AppState {
     projects_root: PathBuf,
     worker: Mutex<vs_build::Worker>,
+    dll_dir: Option<PathBuf>,
     /// The tool layer the chat assistant drives (same tools as MCP).
     tools: Mutex<Option<vs_mcp::tools::Server>>,
 }
@@ -130,6 +131,7 @@ fn project_stamp(path: PathBuf) -> u64 {
         vs_project::pins::PINS_FILE,
         vs_project::chat::CHAT_FILE,
         "photos/sources.json",
+        "textures/index.json",
     ]
     .iter()
     .filter_map(|f| {
@@ -496,42 +498,136 @@ fn save_machine(path: PathBuf, machine: Machine) -> Result<(), String> {
 
 #[derive(Serialize)]
 struct BuildResult {
-    /// The scene as JSON, passed straight to the viewport.
+    /// The scene as JSON (textured and unwrapped), passed to the viewport.
     scene: String,
     /// Which kernel built it: "opencascade 7.x" or "preview".
     kernel: String,
     /// Why OpenCascade wasn't used, if it should have been.
     worker_problem: Option<String>,
+    /// Baked maps that match this scene, if any.
+    textures: Option<vs_texture::bake::Index>,
+    /// A bake exists but is out of date (model or texture settings changed).
+    bake_stale: bool,
 }
 
-/// Build the machine (on the OpenCascade worker when available).
+/// Build the machine (on the OpenCascade worker when available), apply
+/// the texture step and unwrap it.
 #[tauri::command]
 async fn build_scene(
     app: tauri::AppHandle,
     machine: Machine,
-    path: Option<PathBuf>,
+    path: PathBuf,
 ) -> Result<BuildResult, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let mut worker = state.worker.lock().map_err(|_| "worker lock poisoned")?;
-        let built = worker.build(&machine)?;
-        // The texture step's result, once it has run.
-        let texture: Option<vs_scene::texture::TextureSet> =
-            path.and_then(|p| vs_project::read_json(&p.join(vs_project::TEXTURE_FILE)).ok());
-        let scene = match texture {
-            Some(t) => {
-                let mut s: vs_scene::Scene =
-                    serde_json::from_str(&built.scene_json).map_err(|e| e.to_string())?;
-                t.apply(&mut s);
-                serde_json::to_string(&s).map_err(|e| e.to_string())?
-            }
-            None => built.scene_json,
-        };
+        let p = vs_build::project::prepare(&mut worker, &path, &machine)?;
+        let stale = p.baked.is_none()
+            && vs_texture::bake::load_index(&vs_build::project::textures_dir(&path)).is_some();
         Ok(BuildResult {
-            scene,
-            kernel: built.kernel,
+            scene: serde_json::to_string(&p.scene).map_err(|e| e.to_string())?,
+            kernel: p.kernel,
             worker_problem: worker.last_problem.clone(),
+            textures: p.baked,
+            bake_stale: stale,
         })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+// ---- Texture library, baking, export -----------------------------------------
+
+fn library() -> vs_texture::library::Library {
+    vs_texture::library::Library::new(vs_texture::library::default_cache_dir())
+}
+
+#[derive(Clone, Serialize)]
+struct BakeProgress {
+    fraction: f32,
+    message: String,
+}
+
+/// Bake the project's texture maps. Emits `bake-progress` events.
+#[tauri::command]
+async fn bake_textures(
+    app: tauri::AppHandle,
+    path: PathBuf,
+) -> Result<vs_texture::bake::Index, String> {
+    use tauri::Emitter;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let mut worker = vs_build::Worker::new(state.dll_dir.clone());
+        let lib = library();
+        let progress = |fraction: f32, message: &str| {
+            let _ = app.emit(
+                "bake-progress",
+                BakeProgress {
+                    fraction,
+                    message: message.to_string(),
+                },
+            );
+        };
+        vs_build::project::bake(&mut worker, &path, &lib, &progress)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// One baked map as PNG bytes.
+#[tauri::command]
+fn read_texture_map(
+    path: PathBuf,
+    key: String,
+    kind: String,
+) -> Result<tauri::ipc::Response, String> {
+    vs_build::project::read_map(&path, &key, &kind).map(tauri::ipc::Response::new)
+}
+
+#[tauri::command]
+async fn search_textures(
+    query: String,
+    source: Option<String>,
+) -> Result<Vec<vs_texture::library::Candidate>, String> {
+    tauri::async_runtime::spawn_blocking(move || library().search(&query, source.as_deref(), 24))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// The library texture each material uses by default.
+#[tauri::command]
+fn texture_defaults() -> Vec<(String, Option<&'static str>)> {
+    use vs_scene::Finish::*;
+    [
+        Paint, BareSteel, Glass, Rubber, Chrome, Leather, Fabric, Plastic, FloorMat, TreadPlate,
+        Screen,
+    ]
+    .into_iter()
+    .map(|f| {
+        (
+            serde_json::to_value(f)
+                .ok()
+                .and_then(|v| v.as_str().map(str::to_owned))
+                .unwrap_or_default(),
+            vs_texture::library::default_for(f),
+        )
+    })
+    .collect()
+}
+
+/// Export the model for Unreal (.glb in the project's exports folder).
+#[tauri::command]
+async fn export_glb(app: tauri::AppHandle, path: PathBuf) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let mut worker = state.worker.lock().map_err(|_| "worker lock poisoned")?;
+        let project = Project::open(&path).map_err(|e| e.to_string())?;
+        let out = vs_build::project::export_glb(
+            &mut worker,
+            &path,
+            &vs_project::slugify(&project.meta.name),
+        )?;
+        Ok(out.display().to_string())
     })
     .await
     .map_err(|e| e.to_string())?
@@ -719,7 +815,8 @@ pub fn run() {
             let dll_dir = app.path().resource_dir().ok().map(|d| d.join("occt"));
             app.manage(AppState {
                 projects_root,
-                worker: Mutex::new(vs_build::Worker::new(dll_dir)),
+                worker: Mutex::new(vs_build::Worker::new(dll_dir.clone())),
+                dll_dir,
                 tools: Mutex::new(None),
             });
             Ok(())
@@ -758,6 +855,11 @@ pub fn run() {
             clear_texture,
             save_machine,
             build_scene,
+            bake_textures,
+            read_texture_map,
+            search_textures,
+            texture_defaults,
+            export_glb,
             knowledge_search,
             knowledge_article,
             knowledge_index,

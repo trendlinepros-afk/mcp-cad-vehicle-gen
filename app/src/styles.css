@@ -242,3 +242,14 @@ button:disabled { opacity: 0.5; cursor: default; }
   .chat { width: clamp(230px, 40%, 340px); }
   .kernel { display: none; }
 }
+
+/* Texture library picker, bake progress */
+.picker { width: min(900px, 94vw); max-height: 86vh; background: var(--panel); border: 1px solid #36404f; border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+.picker input { flex: 1; min-width: 200px; }
+.picker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; overflow-y: auto; }
+.pick-tex { display: flex; flex-direction: column; gap: 3px; padding: 5px; text-align: left; background: var(--panel-2); }
+.pick-tex img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 4px; background: #0e1013; }
+.tex-choice { text-align: left; font-size: 12px; padding: 3px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.progress { position: relative; height: 18px; background: #0e1013; border-radius: 4px; overflow: hidden; margin-bottom: 8px; }
+.progress > div { position: absolute; inset: 0 auto 0 0; background: #3e7a45; transition: width 0.3s; }
+.progress > span { position: relative; padding-left: 8px; line-height: 18px; }

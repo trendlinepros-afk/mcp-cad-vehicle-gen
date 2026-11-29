@@ -27,6 +27,7 @@ vs-knowledge.workspace = true
 vs-research.workspace = true
 vs-build.workspace = true
 vs-mcp.workspace = true
+vs-texture.workspace = true
 base64 = "0.22"
 reqwest = { version = "0.13", default-features = false, features = ["native-tls", "json", "http2"] }
 keyring = { version = "3", features = ["windows-native", "apple-native", "linux-native"] }

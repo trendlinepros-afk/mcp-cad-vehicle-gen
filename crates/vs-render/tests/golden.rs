@@ -123,3 +123,125 @@ fn detail_closeups() {
         .unwrap();
     }
 }
+
+/// The texture step end to end: unwrap, bake (library textures if cached
+/// in target/texture-library, else procedural), upload, render.
+#[test]
+fn baked_excavator_renders() {
+    let mut r = match vs_render::Renderer::headless() {
+        Ok(r) => r,
+        Err(e) if std::env::var("VS_REQUIRE_GPU").is_err() => {
+            eprintln!("skipping: {e}");
+            return;
+        }
+        Err(e) => panic!("{e}"),
+    };
+    let mut scene =
+        vs_parts::excavator::build(&mut PreviewKernel::new(), &Default::default()).unwrap();
+    let budget = if cfg!(debug_assertions) {
+        1.5e6
+    } else {
+        20.0e6
+    };
+    vs_texture::prepare_with(
+        &mut scene,
+        Some(&Default::default()),
+        &vs_texture::unwrap::Options {
+            budget_texels: budget,
+            ..Default::default()
+        },
+    );
+    let mut lib = vs_texture::library::Library::new(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/texture-library"),
+    );
+    lib.online = std::env::var("VS_TEXTURE_ONLINE").is_ok();
+    let (baked, index) =
+        vs_texture::bake::bake(&scene, &Default::default(), Some(&lib), &|_, _| {});
+    assert!(!baked.is_empty());
+    for b in &baked {
+        r.upload_texture(
+            b.key,
+            &vs_render::SurfaceMaps {
+                size: b.size,
+                albedo: &b.albedo,
+                normal: &b.normal,
+                orm: &b.orm,
+            },
+        )
+        .unwrap();
+    }
+    r.set_scene(scene.clone());
+    for e in &index.entries {
+        r.assign_texture(e.node, e.surface, u64::from_str_radix(&e.key, 16).unwrap());
+    }
+    let pose = scene.default_pose();
+    let (w, h) = (1280, 720);
+    let swing = scene.nodes.iter().position(|n| n.name == "swing").unwrap();
+    let world = scene.world_transforms(&pose);
+    // Centre of the cab interior, in the upper's frame.
+    let cab = scene
+        .nodes
+        .iter()
+        .position(|n| n.name == "cab_interior")
+        .unwrap();
+    let pts: Vec<glam::Vec3> = scene.nodes[cab]
+        .surfaces
+        .iter()
+        .flat_map(|s| s.mesh.positions.iter().map(|p| glam::Vec3::from(*p)))
+        .collect();
+    let cab_centre = pts.iter().fold(glam::Vec3::ZERO, |a, b| a + *b) / pts.len() as f32;
+    for (name, yaw, pitch, close) in [
+        (
+            "interior",
+            1.25f32,
+            0.42f32,
+            Some((cab_centre + glam::Vec3::new(0.0, 0.0, -0.1), 1.9)),
+        ),
+        (
+            "seat",
+            0.35,
+            0.3,
+            Some((cab_centre + glam::Vec3::new(0.05, 0.0, -0.15), 1.3)),
+        ),
+        ("three_quarter", 0.75f32, 0.28f32, None),
+        ("rear", 3.6, 0.22, None),
+        (
+            "cab_close",
+            0.6,
+            0.15,
+            Some((glam::Vec3::new(0.3, 0.9, 2.2), 3.2)),
+        ),
+        (
+            "track_close",
+            0.9,
+            0.2,
+            Some((glam::Vec3::new(1.5, -1.3, 0.5), 3.5)),
+        ),
+    ] {
+        let mut camera = vs_render::Camera {
+            yaw,
+            pitch,
+            ..Default::default()
+        };
+        match close {
+            Some((target, dist)) => {
+                camera.target = world[swing].transform_point3(target);
+                camera.distance = dist;
+            }
+            None => {
+                if let Some(b) = scene.bounds(&pose) {
+                    camera.frame(b, w as f32 / h as f32);
+                }
+            }
+        }
+        let rgba = r.render_rgba(w, h, &camera, &pose).unwrap();
+        image::save_buffer(
+            out_dir().join(format!("baked_{name}.png")),
+            &rgba,
+            w,
+            h,
+            image::ExtendedColorType::Rgba8,
+        )
+        .unwrap();
+    }
+}

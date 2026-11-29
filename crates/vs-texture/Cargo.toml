@@ -1,0 +1,21 @@
+[package]
+name = "vs-texture"
+version = "0.1.0"
+description = "Texture pipeline: UV unwrapping, baking (AO, edges, cavities), procedural PBR materials and the user's texture library."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+vs-scene.workspace = true
+glam.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rayon = "1"
+reqwest = { version = "0.13", default-features = false, features = ["native-tls", "blocking", "json"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "tga", "bmp", "webp", "tiff"] }
+
+[dev-dependencies]
+vs-parts.workspace = true
+vs-kernel.workspace = true

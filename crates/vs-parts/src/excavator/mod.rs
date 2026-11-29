@@ -249,6 +249,11 @@ pub(crate) const LENS: usize = 8;
 pub(crate) const MIRROR: usize = 9;
 pub(crate) const CYLINDER: usize = 10;
 pub(crate) const BUCKET: usize = 11;
+pub(crate) const SEAT: usize = 12;
+pub(crate) const TRIM: usize = 13;
+pub(crate) const FLOOR: usize = 14;
+pub(crate) const SCREEN: usize = 15;
+pub(crate) const TREAD: usize = 16;
 
 fn materials(p: &Params) -> Vec<Material> {
     use vs_scene::Finish;
@@ -261,6 +266,7 @@ fn materials(p: &Params) -> Vec<Material> {
         opacity: 1.0,
         finish: Finish::Paint,
         layers: Default::default(),
+        emissive: 0.0,
     };
     let mut list = vec![
         m("M_Paint", p.paint, 0.42, 0.0, 0.3),
@@ -275,7 +281,13 @@ fn materials(p: &Params) -> Vec<Material> {
         m("M_Mirror", [0.9, 0.9, 0.92], 0.03, 1.0, 0.0),
         m("M_Cylinder_Paint", p.cylinder_paint, 0.38, 0.0, 0.25),
         m("M_Bucket_Paint", p.bucket_paint, 0.6, 0.1, 0.85),
+        m("M_Seat", [0.075, 0.075, 0.08], 0.5, 0.0, 0.2),
+        m("M_Interior_Plastic", [0.1, 0.1, 0.105], 0.6, 0.0, 0.2),
+        m("M_Floor_Mat", [0.06, 0.06, 0.06], 0.85, 0.0, 0.6),
+        m("M_Screen", [0.03, 0.03, 0.035], 0.1, 0.0, 0.0),
+        m("M_Tread_Plate", [0.42, 0.42, 0.43], 0.45, 0.8, 0.6),
     ];
+    list[SCREEN].emissive = 1.0;
     list[GLASS].opacity = 0.32;
     for (i, f) in [
         (TRACK, Finish::BareSteel),
@@ -286,6 +298,11 @@ fn materials(p: &Params) -> Vec<Material> {
         (HOSE, Finish::Rubber),
         (LENS, Finish::Glass),
         (MIRROR, Finish::Chrome),
+        (SEAT, Finish::Leather),
+        (TRIM, Finish::Plastic),
+        (FLOOR, Finish::FloorMat),
+        (SCREEN, Finish::Screen),
+        (TREAD, Finish::TreadPlate),
     ] {
         list[i].finish = f;
     }
