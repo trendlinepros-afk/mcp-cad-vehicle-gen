@@ -129,6 +129,16 @@ pub fn post_z<K: Kernel>(
     Ok(k.transform(s, &Transform::translation([x, y, z_min]))?)
 }
 
+/// Round every edge of `shape` with `radius`, falling back to a chamfer and
+/// then to the sharp shape when the kernel can't (the preview kernel can't
+/// fillet; OpenCascade may refuse a radius on tiny features).
+pub fn soften<K: Kernel>(k: &mut K, shape: ShapeId, radius: f64) -> ShapeId {
+    use vs_kernel::EdgeSelector;
+    k.fillet(shape, &EdgeSelector::All, radius)
+        .or_else(|_| k.chamfer(shape, &EdgeSelector::All, radius * 0.7))
+        .unwrap_or(shape)
+}
+
 /// Points on a circular arc from angle `a0` to `a1` (radians), inclusive.
 pub fn arc(center: [f64; 2], radius: f64, a0: f64, a1: f64, segments: usize) -> Vec<[f64; 2]> {
     (0..=segments)

@@ -16,4 +16,11 @@ if (process.env.HAS_SIGNING_KEY === "true" && pubkey) {
 } else {
   console.log(`version ${version}, auto-update artifacts OFF (signing key or public key not configured)`);
 }
+if (process.env.BUNDLE_OCCT === "true") {
+  // The OpenCascade geometry worker installs beside the app; its DLLs go in
+  // the resource folder's occt/ (the app puts that folder on the worker's PATH).
+  conf.bundle.externalBin = ["binaries/vs-worker"];
+  conf.bundle.resources = { "occt/*": "occt/" };
+  console.log("bundling the OpenCascade worker");
+}
 writeFileSync(path, JSON.stringify(conf, null, 2) + "\n");

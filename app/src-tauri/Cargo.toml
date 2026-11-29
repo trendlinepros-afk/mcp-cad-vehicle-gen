@@ -18,7 +18,7 @@ tauri = { version = "2", features = [] }
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 vs-kernel.workspace = true
 vs-project.workspace = true
 vs-parts.workspace = true

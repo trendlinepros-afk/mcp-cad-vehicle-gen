@@ -53,6 +53,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .ws-header { display: flex; justify-content: space-between; align-items: center; padding: 12px 20px; border-bottom: 1px solid #262f3d; }
 .ws-header p { margin: 2px 0 0; }
 .save { font-size: 12px; color: var(--muted); }
+.kernel { margin-left: auto; margin-right: 16px; white-space: nowrap; }
 .save.error { color: var(--danger); }
 .ws-body { flex: 1; display: grid; grid-template-columns: 1fr 340px; min-height: 0; }
 .ws-center { display: flex; flex-direction: column; gap: 8px; padding: 12px; min-height: 0; }

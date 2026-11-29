@@ -12,7 +12,7 @@ use vs_kernel::{Kernel, TessellationParams};
 use vs_scene::{Joint, Material, Node, Scene};
 
 use crate::builder::{
-    arc, block, pin_y, post_z, rod_x, side_prism, srgb_to_linear, thick_path, top_prism,
+    arc, block, pin_y, post_z, rod_x, side_prism, soften, srgb_to_linear, thick_path, top_prism,
     BuildError, BuildResult, NodeBuilder,
 };
 
@@ -214,7 +214,8 @@ pub fn build<K: Kernel>(k: &mut K, p: &Params) -> BuildResult<Scene> {
         // Track belt: stadium outline from the side.
         let mut outline = arc([half_len - r, r], r, -PI / 2.0, PI / 2.0, 16);
         outline.extend(arc([-half_len + r, r], r, PI / 2.0, 3.0 * PI / 2.0, 16));
-        under.add(TRACK, side_prism(k, &outline, y_min, p.shoe_width)?);
+        let shape = side_prism(k, &outline, y_min, p.shoe_width)?;
+        under.add(TRACK, soften(k, shape, 0.04));
         // Track frame visible inside the belt loop, on the outer face.
         let frame_w = 0.025;
         let y_face = if side > 0.0 {
@@ -254,14 +255,12 @@ pub fn build<K: Kernel>(k: &mut K, p: &Params) -> BuildResult<Scene> {
     }
     // Car body between the tracks and the swing bearing on top.
     let body_w = p.track_gauge - p.shoe_width;
-    under.add(
-        TRACK,
-        block(
-            k,
-            [-1.0, -body_w / 2.0, p.track_height * 0.35],
-            [2.0, body_w, p.track_height * 0.65],
-        )?,
-    );
+    let shape = block(
+        k,
+        [-1.0, -body_w / 2.0, p.track_height * 0.35],
+        [2.0, body_w, p.track_height * 0.65],
+    )?;
+    under.add(TRACK, soften(k, shape, 0.03));
     under.add(
         DARK,
         post_z(
@@ -290,14 +289,12 @@ pub fn build<K: Kernel>(k: &mut K, p: &Params) -> BuildResult<Scene> {
     let hw = p.upper_width / 2.0;
     let deck_h = 0.28;
     // Deck plate.
-    upper.add(
-        PAINT,
-        block(
-            k,
-            [-p.tail_radius + 0.6, -hw, 0.0],
-            [p.tail_radius - 0.6 + p.upper_front, p.upper_width, deck_h],
-        )?,
-    );
+    let shape = block(
+        k,
+        [-p.tail_radius + 0.6, -hw, 0.0],
+        [p.tail_radius - 0.6 + p.upper_front, p.upper_width, deck_h],
+    )?;
+    upper.add(PAINT, soften(k, shape, 0.02));
     // Counterweight: rounded rear seen from above.
     let cw_depth = 0.75;
     let x_cw = -p.tail_radius + cw_depth;
@@ -316,17 +313,16 @@ pub fn build<K: Kernel>(k: &mut K, p: &Params) -> BuildResult<Scene> {
     );
     cw.push([x_cw, hw]);
     // Arc above runs from -hw to +hw on the rear; keep CCW orientation via extrude.
-    upper.add(PAINT, top_prism(k, &cw, 0.0, 1.15)?);
+    let shape = top_prism(k, &cw, 0.0, 1.15)?;
+    upper.add(PAINT, soften(k, shape, 0.06));
     // Engine hood.
     let hood_len = 1.75;
-    upper.add(
-        PAINT,
-        block(
-            k,
-            [x_cw - 0.01, -hw, deck_h],
-            [hood_len, p.upper_width, 0.85],
-        )?,
-    );
+    let shape = block(
+        k,
+        [x_cw - 0.01, -hw, deck_h],
+        [hood_len, p.upper_width, 0.85],
+    )?;
+    upper.add(PAINT, soften(k, shape, 0.05));
     upper.add(
         PIN,
         post_z(k, x_cw + 0.5, -hw * 0.45, deck_h + 0.85, 0.4, 0.06)?,
@@ -343,7 +339,8 @@ pub fn build<K: Kernel>(k: &mut K, p: &Params) -> BuildResult<Scene> {
         [cab_x0 + 0.05, deck_h + ch],
         [cab_x0, deck_h + ch * 0.95],
     ];
-    upper.add(PAINT, side_prism(k, &cab_side, cab_y0, p.cab_width)?);
+    let shape = side_prism(k, &cab_side, cab_y0, p.cab_width)?;
+    upper.add(PAINT, soften(k, shape, 0.04));
     // Side windows, proud of the cab sides by 5 mm.
     let win = [
         [cab_x0 + 0.12, deck_h + ch * 0.45],
@@ -371,14 +368,12 @@ pub fn build<K: Kernel>(k: &mut K, p: &Params) -> BuildResult<Scene> {
     );
     // Tank / toolbox on the right front.
     let tank_w = (p.upper_width - p.cab_width) / 2.0 - 0.2;
-    upper.add(
-        PAINT,
-        block(
-            k,
-            [cab_x0 + 0.1, -hw, deck_h],
-            [p.upper_front - cab_x0 - 0.1, tank_w, 0.95],
-        )?,
-    );
+    let shape = block(
+        k,
+        [cab_x0 + 0.1, -hw, deck_h],
+        [p.upper_front - cab_x0 - 0.1, tank_w, 0.95],
+    )?;
+    upper.add(PAINT, soften(k, shape, 0.04));
     // Boom foot bracket between cab and tank.
     let gap_y0 = -hw + tank_w;
     let gap_w = cab_y0 - gap_y0;
@@ -413,15 +408,13 @@ pub fn build<K: Kernel>(k: &mut K, p: &Params) -> BuildResult<Scene> {
     );
     let bl = p.boom_length;
     let path = [[0.0, 0.0], [bl * 0.48, bl * 0.16], [bl, 0.0]];
-    boom.add(
-        PAINT,
-        side_prism(
-            k,
-            &thick_path(&path, [0.36, 0.22], 10),
-            -boom_w / 2.0,
-            boom_w,
-        )?,
-    );
+    let shape = side_prism(
+        k,
+        &thick_path(&path, [0.36, 0.22], 10),
+        -boom_w / 2.0,
+        boom_w,
+    )?;
+    boom.add(PAINT, soften(k, shape, 0.03));
     boom.add(
         PIN,
         pin_y(k, bl, 0.0, -boom_w / 2.0 - 0.06, boom_w + 0.12, 0.06)?,
@@ -443,15 +436,13 @@ pub fn build<K: Kernel>(k: &mut K, p: &Params) -> BuildResult<Scene> {
     );
     let sl = p.stick_length;
     let path = [[-0.6, -0.28], [0.0, 0.0], [sl, 0.0]];
-    stick.add(
-        PAINT,
-        side_prism(
-            k,
-            &thick_path(&path, [0.2, 0.15], 10),
-            -stick_w / 2.0,
-            stick_w,
-        )?,
-    );
+    let shape = side_prism(
+        k,
+        &thick_path(&path, [0.2, 0.15], 10),
+        -stick_w / 2.0,
+        stick_w,
+    )?;
+    stick.add(PAINT, soften(k, shape, 0.025));
     stick.add(
         PIN,
         pin_y(k, sl, 0.0, -stick_w / 2.0 - 0.05, stick_w + 0.1, 0.05)?,

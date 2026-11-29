@@ -14,6 +14,7 @@ const NEXT = [
 export function Workspace({ project, fields }: { project: Project; fields: Record<string, Field[]> }) {
   const [machine, setMachine] = useState<MachineDoc | null | undefined>(undefined);
   const [sceneJson, setSceneJson] = useState<string | null>(null);
+  const [kernel, setKernel] = useState<{ name: string; problem: string | null }>({ name: "", problem: null });
   const [problem, setProblem] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<"saved" | "saving" | "unsaved" | "error">("saved");
   const buildSeq = useRef(0);
@@ -32,9 +33,10 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
     const seq = ++buildSeq.current;
     api
       .buildScene(machine)
-      .then((json) => {
+      .then((r) => {
         if (seq !== buildSeq.current) return;
-        setSceneJson(json);
+        setSceneJson(r.scene);
+        setKernel({ name: r.kernel, problem: r.worker_problem });
         setProblem(null);
       })
       .catch((e) => seq === buildSeq.current && setProblem(String(e)));
@@ -68,6 +70,10 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
           <h2>{project.meta.name}</h2>
           <p className="muted small">{project.path}</p>
         </div>
+        <span className="kernel muted small" title={kernel.problem ?? ""}>
+          {kernel.name && (kernel.name === "preview" ? "Preview geometry (no fillets)" : `CAD kernel: ${kernel.name}`)}
+          {kernel.problem && " ⚠"}
+        </span>
         <span className={`save ${saveState}`}>
           {{ saved: "Saved", saving: "Saving…", unsaved: "Editing…", error: "Not saved" }[saveState]}
         </span>

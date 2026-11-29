@@ -5,3 +5,23 @@ pub mod builder;
 pub mod excavator;
 
 pub use builder::{srgb_to_linear, BuildError};
+
+use serde::{Deserialize, Serialize};
+use vs_kernel::Kernel;
+use vs_scene::Scene;
+
+/// A parametric machine: which generator family, with its parameters.
+/// This is what a project's `machine.json` holds.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "family", rename_all = "snake_case")]
+pub enum Machine {
+    Excavator { params: excavator::Params },
+}
+
+impl Machine {
+    pub fn build<K: Kernel>(&self, k: &mut K) -> Result<Scene, BuildError> {
+        match self {
+            Machine::Excavator { params } => excavator::build(k, params),
+        }
+    }
+}

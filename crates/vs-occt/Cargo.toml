@@ -1,0 +1,20 @@
+[package]
+name = "vs-occt"
+version = "0.1.0"
+description = "OpenCascade implementation of the vs-kernel Kernel trait (C++ bridge via cxx, OCCT linked dynamically)."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+links = "occt"
+
+[dependencies]
+cxx = "1"
+vs-kernel.workspace = true
+
+[build-dependencies]
+cxx-build = "1"
+
+[dev-dependencies]
+vs-parts.workspace = true
+vs-render.workspace = true
+image = { version = "0.25", default-features = false, features = ["png"] }

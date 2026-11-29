@@ -19,13 +19,15 @@ Every push to `main` builds a Windows installer on GitHub Actions and publishes 
 | `crates/vs-parts` | Parametric generators; v0 has the excavator |
 | `crates/vs-render` | wgpu studio renderer, shared by the viewport and headless renders |
 | `crates/vs-viewport-web` | The viewport: `vs-render` compiled to WebAssembly for the app's canvas |
+| `crates/vs-occt` | OpenCascade kernel (our `cxx` bridge): fillets, chamfers, booleans, tessellation |
+| `crates/vs-worker` | Geometry worker process that runs OpenCascade, isolated from the app |
 | `app/` | Tauri 2 shell: React UI in `app/src`, Rust core in `app/src-tauri` |
 | `.github/workflows/release.yml` | Test, then build and publish the Windows installer on every push to `main` |
 | `.github/workflows/ci.yml` | Tests on pull requests and other branches |
 
 ## Develop
 
-Needs Rust (the version in `rust-toolchain.toml`), Node 22 and `cargo install wasm-bindgen-cli --version 0.2.130`.
+Needs Rust (the version in `rust-toolchain.toml`), Node 22, `cargo install wasm-bindgen-cli --version 0.2.130`, and OpenCascade (Ubuntu: `apt install libocct-modeling-algorithms-dev`; elsewhere set `OCCT_INCLUDE_DIR` and `OCCT_LIB_DIR`). To use OpenCascade in a dev build, put `vs-worker` next to the app binary (`cargo build -p vs-worker`); without it the app falls back to the preview kernel.
 
 ```sh
 cd app && npm install
