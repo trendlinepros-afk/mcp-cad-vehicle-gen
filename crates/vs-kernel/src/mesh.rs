@@ -53,7 +53,9 @@ impl Mesh {
     /// Signed volume of a closed, outward-facing mesh.
     pub fn volume(&self) -> f64 {
         self.indices
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .map(|tri| {
                 let p = |i: u32| {
                     let v = self.positions[i as usize];
