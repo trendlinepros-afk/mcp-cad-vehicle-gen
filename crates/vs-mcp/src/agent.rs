@@ -61,9 +61,11 @@ Refer to pins as #number.",
 }
 
 /// The chat as API messages: alternating roles, starting with the user,
-/// with the pins each user message mentions spelled out.
-fn history(msgs: &[ChatMessage], pins: &[Pin]) -> Vec<Value> {
-    let mut out: Vec<(Role, String)> = Vec::new();
+/// with the pins each user message mentions spelled out and its pasted
+/// screenshots attached as images.
+fn history(msgs: &[ChatMessage], pins: &[Pin], project: &Path) -> Vec<Value> {
+    use base64::Engine;
+    let mut out: Vec<(Role, Vec<Value>)> = Vec::new();
     for m in msgs.iter().rev().take(30).rev() {
         let mut text = m.text.clone();
         if m.role == Role::User && !m.pins.is_empty() {
@@ -77,20 +79,32 @@ fn history(msgs: &[ChatMessage], pins: &[Pin]) -> Vec<Value> {
                 text.push_str(&format!("\n\n[Pins referred to]\n{}", lines.join("\n")));
             }
         }
-        match out.last_mut() {
-            Some((r, t)) if *r == m.role => {
-                t.push_str("\n\n");
-                t.push_str(&text);
+        let mut blocks = Vec::new();
+        if !text.trim().is_empty() {
+            blocks.push(json!({ "type": "text", "text": text }));
+        }
+        for name in &m.images {
+            match chat::read_image(project, name) {
+                Ok((bytes, mime)) => blocks.push(json!({ "type": "image", "source": {
+                    "type": "base64", "media_type": mime,
+                    "data": base64::engine::general_purpose::STANDARD.encode(&bytes) } })),
+                Err(_) => blocks.push(json!({ "type": "text", "text": "[screenshot missing]" })),
             }
-            _ => out.push((m.role, text)),
+        }
+        if blocks.is_empty() {
+            continue;
+        }
+        match out.last_mut() {
+            Some((r, b)) if *r == m.role => b.extend(blocks),
+            _ => out.push((m.role, blocks)),
         }
     }
     while out.first().is_some_and(|(r, _)| *r == Role::Assistant) {
         out.remove(0);
     }
     out.into_iter()
-        .map(|(r, t)| {
-            json!({ "role": if r == Role::User { "user" } else { "assistant" }, "content": t })
+        .map(|(r, b)| {
+            json!({ "role": if r == Role::User { "user" } else { "assistant" }, "content": b })
         })
         .collect()
 }
@@ -133,6 +147,14 @@ fn trim_images(messages: &mut [Value]) {
             continue;
         };
         for b in blocks.iter_mut().rev() {
+            // Screenshots pasted into the chat sit at the top level.
+            if b["type"] == "image" {
+                seen += 1;
+                if seen > KEEP_IMAGES {
+                    *b = json!({ "type": "text", "text": "[older image omitted]" });
+                }
+                continue;
+            }
             let Some(inner) = b["content"].as_array_mut() else {
                 continue;
             };
@@ -163,7 +185,7 @@ pub fn respond(
         return Err("nothing waiting for a reply".into());
     }
     let pins = vs_project::pins::load(project_path).pins;
-    let mut messages = history(&convo.messages, &pins);
+    let mut messages = history(&convo.messages, &pins, project_path);
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(900))
         .build()
@@ -275,6 +297,7 @@ mod tests {
             role,
             text: text.into(),
             pins,
+            images: Vec::new(),
             author: String::new(),
             at: chrono::Utc::now(),
         }
@@ -294,10 +317,12 @@ mod tests {
                 msg(Role::User, "and the bucket", vec![]),
             ],
             &[pin],
+            std::path::Path::new("."),
         );
         assert_eq!(h.len(), 1);
         assert_eq!(h[0]["role"], "user");
-        let t = h[0]["content"].as_str().unwrap();
+        let t = h[0]["content"][0]["text"].as_str().unwrap().to_owned()
+            + h[0]["content"][1]["text"].as_str().unwrap();
         assert!(t.contains("weld seam missing") && t.contains("and the bucket"));
     }
 

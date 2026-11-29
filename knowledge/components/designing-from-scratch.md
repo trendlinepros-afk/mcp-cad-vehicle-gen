@@ -32,7 +32,9 @@ the photos.
 | Real part | Shape |
 |---|---|
 | Panels, hoods, doors, counterweights, roofs, cushions | `rounded_box` (radius on every edge; `crown` for domed tops, `bulge` for bowed sides) |
-| Booms, sticks, side plates, brackets, gussets, ears, lugs | `extrude` of the true side outline, with a `fillet` |
+| Bucket wrappers, fenders, hoods, curved panels, chutes | `plate`: a bent plate following the real curve |
+| Booms, sticks, side plates, brackets, gussets, ears, lugs | `extrude` of the true side outline with `smooth: true` and an `edge_radius`; pin bores as `holes` |
+| Anything that tapers or flares along its length (booms, bucket sides, tanks, cab shells) | `loft` through outlines at stations along it |
 | Pins, shafts, bushings | `cylinder` |
 | Wheels, tyres, rims, hubs, rollers, idlers, lenses, knobs, tanks, exhaust tips | `lathe` of the real cross-section (radius, height) |
 | Bent pipes, hoses, handrails, wiring, seat piping | `sweep` along the real path |
@@ -42,6 +44,13 @@ the photos.
 A real part is many shapes: put them in one part's `shapes` (a bracket's plate, gussets and boss;
 a work light's housing, bezel, lens and mount). Use `material` per shape for chrome, rubber, glass
 and paint within one part.
+
+**Match the photos' curves exactly.** If it is curved in the photos, it must be curved in the model.
+Trace the curve with a few control points and `smooth: true`; the shape follows a smooth curve
+through them. Give a point twice where the real part has a sharp corner. For example, a bucket is
+a `plate` wrapper bent round its real side profile, between two smooth `extrude` side plates whose
+outline follows the wrapper and the mouth's curve, with `extrude` ears (pin bores as `holes`) on
+top, a lip bar, and teeth on adapters along the cutting edge.
 
 **Nothing may look blocky.** Give every visible edge a fillet or a rounded edge, use the real
 outlines (not boxes), and add the details the photos show.

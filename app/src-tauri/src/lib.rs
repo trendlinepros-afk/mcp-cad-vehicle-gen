@@ -382,12 +382,47 @@ fn post_chat(
     path: PathBuf,
     text: String,
     pins: Vec<u32>,
+    images: Option<Vec<String>>,
 ) -> Result<vs_project::chat::ChatMessage, String> {
-    if text.trim().is_empty() {
-        return Err("type a message first".into());
+    let images = images.unwrap_or_default();
+    if text.trim().is_empty() && images.is_empty() {
+        return Err("type a message or paste a screenshot first".into());
     }
-    vs_project::chat::post(&path, vs_project::chat::Role::User, &text, pins, "user")
-        .map_err(|e| e.to_string())
+    vs_project::chat::post_with_images(
+        &path,
+        vs_project::chat::Role::User,
+        &text,
+        pins,
+        images,
+        "user",
+    )
+    .map_err(|e| e.to_string())
+}
+
+/// Save a screenshot pasted into the chat (base64 PNG/JPEG/WebP, already
+/// downscaled by the app). Returns its file name for `post_chat`.
+#[tauri::command]
+fn save_chat_image(path: PathBuf, data: String) -> Result<String, String> {
+    use base64::Engine;
+    let b64 = data.split_once(',').map(|(_, d)| d).unwrap_or(&data);
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(b64.trim())
+        .map_err(|e| format!("bad image data: {e}"))?;
+    if bytes.len() > 20 * 1024 * 1024 {
+        return Err("screenshot too large (over 20 MB)".into());
+    }
+    vs_project::chat::save_image(&path, &bytes).map_err(|e| e.to_string())
+}
+
+/// A chat screenshot as a data URL, for showing it in the conversation.
+#[tauri::command]
+fn chat_image(path: PathBuf, name: String) -> Result<String, String> {
+    use base64::Engine;
+    let (bytes, mime) = vs_project::chat::read_image(&path, &name).map_err(|e| e.to_string())?;
+    Ok(format!(
+        "data:{mime};base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(&bytes)
+    ))
 }
 
 #[tauri::command]
@@ -825,6 +860,8 @@ pub fn run() {
             read_photo,
             load_chat,
             post_chat,
+            save_chat_image,
+            chat_image,
             clear_chat,
             run_chat,
             load_texture,

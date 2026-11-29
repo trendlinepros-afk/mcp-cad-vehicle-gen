@@ -1,6 +1,37 @@
 import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api, type ChatMessage, type Pin } from "./api";
+import { clipboardImages } from "./Photos";
+
+/** Longest side of a screenshot sent to Claude (what the API reads best). */
+const MAX_SIDE = 1600;
+
+/** Shrink an image to MAX_SIDE and return it as a data URL (PNG keeps
+ * screenshot text sharp; very large ones go JPEG). */
+async function shrink(blob: Blob): Promise<string> {
+  const bmp = await createImageBitmap(blob);
+  const k = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(bmp.width * k));
+  canvas.height = Math.max(1, Math.round(bmp.height * k));
+  canvas.getContext("2d")!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  bmp.close();
+  const png = canvas.toDataURL("image/png");
+  return png.length > 5_000_000 ? canvas.toDataURL("image/jpeg", 0.9) : png;
+}
+
+/** A screenshot in the conversation, loaded from the project. */
+function Shot({ path, name, onOpen }: { path: string; name: string; onOpen: (src: string) => void }) {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    api.chatImage(path, name).then(setSrc).catch(() => setSrc(null));
+  }, [path, name]);
+  return src ? (
+    <img className="chat-shot" src={src} alt="Screenshot" onClick={() => onOpen(src)} />
+  ) : (
+    <span className="chat-shot missing muted small">screenshot</span>
+  );
+}
 
 const STEP_LABEL: Record<string, string> = {
   thinking: "Thinking…",
@@ -50,7 +81,40 @@ export function Chat({
   const [error, setError] = useState<string | null>(null);
   const [hasKey, setHasKey] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  /** Screenshots waiting to be sent (data URLs). */
+  const [shots, setShots] = useState<string[]>([]);
+  const [viewing, setViewing] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
+
+  const addShots = async (blobs: Blob[]) => {
+    try {
+      const urls = await Promise.all(blobs.map(shrink));
+      setShots((s) => [...s, ...urls].slice(0, 8));
+    } catch (e) {
+      setError(`Couldn't read that image: ${e}`);
+    }
+  };
+  /** Ctrl+V with a screenshot on the clipboard. */
+  const onPaste = (e: React.ClipboardEvent) => {
+    const blobs = Array.from(e.clipboardData.items)
+      .filter((i) => i.kind === "file" && i.type.startsWith("image/"))
+      .map((i) => i.getAsFile())
+      .filter((f): f is File => !!f);
+    if (blobs.length) {
+      e.preventDefault();
+      addShots(blobs);
+    }
+  };
+  /** The paste button (mouse users). */
+  const pasteButton = async () => {
+    try {
+      const imgs = await clipboardImages();
+      if (imgs.length) addShots(imgs.map((i) => i.blob));
+      else setError("No image on the clipboard: take a screenshot first (Win+Shift+S).");
+    } catch {
+      setError("Clipboard access was blocked: click in the message box and press Ctrl+V.");
+    }
+  };
 
   useEffect(() => {
     api.loadChat(path).then(setMessages);
@@ -84,12 +148,15 @@ export function Chat({
 
   const send = async (override?: string) => {
     const body = (override ?? text).trim();
-    if (!body || busy) return;
+    const images = override ? [] : shots;
+    if ((!body && images.length === 0) || busy) return;
     setError(null);
     try {
-      await api.postChat(path, body, override ? [] : attached);
+      const names = await Promise.all(images.map((d) => api.saveChatImage(path, d)));
+      await api.postChat(path, body, override ? [] : attached, names);
       setText("");
       setAttached([]);
+      if (!override) setShots([]);
       setMessages(await api.loadChat(path));
       const key = await api.apiKeyStatus();
       setHasKey(key);
@@ -126,7 +193,21 @@ export function Chat({
   const open = pins.filter((p) => p.status === "open" || p.status === "planned");
 
   return (
-    <div className="chat" onPointerDown={(e) => e.stopPropagation()}>
+    <div
+      className="chat"
+      onPointerDown={(e) => e.stopPropagation()}
+      onPaste={onPaste}
+      onDragOver={(e) => {
+        if (Array.from(e.dataTransfer.items).some((i) => i.type.startsWith("image/"))) e.preventDefault();
+      }}
+      onDrop={(e) => {
+        const files = Array.from(e.dataTransfer.files).filter((f) => f.type.startsWith("image/"));
+        if (files.length) {
+          e.preventDefault();
+          addShots(files);
+        }
+      }}
+    >
       <header>
         <strong>Chat</strong>
         <span className="muted small">{hasKey ? "Claude API" : "via Claude over MCP"}</span>
@@ -140,7 +221,7 @@ export function Chat({
         {messages.length === 0 && (
           <div className="muted small chat-empty">
             Ask for changes in plain words: "the boom is too thin, match photo 3", "fix #2". Drop a pin on the model and
-            attach it, or write its number like #2.
+            attach it, or write its number like #2. Paste a screenshot (Ctrl+V) to show Claude what you mean.
             <div className="chat-suggest">
               <button onClick={() => send("Design the model from scratch, part by part, from the reference photos and the spec.")}>Build from photos</button>
               <button onClick={() => send("Run the texture step: study the photos and paint and weather the model to match them.")}>
@@ -152,7 +233,14 @@ export function Chat({
         )}
         {messages.map((m) => (
           <div key={m.id} className={`msg ${m.role}`}>
-            <div className="msg-text">{m.text}</div>
+            {m.text && <div className="msg-text">{m.text}</div>}
+            {m.images && m.images.length > 0 && (
+              <div className="chat-shots">
+                {m.images.map((n) => (
+                  <Shot key={n} path={path} name={n} onOpen={setViewing} />
+                ))}
+              </div>
+            )}
             <div className="msg-meta muted">
               {m.pins.map(pinChip)}
               <span>{m.role === "user" ? "You" : m.author.includes("mcp") ? "Claude (MCP)" : "Claude"}</span>
@@ -186,9 +274,21 @@ export function Chat({
               ))}
           </div>
         )}
+        {shots.length > 0 && (
+          <div className="chat-pending">
+            {shots.map((s, i) => (
+              <span key={i} className="chat-pending-shot">
+                <img src={s} alt="Screenshot to send" onClick={() => setViewing(s)} />
+                <button className="link" title="Remove" onClick={() => setShots(shots.filter((_, j) => j !== i))}>
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
         <textarea
           value={text}
-          placeholder={busy ? "Claude is working…" : "Ask for a change…"}
+          placeholder={busy ? "Claude is working…" : "Ask for a change… (Ctrl+V pastes a screenshot)"}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
@@ -199,10 +299,20 @@ export function Chat({
           }}
           rows={2}
         />
-        <button className="primary" onClick={() => send()} disabled={!!busy || !text.trim()}>
-          Send
-        </button>
+        <div className="chat-actions">
+          <button onClick={pasteButton} title="Paste a screenshot from the clipboard" disabled={!!busy}>
+            📎
+          </button>
+          <button className="primary" onClick={() => send()} disabled={!!busy || (!text.trim() && shots.length === 0)}>
+            Send
+          </button>
+        </div>
       </div>
+      {viewing && (
+        <div className="chat-viewer" onClick={() => setViewing(null)} title="Click to close">
+          <img src={viewing} alt="Screenshot" />
+        </div>
+      )}
     </div>
   );
 }
