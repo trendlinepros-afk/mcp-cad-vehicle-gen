@@ -1,4 +1,5 @@
-//! Client for the `vs-worker` geometry process.
+//! Client for the `vs-worker` geometry process, shared by the app and the
+//! MCP server.
 //!
 //! Builds go to the worker (OpenCascade) when it is installed beside the app.
 //! If it is missing, crashes, or takes longer than [`TIMEOUT`], the app kills
@@ -68,6 +69,18 @@ fn worker_exe() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let candidate = exe.parent()?.join(name);
     candidate.is_file().then_some(candidate)
+}
+
+/// Where the OpenCascade DLLs are installed when nobody says otherwise:
+/// the `occt` folder beside the executable (the app's resource folder).
+pub fn default_dll_dir() -> Option<PathBuf> {
+    Some(std::env::current_exe().ok()?.parent()?.join("occt"))
+}
+
+impl Default for Worker {
+    fn default() -> Self {
+        Self::new(default_dll_dir())
+    }
 }
 
 impl Worker {

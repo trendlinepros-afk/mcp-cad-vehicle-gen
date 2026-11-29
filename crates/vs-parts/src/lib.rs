@@ -2,6 +2,7 @@
 //! through the [`vs_kernel::Kernel`] trait from typed, validated parameters.
 
 pub mod builder;
+pub mod custom;
 pub mod details;
 pub mod excavator;
 
@@ -16,13 +17,20 @@ use vs_scene::Scene;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "family", rename_all = "snake_case")]
 pub enum Machine {
-    Excavator { params: excavator::Params },
+    Excavator {
+        params: excavator::Params,
+    },
+    /// Any equipment assembled from CAD parts (generator sets, pumps, ...).
+    Custom {
+        params: custom::CustomMachine,
+    },
 }
 
 impl Machine {
     pub fn build<K: Kernel>(&self, k: &mut K) -> Result<Scene, BuildError> {
         match self {
             Machine::Excavator { params } => excavator::build(k, params),
+            Machine::Custom { params } => custom::build(k, params),
         }
     }
 }

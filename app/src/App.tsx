@@ -3,6 +3,7 @@ import { api, MACHINE_CLASSES, type AppInfo, type Field, type MachineClass, type
 import { UpdateBanner } from "./Updater";
 import { Workspace } from "./Workspace";
 import { Knowledge } from "./Knowledge";
+import { Settings } from "./Settings";
 
 function classLabel(c: MachineClass) {
   return MACHINE_CLASSES.find((m) => m.value === c)?.label ?? c;
@@ -15,6 +16,8 @@ export default function App() {
   const [showKnowledge, setShowKnowledge] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState("");
+  const [identity, setIdentity] = useState({ make: "", model: "", variant: "" });
+  const [showSettings, setShowSettings] = useState(false);
   const [machineClass, setMachineClass] = useState<MachineClass>("excavator");
   const [fields, setFields] = useState<Record<string, Field[]>>({});
 
@@ -39,8 +42,15 @@ export default function App() {
     e.preventDefault();
     setError(null);
     try {
-      const p = await api.createProject(name, machineClass);
+      const p = await api.createProject(
+        name,
+        machineClass,
+        identity.make || undefined,
+        identity.model || undefined,
+        identity.variant || undefined,
+      );
       setName("");
+      setIdentity({ make: "", model: "", variant: "" });
       await refresh();
       setSelected(p.path);
     } catch (err) {
@@ -66,6 +76,16 @@ export default function App() {
             onChange={(e) => setName(e.target.value)}
             maxLength={120}
           />
+          <details className="identity">
+            <summary className="muted small">Real machine (optional): make and model to look up exact specs</summary>
+            <input placeholder="Make" value={identity.make} onChange={(e) => setIdentity({ ...identity, make: e.target.value })} />
+            <input placeholder="Model" value={identity.model} onChange={(e) => setIdentity({ ...identity, model: e.target.value })} />
+            <input
+              placeholder="Variant / year (optional)"
+              value={identity.variant}
+              onChange={(e) => setIdentity({ ...identity, variant: e.target.value })}
+            />
+          </details>
           <div className="row">
             <select value={machineClass} onChange={(e) => setMachineClass(e.target.value as MachineClass)}>
               {MACHINE_CLASSES.map((m) => (
@@ -85,10 +105,13 @@ export default function App() {
               onClick={() => {
                 setSelected(p.path);
                 setShowKnowledge(false);
+                setShowSettings(false);
               }}
             >
               <span>{p.meta.name}</span>
-              <span className="muted">{classLabel(p.meta.machine_class)}</span>
+              <span className="muted">
+                {p.meta.make || p.meta.model ? `${p.meta.make ?? ""} ${p.meta.model ?? ""}`.trim() : classLabel(p.meta.machine_class)}
+              </span>
             </button>
           ))}
           {list.broken.map((b) => (
@@ -99,7 +122,23 @@ export default function App() {
           ))}
         </nav>
 
-        <button className={showKnowledge ? "project active" : "project"} onClick={() => setShowKnowledge(true)}>
+        <button
+          className={showSettings ? "project active" : "project"}
+          onClick={() => {
+            setShowSettings(true);
+            setShowKnowledge(false);
+          }}
+        >
+          <span>Settings</span>
+          <span className="muted">Claude API · MCP</span>
+        </button>
+        <button
+          className={showKnowledge ? "project active" : "project"}
+          onClick={() => {
+            setShowKnowledge(true);
+            setShowSettings(false);
+          }}
+        >
           <span>Knowledge base</span>
           <span className="muted">machines · hydraulics · engines</span>
         </button>
@@ -112,7 +151,9 @@ export default function App() {
             {error}
           </div>
         )}
-        {showKnowledge ? (
+        {showSettings ? (
+          <Settings />
+        ) : showKnowledge ? (
           <Knowledge />
         ) : current ? (
           <Workspace key={current.path} project={current} fields={fields} />

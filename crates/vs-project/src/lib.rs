@@ -72,6 +72,10 @@ pub enum MachineClass {
     Trailer,
     WashPlant,
     Crane,
+    GeneratorSet,
+    PumpSystem,
+    Compressor,
+    LightTower,
     Other,
 }
 
@@ -81,6 +85,15 @@ pub struct ProjectMeta {
     pub id: Uuid,
     pub name: String,
     pub machine_class: MachineClass,
+    /// The real machine this replicates. Used only to research its
+    /// dimensions; never written into geometry, materials or exports.
+    #[serde(default)]
+    pub make: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+    /// Year, series or configuration.
+    #[serde(default)]
+    pub variant: Option<String>,
     pub created: DateTime<Utc>,
     pub modified: DateTime<Utc>,
 }
@@ -192,6 +205,9 @@ impl Project {
             id: Uuid::new_v4(),
             name: name.to_owned(),
             machine_class,
+            make: None,
+            model: None,
+            variant: None,
             created: now,
             modified: now,
         };
@@ -222,6 +238,18 @@ impl Project {
     pub fn touch(&mut self) -> Result<()> {
         self.meta.modified = Utc::now();
         write_json(&self.path.join(PROJECT_FILE), &self.meta)
+    }
+
+    /// Set the real machine's make, model and variant (blank clears).
+    pub fn set_identity(&mut self, make: &str, model: &str, variant: &str) -> Result<()> {
+        let clean = |s: &str| {
+            let s = s.trim();
+            (!s.is_empty()).then(|| s.chars().take(120).collect::<String>())
+        };
+        self.meta.make = clean(make);
+        self.meta.model = clean(model);
+        self.meta.variant = clean(variant);
+        self.touch()
     }
 
     pub fn rename(&mut self, name: &str) -> Result<()> {
@@ -292,6 +320,10 @@ mod tests {
 
         let mut a = a;
         a.rename("Big digger").unwrap();
+        a.set_identity(" Acme ", "X20", "").unwrap();
+        let back = Project::open(&a.path).unwrap();
+        assert_eq!(back.meta.make.as_deref(), Some("Acme"));
+        assert_eq!(back.meta.variant, None);
         let listing = list(root.path()).unwrap();
         assert_eq!(listing.projects.len(), 2);
         assert_eq!(listing.projects[0].meta.name, "Big digger");

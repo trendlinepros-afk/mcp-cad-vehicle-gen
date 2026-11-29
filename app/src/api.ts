@@ -1,7 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 
 export type MachineClass =
-  | "excavator" | "dozer" | "loader" | "truck" | "trailer" | "wash_plant" | "crane" | "other";
+  | "excavator" | "dozer" | "loader" | "truck" | "trailer" | "wash_plant" | "crane"
+  | "generator_set" | "pump_system" | "compressor" | "light_tower" | "other";
 
 export const MACHINE_CLASSES: { value: MachineClass; label: string }[] = [
   { value: "excavator", label: "Excavator" },
@@ -11,7 +12,11 @@ export const MACHINE_CLASSES: { value: MachineClass; label: string }[] = [
   { value: "trailer", label: "Trailer" },
   { value: "wash_plant", label: "Wash plant" },
   { value: "crane", label: "Crane" },
-  { value: "other", label: "Other" },
+  { value: "generator_set", label: "Generator set" },
+  { value: "pump_system", label: "Pump system" },
+  { value: "compressor", label: "Compressor" },
+  { value: "light_tower", label: "Light tower" },
+  { value: "other", label: "Other equipment" },
 ];
 
 export interface ProjectMeta {
@@ -19,6 +24,9 @@ export interface ProjectMeta {
   id: string;
   name: string;
   machine_class: MachineClass;
+  make?: string | null;
+  model?: string | null;
+  variant?: string | null;
   created: string;
   modified: string;
 }
@@ -50,7 +58,46 @@ export interface ExcavatorParams {
   front_guard: boolean;
 }
 
-export type MachineDoc = { family: "excavator"; params: ExcavatorParams };
+export interface CustomPart {
+  name: string;
+  parent?: string | null;
+  shape: { type: string } & Record<string, unknown>;
+  material: string;
+}
+
+export interface CustomMachine {
+  materials: { name: string; color: Rgb }[];
+  parts: CustomPart[];
+}
+
+export type MachineDoc =
+  | { family: "excavator"; params: ExcavatorParams }
+  | { family: "custom"; params: CustomMachine };
+
+export interface SpecValue {
+  key: string;
+  value: number;
+  unit: string;
+  source_url: string;
+  quote: string;
+  confidence: number;
+}
+
+export interface MachineSpec {
+  make: string;
+  model: string;
+  variant?: string | null;
+  class: string;
+  values: SpecValue[];
+  extras: SpecValue[];
+  notes: string;
+}
+
+export interface McpInfo {
+  command: string | null;
+  claude_desktop_config: string;
+  claude_code_command: string;
+}
 
 export interface Field {
   key: string;
@@ -74,8 +121,18 @@ export interface BuildResult {
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   listProjects: () => invoke<ProjectList>("list_projects"),
-  createProject: (name: string, machineClass: MachineClass) =>
-    invoke<Project>("create_project", { name, machineClass }),
+  createProject: (name: string, machineClass: MachineClass, make?: string, model?: string, variant?: string) =>
+    invoke<Project>("create_project", { name, machineClass, make, model, variant }),
+  setIdentity: (path: string, make: string, model: string, variant: string) =>
+    invoke<Project>("set_identity", { path, make, model, variant }),
+  apiKeyStatus: () => invoke<boolean>("api_key_status"),
+  setApiKey: (key: string) => invoke<void>("set_api_key", { key }),
+  researchSpec: (path: string) => invoke<MachineSpec>("research_spec", { path }),
+  loadSpec: (path: string) => invoke<MachineSpec | null>("load_spec", { path }),
+  applySpec: (path: string, machine: MachineDoc) =>
+    invoke<{ machine: MachineDoc; applied: { param: string; value: number; from: string; detail: string }[] }>("apply_spec", { path, machine }),
+  projectStamp: (path: string) => invoke<number>("project_stamp", { path }),
+  mcpInfo: () => invoke<McpInfo>("mcp_info"),
   renameProject: (path: string, name: string) =>
     invoke<Project>("rename_project", { path, name }),
   machineFields: () => invoke<FamilyInfo[]>("machine_fields"),

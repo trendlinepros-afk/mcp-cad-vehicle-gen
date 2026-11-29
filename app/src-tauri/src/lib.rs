@@ -1,8 +1,6 @@
 //! Vehicle Studio desktop shell. The UI talks to the core through the
 //! commands below; each returns structured data or a readable error string.
 
-mod worker;
-
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -13,7 +11,7 @@ use vs_project::{MachineClass, Project, MACHINE_FILE};
 
 struct AppState {
     projects_root: PathBuf,
-    worker: Mutex<worker::Worker>,
+    worker: Mutex<vs_build::Worker>,
 }
 
 #[derive(Serialize)]
@@ -40,7 +38,7 @@ fn app_info(app: tauri::AppHandle, state: tauri::State<'_, AppState>) -> AppInfo
     AppInfo {
         version: app.package_info().version.to_string(),
         projects_root: state.projects_root.clone(),
-        kernel: "preview (OpenCascade worker arrives in phase 1)",
+        kernel: "OpenCascade (worker) when installed, preview otherwise",
     }
 }
 
@@ -62,8 +60,165 @@ fn create_project(
     state: tauri::State<'_, AppState>,
     name: String,
     machine_class: MachineClass,
+    make: Option<String>,
+    model: Option<String>,
+    variant: Option<String>,
 ) -> Result<Project, String> {
-    Project::create(&state.projects_root, &name, machine_class).map_err(|e| e.to_string())
+    let mut p =
+        Project::create(&state.projects_root, &name, machine_class).map_err(|e| e.to_string())?;
+    if make.is_some() || model.is_some() || variant.is_some() {
+        p.set_identity(
+            make.as_deref().unwrap_or(""),
+            model.as_deref().unwrap_or(""),
+            variant.as_deref().unwrap_or(""),
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(p)
+}
+
+#[tauri::command]
+fn set_identity(
+    path: PathBuf,
+    make: String,
+    model: String,
+    variant: String,
+) -> Result<Project, String> {
+    let mut p = Project::open(&path).map_err(|e| e.to_string())?;
+    p.set_identity(&make, &model, &variant)
+        .map_err(|e| e.to_string())?;
+    Ok(p)
+}
+
+// ---- Claude API key (Windows credential store) ---------------------------
+
+fn key_entry() -> Result<keyring::Entry, String> {
+    keyring::Entry::new("vehicle-studio", "anthropic-api-key").map_err(|e| e.to_string())
+}
+
+fn api_key() -> Result<String, String> {
+    key_entry()?
+        .get_password()
+        .map_err(|_| "add your Claude API key in settings first".to_string())
+}
+
+#[tauri::command]
+fn api_key_status() -> bool {
+    api_key().is_ok()
+}
+
+#[tauri::command]
+fn set_api_key(key: String) -> Result<(), String> {
+    let key = key.trim();
+    if key.is_empty() {
+        return key_entry()?.delete_credential().map_err(|e| e.to_string());
+    }
+    key_entry()?.set_password(key).map_err(|e| e.to_string())
+}
+
+/// When the project's files last changed (ms), so the UI can pick up edits
+/// Claude makes over MCP while the app is open.
+#[tauri::command]
+fn project_stamp(path: PathBuf) -> u64 {
+    [
+        vs_project::PROJECT_FILE,
+        MACHINE_FILE,
+        vs_project::SPEC_FILE,
+    ]
+    .iter()
+    .filter_map(|f| {
+        std::fs::metadata(path.join(f))
+            .and_then(|m| m.modified())
+            .ok()
+    })
+    .filter_map(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+    .map(|d| d.as_millis() as u64)
+    .max()
+    .unwrap_or(0)
+}
+
+#[derive(Serialize)]
+struct McpInfo {
+    /// The MCP server executable installed beside the app.
+    command: Option<PathBuf>,
+    claude_desktop_config: String,
+    claude_code_command: String,
+}
+
+/// How to connect Claude Desktop or Claude Code to this app over MCP.
+#[tauri::command]
+fn mcp_info() -> McpInfo {
+    let name = if cfg!(windows) {
+        "vehicle-studio-mcp.exe"
+    } else {
+        "vehicle-studio-mcp"
+    };
+    let command = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(|d| d.join(name)))
+        .filter(|p| p.is_file());
+    let shown = command
+        .as_ref()
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|| format!("<install folder>\\{name}"));
+    McpInfo {
+        claude_desktop_config: serde_json::to_string_pretty(&serde_json::json!({
+            "mcpServers": { "vehicle-studio": { "command": shown } }
+        }))
+        .unwrap_or_default(),
+        claude_code_command: format!("claude mcp add vehicle-studio -- \"{shown}\""),
+        command,
+    }
+}
+
+// ---- Spec research ----------------------------------------------------------
+
+/// Look up the machine's real dimensions from its make and model, and save
+/// them (with sources) in the project's spec.json.
+#[tauri::command]
+async fn research_spec(path: PathBuf) -> Result<vs_research::MachineSpec, String> {
+    let project = Project::open(&path).map_err(|e| e.to_string())?;
+    let (Some(make), Some(model)) = (project.meta.make.clone(), project.meta.model.clone()) else {
+        return Err("enter the machine's make and model first".into());
+    };
+    let req = vs_research::ResearchRequest {
+        make,
+        model,
+        variant: project.meta.variant.clone(),
+        class: Some(format!("{:?}", project.meta.machine_class).to_lowercase()),
+    };
+    let key = api_key()?;
+    let spec =
+        vs_research::claude::research(&key, &req, vs_research::claude::DEFAULT_MODEL).await?;
+    vs_project::write_json(&path.join(vs_project::SPEC_FILE), &spec).map_err(|e| e.to_string())?;
+    Ok(spec)
+}
+
+/// The researched spec saved in the project, if any.
+#[tauri::command]
+fn load_spec(path: PathBuf) -> Option<vs_research::MachineSpec> {
+    vs_project::read_json(&path.join(vs_project::SPEC_FILE)).ok()
+}
+
+#[derive(Serialize)]
+struct AppliedSpec {
+    machine: Machine,
+    applied: Vec<vs_research::apply::Applied>,
+}
+
+/// Set the machine's parameters from the researched spec.
+#[tauri::command]
+fn apply_spec(path: PathBuf, machine: Machine) -> Result<AppliedSpec, String> {
+    let spec: vs_research::MachineSpec = vs_project::read_json(&path.join(vs_project::SPEC_FILE))
+        .map_err(|_| "research the spec first".to_string())?;
+    let Machine::Excavator { params } = machine else {
+        return Err("custom equipment takes its dimensions from the spec when Claude builds it; there's no fixed parameter set to apply".into());
+    };
+    let (params, applied) = vs_research::apply::excavator_params(&spec, &params);
+    Ok(AppliedSpec {
+        machine: Machine::Excavator { params },
+        applied,
+    })
 }
 
 #[tauri::command]
@@ -120,11 +275,16 @@ fn load_machine(path: PathBuf) -> Result<Option<Machine>, String> {
     }
     let project = Project::open(&path).map_err(|e| e.to_string())?;
     Ok(match project.meta.machine_class {
-        MachineClass::Excavator => Some(Machine::Excavator {
+        MachineClass::Excavator => Machine::Excavator {
             params: excavator::Params::default(),
-        }),
-        _ => None,
-    })
+        },
+        // Everything else starts as an empty custom assembly that Claude
+        // builds from parts (over MCP or the in-app chat).
+        _ => Machine::Custom {
+            params: Default::default(),
+        },
+    }
+    .into())
 }
 
 #[tauri::command]
@@ -217,15 +377,20 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .setup(|app| {
-            let projects_root = app
-                .path()
-                .document_dir()
-                .or_else(|_| app.path().app_data_dir())?
-                .join("Vehicle Studio");
+            // Same folder as the MCP server uses: VEHICLE_STUDIO_PROJECTS, else
+            // Documents, else the user data folder.
+            let projects_root = match std::env::var_os("VEHICLE_STUDIO_PROJECTS") {
+                Some(p) => PathBuf::from(p),
+                None => app
+                    .path()
+                    .document_dir()
+                    .or_else(|_| app.path().data_dir())?
+                    .join("Vehicle Studio"),
+            };
             let dll_dir = app.path().resource_dir().ok().map(|d| d.join("occt"));
             app.manage(AppState {
                 projects_root,
-                worker: Mutex::new(worker::Worker::new(dll_dir)),
+                worker: Mutex::new(vs_build::Worker::new(dll_dir)),
             });
             Ok(())
         })
@@ -234,6 +399,14 @@ pub fn run() {
             list_projects,
             create_project,
             rename_project,
+            set_identity,
+            api_key_status,
+            set_api_key,
+            research_spec,
+            load_spec,
+            apply_spec,
+            project_stamp,
+            mcp_info,
             machine_fields,
             machine_presets,
             load_machine,

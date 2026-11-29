@@ -36,7 +36,7 @@ export function Properties({
             value=""
             onChange={(e) => {
               const p = presets.find((x) => x.name === e.target.value);
-              if (p) onChange(p.machine.params);
+              if (p && p.machine.family === "excavator") onChange(p.machine.params);
             }}
           >
             <option value="" disabled>
