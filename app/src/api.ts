@@ -187,10 +187,14 @@ export interface SceneMaterial {
   layers: Layers;
 }
 
-export interface ResearchResult {
-  spec: MachineSpec;
-  photos_saved: string[];
-  photos_skipped: number;
+/** A project's spec research: running in the background, or how it ended. */
+export interface ResearchJob {
+  path: string;
+  running: boolean;
+  /** Seconds since the Unix epoch. */
+  started: number;
+  message: string | null;
+  failed: boolean;
 }
 
 /** Claude API spend for one project (USD, list prices). */
@@ -292,7 +296,8 @@ export const api = {
     invoke<Project>("set_identity", { path, make, model, variant }),
   apiKeyStatus: () => invoke<boolean>("api_key_status"),
   setApiKey: (key: string) => invoke<void>("set_api_key", { key }),
-  researchSpec: (path: string) => invoke<ResearchResult>("research_spec", { path }),
+  startResearch: (path: string) => invoke<ResearchJob>("start_research", { path }),
+  researchStatus: (path: string) => invoke<ResearchJob | null>("research_status", { path }),
   loadSpec: (path: string) => invoke<MachineSpec | null>("load_spec", { path }),
   projectStamp: (path: string) => invoke<number>("project_stamp", { path }),
   mcpInfo: () => invoke<McpInfo>("mcp_info"),

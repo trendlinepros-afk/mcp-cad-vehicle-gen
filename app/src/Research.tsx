@@ -1,17 +1,19 @@
 import { useEffect, useState } from "react";
-import { api, type MachineSpec, type Project } from "./api";
+import { api, type MachineSpec, type Project, type ResearchJob } from "./api";
 
 /** Real-machine identity and researched specs. Research runs through the
  * Claude API when a key is set; over MCP, Claude fills the spec itself. */
 export function Research({
   project,
-  onChanged,
   specVersion,
+  job,
+  onStarted,
 }: {
   project: Project;
-  /** Research changed project files (spec, photos). */
-  onChanged: () => void;
   specVersion: number;
+  /** The background research run (kept by the workspace across pages). */
+  job: ResearchJob | null;
+  onStarted: (job: ResearchJob) => void;
 }) {
   const [identity, setIdentity] = useState({
     make: project.meta.make ?? "",
@@ -20,9 +22,22 @@ export function Research({
   });
   const [spec, setSpec] = useState<MachineSpec | null>(null);
   const [hasKey, setHasKey] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const busy = !!job?.running;
+  const msg = busy
+    ? "Claude is finding the spec sheet and 5 to 10 reference photos (outside and cab interior). This takes a few minutes; it keeps going if you switch pages."
+    : (error ?? job?.message ?? null);
 
+  // The saved make and model (the project passed in can predate them).
+  useEffect(() => {
+    api
+      .listProjects()
+      .then((l) => {
+        const m = l.projects.find((p) => p.path === project.path)?.meta;
+        if (m) setIdentity({ make: m.make ?? "", model: m.model ?? "", variant: m.variant ?? "" });
+      })
+      .catch(() => {});
+  }, [project.path]);
   useEffect(() => {
     api.loadSpec(project.path).then(setSpec);
     api.apiKeyStatus().then(setHasKey);
@@ -30,23 +45,12 @@ export function Research({
 
   const saveIdentity = () => api.setIdentity(project.path, identity.make, identity.model, identity.variant);
   const research = async () => {
-    setBusy(true);
-    setMsg("Claude is finding the spec sheet and 5 to 10 reference photos (outside and cab interior). This takes a few minutes…");
+    setError(null);
     try {
       await saveIdentity();
-      const r = await api.researchSpec(project.path);
-      setSpec(r.spec);
-      const n = r.photos_saved.length;
-      setMsg(
-        `Found ${r.spec.values.length} values and ${n} reference photo${n === 1 ? "" : "s"}` +
-          (n < 5 ? ` (fewer than 5 usable: paste or browse more in Photos)` : "") +
-          ". Claude uses it when designing the model.",
-      );
-      onChanged();
+      onStarted(await api.startResearch(project.path));
     } catch (e) {
-      setMsg(String(e));
-    } finally {
-      setBusy(false);
+      setError(String(e));
     }
   };
   const named = identity.make.trim() && identity.model.trim();

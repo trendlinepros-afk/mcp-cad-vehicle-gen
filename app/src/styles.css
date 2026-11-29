@@ -278,3 +278,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .chat-actions { display: flex; flex-direction: column; gap: 4px; }
 .chat-viewer { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.8); display: flex; align-items: center; justify-content: center; z-index: 1000; cursor: zoom-out; padding: 24px; }
 .chat-viewer img { max-width: 100%; max-height: 100%; border-radius: 6px; }
+
+/* Background research indicator (top right) */
+.researching { padding: 3px 10px; border-radius: 999px; border: 1px solid #3f6fb5; background: #1d2c44; color: #bcd4ff; font-size: 12px; animation: pulse 1.6s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: 0.55; } }
