@@ -3,6 +3,20 @@ import { listen } from "@tauri-apps/api/event";
 import { api, type ChatMessage, type Pin, type RunMarker } from "./api";
 import { clipboardImages } from "./Photos";
 
+/** One logged step, readable: "edit_custom_machine (parts boom): Saved..." */
+function stepText(s: string): string {
+  if (s.startsWith("note: ")) return s.slice(6);
+  const m = s.match(/^([a-z_]+)(.*)$/);
+  if (!m) return s;
+  const label = STEP_LABEL[m[1]] ?? m[1].replace(/_/g, " ");
+  return label.replace(/…$/, "") + m[2];
+}
+function stepClass(s: string): string {
+  if (s.startsWith("note: ")) return "note";
+  if (/ failed: |Not saved|refused|violation/i.test(s)) return "bad";
+  return "";
+}
+
 /** Longest side of a screenshot sent to Claude (what the API reads best). */
 const MAX_SIDE = 1600;
 
@@ -48,6 +62,17 @@ const STEP_LABEL: Record<string, string> = {
   add_pin: "Dropping a pin…",
   web_search: "Searching the web…",
   web_fetch: "Reading a page…",
+  get_machine: "Reading the model…",
+  check_rules: "Checking the build rules…",
+  compare_photo: "Comparing with a photo…",
+  get_spec: "Reading the spec…",
+  knowledge_article: "Reading the knowledge base…",
+  knowledge_search: "Searching the knowledge base…",
+  knowledge_class: "Reading the knowledge base…",
+  search_textures: "Searching textures…",
+  bake_textures: "Baking textures…",
+  export_model: "Exporting…",
+  list_pins: "Checking the pins…",
 };
 
 /** The chat box over the viewport. Knows the pins: attach them, or write #3.
@@ -84,6 +109,9 @@ export function Chat({
   /** Screenshots waiting to be sent (data URLs). */
   const [shots, setShots] = useState<string[]>([]);
   const [viewing, setViewing] = useState<string | null>(null);
+  /** What Claude has done so far in the current run (live log). */
+  const [steps, setSteps] = useState<string[]>([]);
+  const [logOpen, setLogOpen] = useState(true);
   /** A run the app closed in the middle of, offered for resuming. */
   const [interrupted, setInterrupted] = useState<RunMarker | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -144,6 +172,26 @@ export function Chat({
       un.then((f) => f());
     };
   }, [path]);
+  // While Claude works, follow its steps (saved with the run, so the log
+  // survives switching pages and shows after reopening).
+  useEffect(() => {
+    if (!busy) return;
+    let alive = true;
+    const poll = () =>
+      api
+        .runLog(path)
+        .then((r) => alive && setSteps(r?.steps ?? []))
+        .catch(() => {});
+    poll();
+    const t = setInterval(poll, 1500);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [busy, path]);
+  useEffect(() => {
+    if (!busy) setSteps([]);
+  }, [busy]);
   const resume = () => {
     if (!interrupted) return;
     const done = interrupted.steps.slice(-15);
@@ -165,7 +213,7 @@ export function Chat({
   }, [attach]);
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
-  }, [messages, busy]);
+  }, [messages, busy, steps.length]);
   useEffect(() => {
     const un = listen<string>("chat-progress", (e) => setBusy(STEP_LABEL[e.payload] ?? `Using ${e.payload}…`));
     return () => {
@@ -276,7 +324,27 @@ export function Chat({
             </div>
           </div>
         ))}
-        {busy && <div className="msg assistant busy muted small">{busy}</div>}
+        {busy && (
+          <div className="msg assistant busy small">
+            <div className="activity-head">
+              <span className="spinner" /> <span className="muted">{busy}</span>
+              {steps.length > 0 && (
+                <button className="link" onClick={() => setLogOpen(!logOpen)}>
+                  {logOpen ? "Hide steps" : `Show steps (${steps.length})`}
+                </button>
+              )}
+            </div>
+            {logOpen && steps.length > 0 && (
+              <ol className="activity">
+                {steps.slice(-40).map((s, i) => (
+                  <li key={i} className={stepClass(s)}>
+                    {stepText(s)}
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+        )}
         {!busy && waiting && !hasKey && (
           <div className="muted small chat-wait">
             Waiting for Claude. In Claude Desktop or Claude Code (connected over MCP), say: "answer the Vehicle Studio chat".

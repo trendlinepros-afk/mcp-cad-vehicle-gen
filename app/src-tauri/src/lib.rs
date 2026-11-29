@@ -52,6 +52,13 @@ fn interrupted_runs(state: tauri::State<'_, AppState>, path: PathBuf) -> Interru
     }
 }
 
+/// The steps of the project's chat run (going now or interrupted), for
+/// the live activity log.
+#[tauri::command]
+fn run_log(path: PathBuf) -> Option<vs_project::runs::RunMarker> {
+    vs_project::runs::load(&path, vs_project::runs::RunKind::Chat)
+}
+
 /// Forget an interrupted run (the user chose not to resume it).
 #[tauri::command]
 fn dismiss_run(path: PathBuf, kind: vs_project::runs::RunKind) {
@@ -995,6 +1002,7 @@ pub fn run() {
             set_api_key,
             start_research,
             interrupted_runs,
+            run_log,
             chat_running,
             dismiss_run,
             research_status,

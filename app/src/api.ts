@@ -311,6 +311,7 @@ export const api = {
     invoke<{ chat: RunMarker | null; research: RunMarker | null }>("interrupted_runs", { path }),
   dismissRun: (path: string, kind: "chat" | "research") => invoke<void>("dismiss_run", { path, kind }),
   chatRunning: (path: string) => invoke<boolean>("chat_running", { path }),
+  runLog: (path: string) => invoke<RunMarker | null>("run_log", { path }),
   loadSpec: (path: string) => invoke<MachineSpec | null>("load_spec", { path }),
   projectStamp: (path: string) => invoke<number>("project_stamp", { path }),
   mcpInfo: () => invoke<McpInfo>("mcp_info"),
