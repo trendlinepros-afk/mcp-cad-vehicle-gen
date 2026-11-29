@@ -260,3 +260,51 @@ fn params_deserialize_with_defaults() {
     assert_eq!(p.boom_length, 6.0);
     assert_eq!(p.stick_length, Params::default().stick_length);
 }
+
+#[test]
+fn bucket_is_as_deep_as_a_real_bucket() {
+    // Depth = furthest point of the profile from the mouth line (cutting
+    // edge to upper lip). Real general-purpose buckets: ~0.6-0.75 x tip radius.
+    for name in PRESETS {
+        let p = preset(name).unwrap();
+        let s = p.track_length / 4.45;
+        let prof = super::front::bucket_profile(p.bucket_radius, s);
+        let (a, b) = (prof[prof.len() - 1], prof[0]);
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let len = (dx * dx + dy * dy).sqrt();
+        let depth = prof
+            .iter()
+            .map(|q| ((q[0] - a[0]) * dy - (q[1] - a[1]) * dx).abs() / len)
+            .fold(0.0, f64::max);
+        let ratio = depth / p.bucket_radius;
+        assert!(
+            (0.6..0.8).contains(&ratio),
+            "{name}: bucket depth {depth:.2} m = {ratio:.2} x tip radius"
+        );
+        // Mouth opening (upper lip to cutting edge): ~0.75-0.9 x tip radius,
+        // since the tip radius includes the teeth.
+        assert!(len > 0.72 * p.bucket_radius, "{name}: mouth {len:.2} m");
+    }
+}
+
+#[test]
+fn bucket_capacity_matches_its_rating() {
+    // The 20 t catalog machine: 1.04 m3 (heaped) with a 1.22 m wide bucket.
+    let p = Params {
+        bucket_width: 1.22,
+        ..Params::default()
+    };
+    let s = p.track_length / 4.45;
+    let prof = super::front::bucket_profile(p.bucket_radius, s);
+    let n = prof.len();
+    let area: f64 = (0..n)
+        .map(|i| prof[i][0] * prof[(i + 1) % n][1] - prof[(i + 1) % n][0] * prof[i][1])
+        .sum::<f64>()
+        .abs()
+        / 2.0;
+    let struck = area * p.bucket_width;
+    assert!(
+        (0.8..1.15).contains(&struck),
+        "struck capacity {struck:.2} m3"
+    );
+}

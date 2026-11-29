@@ -46,6 +46,27 @@ fn lerp2(a: [f64; 2], b: [f64; 2], t: f64) -> [f64; 2] {
     [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
 }
 
+/// Side profile of a general-purpose bucket (pin at the origin, metres):
+/// upper lip of the mouth, top plate past the pin bosses, the deep back
+/// wrap, the floor and the cutting edge. Depth from the mouth line to the
+/// back is about 0.7 of the tip radius, as on real 1 m³-class buckets.
+pub(crate) fn bucket_profile(br: f64, s: f64) -> Vec<[f64; 2]> {
+    // Cutting edge distance: tip radius minus the teeth.
+    let e = br - 0.3 * s;
+    [
+        [0.07, -0.14],
+        [0.05, 0.17],
+        [0.19, 0.47],
+        [0.48, 0.71],
+        [0.80, 0.65],
+        [0.98, 0.42],
+        [1.0, 0.04],
+    ]
+    .iter()
+    .map(|&[u, v]| [u * e, v * e])
+    .collect()
+}
+
 pub(crate) fn build<K: Kernel>(
     ctx: &mut Ctx<K>,
     p: &Params,
@@ -314,18 +335,10 @@ pub(crate) fn build<K: Kernel>(
     let stick = ctx.push(stick)?;
 
     // ---- Bucket -------------------------------------------------------------
-    let k92 = 0.92 * br;
-    let wrap: Vec<[f64; 2]> = [
-        [0.12, 0.36],
-        [0.38, 0.47],
-        [0.68, 0.46],
-        [0.95, 0.33],
-        [1.06, 0.1],
-        [0.98, -0.12],
-    ]
-    .iter()
-    .map(|&[u, v]| [u * k92, v * k92])
-    .collect();
+    // Bucket side profile, pin at the origin, from the upper lip of the
+    // mouth round the top plate and back to the cutting edge.
+    let wrap = bucket_profile(br, s);
+    let n_w = wrap.len();
     let b_pin = [0.02 * br, 0.3 * br];
     let bwid = p.bucket_width;
     let mut bucket = NodeBuilder::new(
@@ -348,26 +361,27 @@ pub(crate) fn build<K: Kernel>(
             bwid,
         )?;
         bucket.add(BUCKET, soften(k, shell, 0.012 * s));
-        let mut side = wrap.clone();
-        side.push([0.55 * k92, -0.16 * k92]);
-        side.push([0.15 * k92, 0.05 * k92]);
+        // Side plates fill the profile; the mouth is the chord from the
+        // cutting edge back to the upper lip.
+        let side = wrap.clone();
         let t = 0.035 * s;
         for y in [-bwid / 2.0 - t, bwid / 2.0] {
             let pl = side_prism(k, &side, y, t)?;
             bucket.add(BUCKET, soften(k, pl, 0.008 * s));
         }
         // Side cutters (wear plates) at the front of each side.
+        let e = br - 0.3 * s;
         let cutter = [
-            [0.72 * k92, -0.06 * k92],
-            [0.98 * k92, -0.13 * k92],
-            [1.05 * k92, 0.1 * k92],
-            [0.85 * k92, 0.16 * k92],
+            [0.74 * e, 0.0],
+            [1.0 * e, 0.04 * e],
+            [0.99 * e, 0.34 * e],
+            [0.84 * e, 0.3 * e],
         ];
         for y in [-bwid / 2.0 - t - 0.03 * s, bwid / 2.0 + t] {
             bucket.add(TRACK, side_prism(k, &cutter, y, 0.03 * s)?);
         }
         // Heavy lip along the cutting edge.
-        let lip = thick_path(&[wrap[4], wrap[5]], [0.045 * s, 0.05 * s], 4);
+        let lip = thick_path(&[wrap[n_w - 2], wrap[n_w - 1]], [0.045 * s, 0.05 * s], 4);
         bucket.add(BUCKET, side_prism(k, &lip, -bwid / 2.0, bwid)?);
         // Ears: plates spanning the bucket pin and the H-link pin.
         for y in [-sw / 2.0 - 0.07 * s, sw / 2.0 + 0.01 * s] {
@@ -391,8 +405,8 @@ pub(crate) fn build<K: Kernel>(
             )?,
         );
         // Teeth: adapters welded to the lip, replaceable tips.
-        let edge = wrap[5];
-        let prev = wrap[4];
+        let edge = wrap[n_w - 1];
+        let prev = wrap[n_w - 2];
         let (tx, tz) = (edge[0] - prev[0], edge[1] - prev[1]);
         let tl = (tx * tx + tz * tz).sqrt();
         let (tx, tz) = (tx / tl, tz / tl);
@@ -418,7 +432,7 @@ pub(crate) fn build<K: Kernel>(
         }
         // Reinforcing straps across the back.
         for y in [-bwid * 0.28, bwid * 0.28] {
-            let strap = thick_path(&wrap[1..5], [0.042 * s, 0.042 * s], 2);
+            let strap = thick_path(&wrap[2..n_w - 1], [0.042 * s, 0.042 * s], 2);
             bucket.add(BUCKET, side_prism(k, &strap, y - 0.05 * s, 0.1 * s)?);
         }
     }

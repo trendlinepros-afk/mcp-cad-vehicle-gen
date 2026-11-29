@@ -11,9 +11,12 @@ on:
 permissions:
   contents: write
 
+# A newer push cancels the build in progress. The build that finishes is
+# always for main's tip, which GitHub lets the workflow token tag (it
+# refuses tags on older commits once main has newer workflow changes).
 concurrency:
   group: release
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   test:
