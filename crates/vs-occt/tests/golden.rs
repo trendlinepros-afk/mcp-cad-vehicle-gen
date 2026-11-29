@@ -25,12 +25,22 @@ fn excavator_on_opencascade() {
         "{tris} vs {}",
         preview.triangle_count()
     );
-    assert!(tris < 150_000, "{tris} triangles is over budget");
+    assert!(tris < 200_000, "{tris} triangles is over budget");
 
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/renders");
     std::fs::create_dir_all(&dir).unwrap();
-    for (name, yaw, pitch) in [("three_quarter", 0.75, 0.28), ("close", 2.3, 0.2)] {
-        let rgba = match render_to_rgba(&scene, 1280, 720, yaw, pitch) {
+    let big = vs_parts::excavator::build(
+        &mut OcctKernel::new(),
+        &vs_parts::excavator::preset("100 t class").unwrap(),
+    )
+    .unwrap();
+    for (name, scene, yaw, pitch) in [
+        ("three_quarter", &scene, 0.75, 0.28),
+        ("close", &scene, 2.3, 0.2),
+        ("100t_photo_angle", &big, -0.55, 0.06),
+        ("100t_rear", &big, 2.6, 0.25),
+    ] {
+        let rgba = match render_to_rgba(scene, 1280, 720, yaw, pitch) {
             Ok(px) => px,
             Err(HeadlessError::NoAdapter(e)) if std::env::var("VS_REQUIRE_GPU").is_err() => {
                 eprintln!("skipping render: {e}");

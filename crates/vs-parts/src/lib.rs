@@ -2,6 +2,7 @@
 //! through the [`vs_kernel::Kernel`] trait from typed, validated parameters.
 
 pub mod builder;
+pub mod details;
 pub mod excavator;
 
 pub use builder::{srgb_to_linear, BuildError};

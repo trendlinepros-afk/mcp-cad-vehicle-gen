@@ -88,6 +88,26 @@ fn machine_fields() -> Vec<FamilyInfo> {
     }]
 }
 
+#[derive(Serialize)]
+struct Preset {
+    name: &'static str,
+    machine: Machine,
+}
+
+/// Named starting points (machine classes) for the properties panel.
+#[tauri::command]
+fn machine_presets() -> Vec<Preset> {
+    excavator::PRESETS
+        .iter()
+        .filter_map(|&name| {
+            excavator::preset(name).map(|params| Preset {
+                name,
+                machine: Machine::Excavator { params },
+            })
+        })
+        .collect()
+}
+
 /// The project's machine, or a default one for classes with a generator.
 /// `None` when the class has no generator yet.
 #[tauri::command]
@@ -165,6 +185,7 @@ pub fn run() {
             create_project,
             rename_project,
             machine_fields,
+            machine_presets,
             load_machine,
             save_machine,
             build_scene

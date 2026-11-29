@@ -17,4 +17,5 @@ cxx-build = "1"
 [dev-dependencies]
 vs-parts.workspace = true
 vs-render.workspace = true
+glam.workspace = true
 image = { version = "0.25", default-features = false, features = ["png"] }

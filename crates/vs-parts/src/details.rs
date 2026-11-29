@@ -1,0 +1,429 @@
+//! Reusable detail parts: handrails, steps, mirrors, lights, louvres, panel
+//! seams, hydraulic cylinders. Human-scale parts (rails, steps, mirrors)
+//! keep real-world sizes whatever the machine class.
+
+use vs_kernel::Kernel;
+use vs_scene::{Anchor, Hose, Joint};
+
+use crate::builder::{ball, block, block_at, pin_y, rod_x, tube, BuildResult, Ctx, NodeBuilder};
+
+/// Standard handrail: 42 mm tube, posts at every point, top rail at 1.0 m
+/// and a knee rail at 0.5 m.
+pub fn handrail<K: Kernel>(
+    k: &mut K,
+    nb: &mut NodeBuilder,
+    material: usize,
+    points: &[[f64; 3]],
+) -> BuildResult<()> {
+    const R: f64 = 0.021;
+    for p in points {
+        nb.add(material, tube(k, *p, [p[0], p[1], p[2] + 1.0], R)?);
+        nb.add(material, ball(k, [p[0], p[1], p[2] + 1.0], R * 1.15)?);
+    }
+    for w in points.windows(2) {
+        for h in [1.0, 0.5] {
+            nb.add(
+                material,
+                tube(
+                    k,
+                    [w[0][0], w[0][1], w[0][2] + h],
+                    [w[1][0], w[1][1], w[1][2] + h],
+                    R,
+                )?,
+            );
+        }
+    }
+    Ok(())
+}
+
+/// A step plate (anti-slip pattern as raised ribs) centred at `c`.
+pub fn step<K: Kernel>(
+    k: &mut K,
+    nb: &mut NodeBuilder,
+    material: usize,
+    c: [f64; 3],
+    width: f64,
+    depth: f64,
+) -> BuildResult<()> {
+    nb.add(material, block_at(k, c, [depth, width, 0.012], 0.0)?);
+    let ribs = (width / 0.06).floor().max(2.0) as usize;
+    for i in 0..ribs {
+        let y = c[1] - width / 2.0 + width * (i as f64 + 0.5) / ribs as f64;
+        nb.add(
+            material,
+            block_at(k, [c[0], y, c[2] + 0.009], [depth * 0.9, 0.012, 0.006], 0.0)?,
+        );
+    }
+    Ok(())
+}
+
+/// Rear-view mirror: arm from `base` to `head`, a housing facing `yaw`.
+#[allow(clippy::too_many_arguments)]
+pub fn mirror<K: Kernel>(
+    k: &mut K,
+    nb: &mut NodeBuilder,
+    arm_material: usize,
+    housing_material: usize,
+    glass_material: usize,
+    base: [f64; 3],
+    head: [f64; 3],
+    yaw: f64,
+) -> BuildResult<()> {
+    nb.add(arm_material, tube(k, base, head, 0.014)?);
+    nb.add(arm_material, ball(k, head, 0.02)?);
+    let (w, h, d) = (0.26, 0.36, 0.05);
+    nb.add(
+        housing_material,
+        block_at(k, [head[0], head[1], head[2] + 0.02], [d, w, h], yaw)?,
+    );
+    // Glass on the face looking along -X of the housing (toward the operator).
+    let (s, c) = yaw.sin_cos();
+    let off = -d / 2.0 - 0.002;
+    nb.add(
+        glass_material,
+        block_at(
+            k,
+            [head[0] + c * off, head[1] + s * off, head[2] + 0.02],
+            [0.004, w - 0.03, h - 0.03],
+            yaw,
+        )?,
+    );
+    Ok(())
+}
+
+/// Work light: housing with a lens on its front face, aimed along `yaw`.
+pub fn work_light<K: Kernel>(
+    k: &mut K,
+    nb: &mut NodeBuilder,
+    housing_material: usize,
+    lens_material: usize,
+    c: [f64; 3],
+    yaw: f64,
+    size: f64,
+) -> BuildResult<()> {
+    nb.add(
+        housing_material,
+        block_at(k, c, [size * 0.6, size, size * 0.75], yaw)?,
+    );
+    let (s, co) = yaw.sin_cos();
+    let off = size * 0.3 + 0.003;
+    nb.add(
+        lens_material,
+        block_at(
+            k,
+            [c[0] + co * off, c[1] + s * off, c[2]],
+            [0.006, size * 0.85, size * 0.6],
+            yaw,
+        )?,
+    );
+    Ok(())
+}
+
+/// Grille of `count` parallel bars along X over an area (x0..x1, y0..y1) at height z.
+#[allow(clippy::too_many_arguments)]
+pub fn louvres<K: Kernel>(
+    k: &mut K,
+    nb: &mut NodeBuilder,
+    frame_material: usize,
+    slot_material: usize,
+    x: [f64; 2],
+    y: [f64; 2],
+    z: f64,
+    count: usize,
+) -> BuildResult<()> {
+    // Dark recess, then bars across it.
+    nb.add(
+        slot_material,
+        block(k, [x[0], y[0], z], [x[1] - x[0], y[1] - y[0], 0.01])?,
+    );
+    let pitch = (y[1] - y[0]) / count as f64;
+    for i in 0..count {
+        let yc = y[0] + pitch * (i as f64 + 0.5);
+        nb.add(
+            frame_material,
+            block(
+                k,
+                [x[0], yc - pitch * 0.18, z],
+                [x[1] - x[0], pitch * 0.36, 0.03],
+            )?,
+        );
+    }
+    Ok(())
+}
+
+/// Vertical louvres on a side face at y (facing ±Y), spanning x and z.
+#[allow(clippy::too_many_arguments)]
+pub fn side_louvres<K: Kernel>(
+    k: &mut K,
+    nb: &mut NodeBuilder,
+    frame_material: usize,
+    slot_material: usize,
+    x: [f64; 2],
+    z: [f64; 2],
+    y: f64,
+    outward: f64,
+    count: usize,
+) -> BuildResult<()> {
+    let t = 0.01;
+    nb.add(
+        slot_material,
+        block(
+            k,
+            [x[0], y + if outward > 0.0 { 0.0 } else { -t }, z[0]],
+            [x[1] - x[0], t, z[1] - z[0]],
+        )?,
+    );
+    let pitch = (z[1] - z[0]) / count as f64;
+    for i in 0..count {
+        let zc = z[0] + pitch * (i as f64 + 0.5);
+        let y0 = if outward > 0.0 { y } else { y - 0.025 };
+        nb.add(
+            frame_material,
+            block(
+                k,
+                [x[0], y0, zc - pitch * 0.2],
+                [x[1] - x[0], 0.025, pitch * 0.4],
+            )?,
+        );
+    }
+    Ok(())
+}
+
+/// A dark panel seam (door gap) on a side face at y: a thin strip from
+/// (x, z0) to (x, z1), standing proud by 2 mm.
+pub fn seam_vertical<K: Kernel>(
+    k: &mut K,
+    nb: &mut NodeBuilder,
+    material: usize,
+    x: f64,
+    y: f64,
+    outward: f64,
+    z: [f64; 2],
+) -> BuildResult<()> {
+    let y0 = if outward > 0.0 { y } else { y - 0.003 };
+    nb.add(
+        material,
+        block(k, [x - 0.004, y0, z[0]], [0.008, 0.003, z[1] - z[0]])?,
+    );
+    Ok(())
+}
+
+pub fn seam_horizontal<K: Kernel>(
+    k: &mut K,
+    nb: &mut NodeBuilder,
+    material: usize,
+    z: f64,
+    y: f64,
+    outward: f64,
+    x: [f64; 2],
+) -> BuildResult<()> {
+    let y0 = if outward > 0.0 { y } else { y - 0.003 };
+    nb.add(
+        material,
+        block(k, [x[0], y0, z - 0.004], [x[1] - x[0], 0.003, 0.008])?,
+    );
+    Ok(())
+}
+
+/// Door handle: a short bar on standoffs on a side face.
+pub fn handle<K: Kernel>(
+    k: &mut K,
+    nb: &mut NodeBuilder,
+    material: usize,
+    x: f64,
+    y: f64,
+    outward: f64,
+    z: f64,
+) -> BuildResult<()> {
+    let yo = y + outward * 0.03;
+    nb.add(
+        material,
+        tube(k, [x - 0.08, yo, z], [x + 0.08, yo, z], 0.01)?,
+    );
+    for dx in [-0.07, 0.07] {
+        nb.add(material, tube(k, [x + dx, y, z], [x + dx, yo, z], 0.008)?);
+    }
+    Ok(())
+}
+
+/// A hydraulic cylinder between two bodies.
+pub struct CylinderSpec {
+    pub name: &'static str,
+    /// Barrel (base) end: node and pin in that node's frame.
+    pub a: (usize, [f64; 3]),
+    /// Rod end: node and pin.
+    pub b: (usize, [f64; 3]),
+    /// Joints that change this cylinder's length (sampled over their range).
+    pub drivers: Vec<usize>,
+    /// Barrel outer radius; rod radius is ~60 % of it.
+    pub radius: f64,
+    pub barrel_material: usize,
+    pub rod_material: usize,
+    pub fitting_material: usize,
+}
+
+pub struct CylinderNodes {
+    pub barrel: usize,
+    pub rod: usize,
+    /// Hose ports on the barrel (node, point, outward direction): base end, head end.
+    pub ports: [Anchor; 2],
+    pub stroke: (f64, f64),
+}
+
+/// Pin distance range over the drivers' joint ranges.
+pub fn stroke_range<K: Kernel>(ctx: &Ctx<K>, spec: &CylinderSpec) -> (f64, f64) {
+    let scene = ctx.scene_so_far();
+    let mut pose = scene.default_pose();
+    let ranges: Vec<(usize, f32, f32)> = spec
+        .drivers
+        .iter()
+        .filter_map(|&d| match scene.nodes[d].joint {
+            Joint::Revolute { min, max, .. } => Some((d, min, max)),
+            _ => None,
+        })
+        .collect();
+    let steps = 16;
+    let total = (steps + 1usize).pow(ranges.len() as u32);
+    let (mut lo, mut hi) = (f64::MAX, 0.0f64);
+    for combo in 0..total {
+        let mut c = combo;
+        for &(d, min, max) in &ranges {
+            pose[d] = min + (max - min) * (c % (steps + 1)) as f32 / steps as f32;
+            c /= steps + 1;
+        }
+        let w = scene.world_transforms(&pose);
+        let pa = w[spec.a.0].transform_point3(spec.a.1.map(|v| v as f32).into());
+        let pb = w[spec.b.0].transform_point3(spec.b.1.map(|v| v as f32).into());
+        let d = pa.distance(pb) as f64;
+        lo = lo.min(d);
+        hi = hi.max(d);
+    }
+    (lo, hi)
+}
+
+/// Build barrel and rod nodes that aim at each other's pins.
+pub fn hydraulic_cylinder<K: Kernel>(
+    ctx: &mut Ctx<K>,
+    spec: CylinderSpec,
+) -> BuildResult<CylinderNodes> {
+    let (d_min, d_max) = stroke_range(ctx, &spec);
+    let r = spec.radius;
+    let rr = r * 0.6;
+    // Barrel reaches almost to the rod eye when fully retracted; the rod
+    // covers the rest of the longest stroke plus its overlap inside.
+    let barrel_len = (d_min - rr * 2.2).max(r * 4.0);
+    let rod_len = (d_max - barrel_len + r * 1.5).clamp(r * 3.0, barrel_len);
+    let to_f32 = |v: [f64; 3]| v.map(|x| x as f32);
+    let k = &mut *ctx.k;
+
+    let mut barrel = NodeBuilder::new(
+        &format!("{}_barrel", spec.name),
+        Some(spec.a.0),
+        spec.a.1,
+        Joint::AimY {
+            target: spec.b.0,
+            point: to_f32(spec.b.1),
+        },
+    );
+    let bm = spec.barrel_material;
+    // Base eye (boss across the pin), base cap, tube, head gland.
+    barrel.add(bm, pin_y(k, 0.0, 0.0, -r * 0.85, r * 1.7, r * 1.05)?);
+    barrel.add(
+        spec.fitting_material,
+        pin_y(k, 0.0, 0.0, -r * 1.05, r * 2.1, r * 0.42)?,
+    );
+    barrel.add(bm, rod_x(k, r * 0.6, 0.0, r * 0.9, r * 1.08)?);
+    barrel.add(bm, rod_x(k, r * 1.4, 0.0, barrel_len - r * 1.4, r)?);
+    barrel.add(bm, rod_x(k, barrel_len - r * 1.1, 0.0, r * 1.1, r * 1.12)?);
+    barrel.add(
+        spec.rod_material,
+        rod_x(k, barrel_len - 0.01, 0.0, 0.02, rr * 1.15)?,
+    );
+    // Ports on top (+Z). The head-end port is piped back along the barrel
+    // in a rigid tube, so both hoses connect at the base end like on the
+    // real machine.
+    let (x_base, x_head) = (r * 2.2, barrel_len - r * 2.0);
+    let x_return = x_base + r * 1.3;
+    let top = r * 1.45;
+    for x in [x_base, x_head] {
+        barrel.add(
+            bm,
+            block_at(k, [x, 0.0, r * 1.05], [r * 0.9, r * 0.8, r * 0.6], 0.0)?,
+        );
+    }
+    let fm = spec.fitting_material;
+    barrel.add(
+        fm,
+        tube(k, [x_base, 0.0, r * 1.2], [x_base, 0.0, top], r * 0.22)?,
+    );
+    let pipe_r = r * 0.16;
+    let z_pipe = r * 1.3;
+    barrel.add(
+        fm,
+        tube(k, [x_head, 0.0, r * 1.2], [x_head, 0.0, z_pipe], pipe_r)?,
+    );
+    barrel.add(fm, ball(k, [x_head, 0.0, z_pipe], pipe_r)?);
+    barrel.add(
+        fm,
+        tube(k, [x_head, 0.0, z_pipe], [x_return, 0.0, z_pipe], pipe_r)?,
+    );
+    barrel.add(fm, ball(k, [x_return, 0.0, z_pipe], pipe_r)?);
+    barrel.add(
+        fm,
+        tube(k, [x_return, 0.0, z_pipe], [x_return, 0.0, top], pipe_r)?,
+    );
+    // Clamps holding the return pipe.
+    let clamps = ((x_head - x_return) / (r * 6.0)).floor() as usize;
+    for i in 1..=clamps {
+        let x = x_return + (x_head - x_return) * i as f64 / (clamps + 1) as f64;
+        barrel.add(
+            bm,
+            block_at(k, [x, 0.0, r * 1.15], [r * 0.3, r * 0.45, r * 0.35], 0.0)?,
+        );
+    }
+    let port = |x: f64| [x, 0.0, top];
+
+    let mut rod = NodeBuilder::new(
+        &format!("{}_rod", spec.name),
+        Some(spec.b.0),
+        spec.b.1,
+        Joint::AimY {
+            target: spec.a.0,
+            point: to_f32(spec.a.1),
+        },
+    );
+    rod.add(bm, pin_y(k, 0.0, 0.0, -rr * 1.3, rr * 2.6, rr * 1.55)?);
+    rod.add(
+        spec.fitting_material,
+        pin_y(k, 0.0, 0.0, -rr * 1.6, rr * 3.2, rr * 0.6)?,
+    );
+    rod.add(
+        spec.rod_material,
+        rod_x(k, rr * 1.2, 0.0, rod_len - rr * 1.2, rr)?,
+    );
+
+    let barrel = ctx.push(barrel)?;
+    let rod = ctx.push(rod)?;
+    let anchor = |x: f64| Anchor {
+        node: barrel,
+        point: to_f32(port(x)),
+        dir: [0.0, 0.0, 1.0],
+    };
+    Ok(CylinderNodes {
+        barrel,
+        rod,
+        ports: [anchor(x_base), anchor(x_return)],
+        stroke: (d_min, d_max),
+    })
+}
+
+/// Add a hose between two anchors.
+pub fn hose(ctx: &mut Vec<Hose>, name: String, a: Anchor, b: Anchor, radius: f32, material: usize) {
+    ctx.push(Hose {
+        name,
+        a,
+        b,
+        radius,
+        material,
+    });
+}

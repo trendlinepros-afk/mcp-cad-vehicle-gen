@@ -17,6 +17,16 @@ pub struct Material {
     pub base_color: [f32; 3],
     pub roughness: f32,
     pub metallic: f32,
+    /// How much grime and wear the surface collects (0 clean, 1 filthy).
+    #[serde(default)]
+    pub wear: f32,
+    /// 1 opaque; below 1 the surface is see-through (glass).
+    #[serde(default = "opaque")]
+    pub opacity: f32,
+}
+
+fn opaque() -> f32 {
+    1.0
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -472,6 +482,8 @@ mod tests {
                 base_color: [1.0, 0.5, 0.0],
                 roughness: 0.5,
                 metallic: 0.0,
+                wear: 0.0,
+                opacity: 1.0,
             }],
             nodes: vec![
                 Node {

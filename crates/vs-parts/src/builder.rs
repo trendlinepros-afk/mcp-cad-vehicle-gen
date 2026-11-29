@@ -7,7 +7,7 @@
 use std::f64::consts::PI;
 
 use vs_kernel::{Kernel, KernelError, Profile, ShapeId, TessellationParams, Transform};
-use vs_scene::{Joint, MeshData, Node, Surface};
+use vs_scene::{Hose, Joint, Material, MeshData, Node, Scene, Surface, TrackPath};
 
 #[derive(Debug, PartialEq)]
 pub enum BuildError {
@@ -253,6 +253,7 @@ pub fn thick_path(path: &[[f64; 2]], half: [f64; 2], end_segments: usize) -> Vec
 pub struct NodeBuilder {
     pub node: Node,
     pending: Vec<(usize, ShapeId)>,
+    meshes: Vec<(usize, MeshData)>,
 }
 
 impl NodeBuilder {
@@ -266,6 +267,7 @@ impl NodeBuilder {
                 surfaces: Vec::new(),
             },
             pending: Vec::new(),
+            meshes: Vec::new(),
         }
     }
 
@@ -274,9 +276,27 @@ impl NodeBuilder {
         self
     }
 
+    /// Add an already tessellated mesh (repeated parts such as track shoes
+    /// are built once and copied).
+    pub fn add_mesh(&mut self, material: usize, mesh: MeshData) -> &mut Self {
+        self.meshes.push((material, mesh));
+        self
+    }
+
     pub fn finish<K: Kernel>(mut self, k: &K, tess: &TessellationParams) -> BuildResult<Node> {
-        for (material, shape) in self.pending {
+        let mut all: Vec<(usize, MeshData)> = std::mem::take(&mut self.meshes);
+        for (material, shape) in std::mem::take(&mut self.pending) {
             let m = k.tessellate(shape, tess)?;
+            all.push((
+                material,
+                MeshData {
+                    positions: m.positions,
+                    normals: m.normals,
+                    indices: m.indices,
+                },
+            ));
+        }
+        for (material, m) in all {
             let surface = match self
                 .node
                 .surfaces
@@ -301,6 +321,94 @@ impl NodeBuilder {
                 .extend(m.indices.iter().map(|i| i + base));
         }
         Ok(self.node)
+    }
+}
+
+/// Turn `shape` by `yaw` about Z (radians), then move it to `at`.
+pub fn place<K: Kernel>(k: &mut K, shape: ShapeId, yaw: f64, at: [f64; 3]) -> BuildResult<ShapeId> {
+    let s = if yaw != 0.0 {
+        k.transform(shape, &Transform::rotation([0.0, 0.0, 1.0], yaw))?
+    } else {
+        shape
+    };
+    Ok(k.transform(s, &Transform::translation(at))?)
+}
+
+/// Box centred on `c` with size `size`, turned by `yaw` about Z.
+pub fn block_at<K: Kernel>(
+    k: &mut K,
+    c: [f64; 3],
+    size: [f64; 3],
+    yaw: f64,
+) -> BuildResult<ShapeId> {
+    let s = k.make_box(size)?;
+    let s = k.transform(
+        s,
+        &Transform::translation([-size[0] / 2.0, -size[1] / 2.0, -size[2] / 2.0]),
+    )?;
+    place(k, s, yaw, c)
+}
+
+/// Everything a family generator accumulates while building.
+pub struct Ctx<'k, K: Kernel> {
+    pub k: &'k mut K,
+    pub tess: TessellationParams,
+    pub nodes: Vec<Node>,
+    pub paths: Vec<TrackPath>,
+    pub hoses: Vec<Hose>,
+}
+
+impl<'k, K: Kernel> Ctx<'k, K> {
+    pub fn new(k: &'k mut K, tess: TessellationParams) -> Self {
+        Self {
+            k,
+            tess,
+            nodes: Vec::new(),
+            paths: Vec::new(),
+            hoses: Vec::new(),
+        }
+    }
+
+    /// Tessellate a node and append it; returns its index.
+    pub fn push(&mut self, nb: NodeBuilder) -> BuildResult<usize> {
+        let node = nb.finish(self.k, &self.tess)?;
+        self.nodes.push(node);
+        Ok(self.nodes.len() - 1)
+    }
+
+    /// Tessellate one shape into a mesh (for parts that repeat).
+    pub fn mesh(&mut self, shape: ShapeId) -> BuildResult<MeshData> {
+        let m = self.k.tessellate(shape, &self.tess)?;
+        Ok(MeshData {
+            positions: m.positions,
+            normals: m.normals,
+            indices: m.indices,
+        })
+    }
+
+    /// The scene built so far (for kinematic queries during the build).
+    pub fn scene_so_far(&self) -> Scene {
+        Scene {
+            nodes: self.nodes.clone(),
+            materials: Vec::new(),
+            paths: self.paths.clone(),
+            hoses: Vec::new(),
+        }
+    }
+
+    pub fn index_of(&self, name: &str) -> Option<usize> {
+        self.nodes.iter().position(|n| n.name == name)
+    }
+
+    pub fn finish(self, materials: Vec<Material>) -> BuildResult<Scene> {
+        let scene = Scene {
+            nodes: self.nodes,
+            materials,
+            paths: self.paths,
+            hoses: self.hoses,
+        };
+        scene.validate().map_err(BuildError::Param)?;
+        Ok(scene)
     }
 }
 

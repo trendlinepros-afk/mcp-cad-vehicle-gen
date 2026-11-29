@@ -80,3 +80,6 @@ button:disabled { opacity: 0.5; cursor: default; }
 .prop input[type="range"] { width: 100%; }
 .prop.colour { grid-template-columns: 1fr 64px; }
 .prop input[type="color"] { padding: 0; height: 26px; }
+.prop.check { grid-template-columns: 1fr 20px; }
+.prop.preset { grid-template-columns: 1fr 1.4fr; margin-bottom: 10px; }
+.vp-joints label { grid-template-columns: 56px 130px 44px !important; }

@@ -10,7 +10,7 @@ publish.workspace = true
 serde.workspace = true
 vs-kernel.workspace = true
 vs-scene.workspace = true
+glam.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
-glam.workspace = true
