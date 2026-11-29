@@ -16,6 +16,8 @@
 //! Every write goes to a temporary file in the same folder and is then renamed
 //! over the target, so a crash mid-write never leaves a half-written file.
 
+pub mod pins;
+
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};

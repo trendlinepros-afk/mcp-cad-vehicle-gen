@@ -23,6 +23,9 @@ model, work from the photos and typical proportions (knowledge_* tools).\n\
 3. Excavators: apply_spec, then refine with set_machine_params. Other equipment: compose it with set_custom_machine from \
 CAD parts, using the spec's dimensions and the photos.\n\
 4. render_view at the photos' viewing angles, compare with the photos, and iterate until they match.\n\
+5. Pins: the user marks issues by dropping numbered pins on the machine. When they mention a pin or an issue, \
+list_pins, then get_pin to see a close-up; write your fix plan with update_pin (status planned), make the change, \
+render to check, and mark it fixed. You can drop pins yourself (add_pin) to point things out.\n\
 Rules: never put brand names, logos or model numbers in part or material names; read knowledge_class / knowledge_search \
 for how the machine really works (hinges, hydraulics, engines) and model every moving part so it can move.";
 

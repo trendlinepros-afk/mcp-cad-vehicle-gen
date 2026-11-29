@@ -188,6 +188,19 @@ pub struct Scene {
     pub hoses: Vec<Hose>,
 }
 
+/// Where a ray met the machine.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RayHit {
+    pub node: usize,
+    pub material: usize,
+    /// World position.
+    pub point: [f32; 3],
+    /// Position in the part's own frame (stays on the part when it moves).
+    pub local: [f32; 3],
+    pub normal: [f32; 3],
+    pub distance: f32,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum JointKind {
@@ -389,6 +402,73 @@ impl Scene {
             }
         }
         Ok(())
+    }
+
+    /// The first surface a ray hits: which part, where (world and part
+    /// frame) and the surface normal. `dir` need not be normalised.
+    pub fn raycast(&self, world: &[Mat4], origin: Vec3, dir: Vec3) -> Option<RayHit> {
+        let dir = dir.normalize_or_zero();
+        if dir == Vec3::ZERO {
+            return None;
+        }
+        let mut best: Option<RayHit> = None;
+        for (i, n) in self.nodes.iter().enumerate() {
+            let m = world[i];
+            // Test in the part's own frame: transform the ray, not the mesh.
+            let inv = m.inverse();
+            let o = inv.transform_point3(origin);
+            let d = inv.transform_vector3(dir);
+            for s in &n.surfaces {
+                let p = &s.mesh.positions;
+                for tri in s.mesh.indices.chunks_exact(3) {
+                    let (a, b, c) = (
+                        Vec3::from(p[tri[0] as usize]),
+                        Vec3::from(p[tri[1] as usize]),
+                        Vec3::from(p[tri[2] as usize]),
+                    );
+                    // Möller-Trumbore.
+                    let (e1, e2) = (b - a, c - a);
+                    let h = d.cross(e2);
+                    let det = e1.dot(h);
+                    if det.abs() < 1e-12 {
+                        continue;
+                    }
+                    let f = 1.0 / det;
+                    let sv = o - a;
+                    let u = f * sv.dot(h);
+                    if !(0.0..=1.0).contains(&u) {
+                        continue;
+                    }
+                    let q = sv.cross(e1);
+                    let v = f * d.dot(q);
+                    if v < 0.0 || u + v > 1.0 {
+                        continue;
+                    }
+                    let t = f * e2.dot(q);
+                    if t <= 1e-6 {
+                        continue;
+                    }
+                    let local = o + d * t;
+                    let point = m.transform_point3(local);
+                    let distance = point.distance(origin);
+                    if best.as_ref().is_none_or(|h| distance < h.distance) {
+                        let mut normal = m.transform_vector3(e1.cross(e2)).normalize_or_zero();
+                        if normal.dot(dir) > 0.0 {
+                            normal = -normal;
+                        }
+                        best = Some(RayHit {
+                            node: i,
+                            material: s.material,
+                            point: point.to_array(),
+                            local: local.to_array(),
+                            normal: normal.to_array(),
+                            distance,
+                        });
+                    }
+                }
+            }
+        }
+        best
     }
 
     /// Centre line of a hose in world space for the given node transforms.
@@ -640,6 +720,39 @@ mod tests {
         assert!((c[10] - Vec3::new(1.0, 0.0, 1.0)).length() < 1e-5);
         let meshes = s.hose_meshes(&w);
         assert_eq!(meshes[0].1.triangle_count(), 24 * 8 * 2);
+    }
+
+    #[test]
+    fn raycast_finds_the_nearest_part_and_its_local_point() {
+        let mut s = arm();
+        // A unit square (two triangles) on the swing node, facing +X at x = 1.
+        s.nodes[1].surfaces[0].mesh = MeshData {
+            positions: vec![
+                [1.0, -0.5, -0.5],
+                [1.0, 0.5, -0.5],
+                [1.0, 0.5, 0.5],
+                [1.0, -0.5, 0.5],
+            ],
+            normals: vec![[1.0, 0.0, 0.0]; 4],
+            indices: vec![0, 1, 2, 0, 2, 3],
+        };
+        let mut pose = s.default_pose();
+        pose[1] = std::f32::consts::FRAC_PI_2; // turn it to face +Y
+        let w = s.world_transforms(&pose);
+        let hit = s
+            .raycast(&w, Vec3::new(0.1, 5.0, 1.1), Vec3::NEG_Y)
+            .unwrap();
+        assert_eq!(hit.node, 1);
+        assert!(
+            (Vec3::from(hit.point) - Vec3::new(0.1, 1.0, 1.1)).length() < 1e-4,
+            "{hit:?}"
+        );
+        // In the part's frame the point is on the original square.
+        assert!((hit.local[0] - 1.0).abs() < 1e-4);
+        assert!((Vec3::from(hit.normal) - Vec3::Y).length() < 1e-4);
+        assert!(s
+            .raycast(&w, Vec3::new(0.1, 5.0, 3.0), Vec3::NEG_Y)
+            .is_none());
     }
 
     #[test]

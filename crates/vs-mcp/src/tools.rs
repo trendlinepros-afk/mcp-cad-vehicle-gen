@@ -90,6 +90,32 @@ pub fn list() -> Vec<Value> {
                     "width": { "type": "integer" }, "height": { "type": "integer" }, "pose": { "type": "object" } }),
             &["project"],
         ),
+        tool(
+            "list_pins",
+            "Pins the user (or Claude) dropped on the machine to mark issues: number, part, note, status, plan. Start here when the user mentions a pin or an issue.",
+            json!({ "project": p }),
+            &["project"],
+        ),
+        tool(
+            "get_pin",
+            "One pin with a close-up render of the spot (marker shown) and a wider context render, so you can see exactly what the user means.",
+            json!({ "project": p, "pin": { "type": "string", "description": "Pin number or id." } }),
+            &["project", "pin"],
+        ),
+        tool(
+            "update_pin",
+            "Write your plan to fix a pin's issue, change its status (open, planned, fixed, wont_fix) or edit its note. Set status planned with the plan, then fixed once the model is changed.",
+            json!({ "project": p, "pin": { "type": "string" }, "plan": { "type": "string" }, "note": { "type": "string" },
+                    "status": { "type": "string", "enum": ["open", "planned", "fixed", "wont_fix"] } }),
+            &["project", "pin"],
+        ),
+        tool(
+            "add_pin",
+            "Drop a pin to point something out to the user: on a part (node name from get_machine/render text), at a point in that part's frame (local) or in world space (world); defaults to the part's centre.",
+            json!({ "project": p, "part": { "type": "string" }, "note": { "type": "string" },
+                    "local": { "type": "array", "items": { "type": "number" } }, "world": { "type": "array", "items": { "type": "number" } } }),
+            &["project", "part", "note"],
+        ),
         tool("knowledge_search", "Search the built-in machinery knowledge base (hydraulics, linkages, engines, drivetrains, machine types, wear, branding removal).",
             json!({ "query": { "type": "string" }, "limit": { "type": "integer" } }), &["query"]),
         tool("knowledge_article", "Read one knowledge-base article in full.", json!({ "id": { "type": "string" } }), &["id"]),
@@ -379,6 +405,154 @@ impl Server {
                 ))
             }
             "render_view" => self.render(args),
+            "list_pins" => {
+                let p = self.project(args)?;
+                let pins = vs_project::pins::load(&p.path).pins;
+                if pins.is_empty() {
+                    return Ok(text("No pins yet."));
+                }
+                Ok(text(pretty(&pins)))
+            }
+            "get_pin" => {
+                let p = self.project(args)?;
+                let id = s(args, "pin")?;
+                let pin = vs_project::pins::load(&p.path)
+                    .pins
+                    .into_iter()
+                    .find(|x| x.id == id || x.number.to_string() == id)
+                    .ok_or_else(|| format!("no pin {id} (see list_pins)"))?;
+                let mut out = text(pretty(&pin));
+                // Start from the angle the pin was dropped from (it could see
+                // the spot), else face the surface; then make sure nothing blocks it.
+                let (yaw0, pitch0) = match &pin.view {
+                    Some(v) => (v.yaw, v.pitch),
+                    None => {
+                        let n = glam::Vec3::from(pin.normal).normalize_or(glam::Vec3::Z);
+                        (n.y.atan2(n.x), (n.z.asin() * 0.6 + 0.2).clamp(-0.05, 1.3))
+                    }
+                };
+                let m = self.machine(&p)?;
+                let (scene_json, _) = self.build(&m)?;
+                let scene: vs_scene::Scene =
+                    serde_json::from_str(&scene_json).map_err(|e| e.to_string())?;
+                let world = scene.world_transforms(&scene.default_pose());
+                let node = scene.nodes.iter().position(|n| n.name == pin.part);
+                let size = node
+                    .and_then(|i| part_radius(&scene, i))
+                    .unwrap_or(1.0)
+                    .clamp(0.4, 6.0);
+                for (label, distance) in [
+                    ("close-up", (size * 2.2).max(1.2)),
+                    ("context", (size * 6.0).max(6.0)),
+                ] {
+                    let (yaw, pitch) = match node {
+                        Some(i) => clear_view(
+                            &scene,
+                            &world,
+                            i,
+                            glam::Vec3::from(pin.local),
+                            distance,
+                            yaw0,
+                            pitch0,
+                        ),
+                        None => (yaw0, pitch0),
+                    };
+                    let view = Some((
+                        pin.part.clone(),
+                        glam::Vec3::from(pin.local),
+                        distance,
+                        yaw,
+                        pitch,
+                    ));
+                    match self.render_scene(&p, 900, 600, view, &json!({})) {
+                        Ok(mut imgs) => {
+                            out.push(json!({ "type": "text", "text": format!("{label}:") }));
+                            out.append(&mut imgs);
+                        }
+                        Err(e) => out.push(json!({ "type": "text", "text": format!("({label} render unavailable: {e})") })),
+                    }
+                }
+                Ok(out)
+            }
+            "update_pin" => {
+                let p = self.project(args)?;
+                let status = match args["status"].as_str() {
+                    Some(st) => Some(
+                        serde_json::from_value(json!(st)).map_err(|e| format!("status: {e}"))?,
+                    ),
+                    None => None,
+                };
+                let u = vs_project::pins::PinUpdate {
+                    note: args["note"].as_str().map(str::to_owned),
+                    status,
+                    plan: args["plan"].as_str().map(str::to_owned),
+                };
+                let pin = vs_project::pins::update(&p.path, s(args, "pin")?, u)
+                    .map_err(|e| e.to_string())?
+                    .ok_or("no such pin (see list_pins)")?;
+                Ok(text(format!("Updated pin {}.", pin.number)))
+            }
+            "add_pin" => {
+                let p = self.project(args)?;
+                let part = s(args, "part")?.to_owned();
+                let m = self.machine(&p)?;
+                let (scene_json, _) = self.build(&m)?;
+                let scene: vs_scene::Scene =
+                    serde_json::from_str(&scene_json).map_err(|e| e.to_string())?;
+                let node = scene
+                    .nodes
+                    .iter()
+                    .position(|n| n.name == part)
+                    .ok_or_else(|| format!("no part named `{part}`"))?;
+                let world = scene.world_transforms(&scene.default_pose());
+                let vec3 = |k: &str| -> Option<glam::Vec3> {
+                    let a = args[k].as_array()?;
+                    Some(glam::Vec3::new(
+                        a.first()?.as_f64()? as f32,
+                        a.get(1)?.as_f64()? as f32,
+                        a.get(2)?.as_f64()? as f32,
+                    ))
+                };
+                let mut normal = glam::Vec3::Z;
+                let local = if let Some(l) = vec3("local") {
+                    l
+                } else if let Some(w) = vec3("world") {
+                    world[node].inverse().transform_point3(w)
+                } else if let Some((l, n)) = surface_point(&scene, &world, node) {
+                    normal = n;
+                    l
+                } else {
+                    // Centre of the part's geometry.
+                    let pts: Vec<glam::Vec3> = scene.nodes[node]
+                        .surfaces
+                        .iter()
+                        .flat_map(|s| s.mesh.positions.iter().map(|q| glam::Vec3::from(*q)))
+                        .collect();
+                    if pts.is_empty() {
+                        glam::Vec3::ZERO
+                    } else {
+                        let (mn, mx) = pts.iter().fold(
+                            (glam::Vec3::splat(f32::MAX), glam::Vec3::splat(f32::MIN)),
+                            |(a, b), q| (a.min(*q), b.max(*q)),
+                        );
+                        (mn + mx) * 0.5
+                    }
+                };
+                let pin = vs_project::pins::add(
+                    &p.path,
+                    vs_project::pins::NewPin {
+                        part,
+                        local: local.to_array(),
+                        world: world[node].transform_point3(local).to_array(),
+                        normal: normal.to_array(),
+                        note: s(args, "note")?.to_owned(),
+                        author: "claude (mcp)".into(),
+                        view: None,
+                    },
+                )
+                .map_err(|e| e.to_string())?;
+                Ok(text(format!("Dropped pin {}.", pin.number)))
+            }
             "knowledge_search" => {
                 let hits = vs_knowledge::articles::search(
                     s(args, "query")?,
@@ -426,14 +600,28 @@ impl Server {
 
     fn render(&mut self, args: &Value) -> Result<Vec<Value>, String> {
         let p = self.project(args)?;
-        let m = self.machine(&p)?;
-        let (scene_json, kernel) = self.build(&m)?;
-        let scene: vs_scene::Scene =
-            serde_json::from_str(&scene_json).map_err(|e| e.to_string())?;
         let (w, h) = (
             args["width"].as_u64().unwrap_or(1280).clamp(64, 2560) as u32,
             args["height"].as_u64().unwrap_or(800).clamp(64, 2560) as u32,
         );
+        self.render_scene(&p, w, h, None, args)
+    }
+
+    /// Render with pins shown as markers. `focus`: (part, local point,
+    /// distance, yaw, pitch) to look at a spot; otherwise frame the machine
+    /// using yaw_deg / pitch_deg / zoom from `args`.
+    fn render_scene(
+        &mut self,
+        p: &Project,
+        w: u32,
+        h: u32,
+        focus: Option<(String, glam::Vec3, f32, f32, f32)>,
+        args: &Value,
+    ) -> Result<Vec<Value>, String> {
+        let m = self.machine(p)?;
+        let (scene_json, kernel) = self.build(&m)?;
+        let scene: vs_scene::Scene =
+            serde_json::from_str(&scene_json).map_err(|e| e.to_string())?;
         let mut pose = scene.default_pose();
         if let Some(obj) = args["pose"].as_object() {
             for j in scene.joints() {
@@ -445,15 +633,49 @@ impl Server {
                 }
             }
         }
-        let mut camera = vs_render::Camera {
-            yaw: (args["yaw_deg"].as_f64().unwrap_or(40.0) as f32).to_radians(),
-            pitch: (args["pitch_deg"].as_f64().unwrap_or(16.0) as f32).to_radians(),
-            ..Default::default()
-        };
-        if let Some(b) = scene.bounds(&pose) {
-            camera.frame(b, w as f32 / h as f32);
+        let world = scene.world_transforms(&pose);
+        let node_of = |name: &str| scene.nodes.iter().position(|n| n.name == name);
+        let mut camera = vs_render::Camera::default();
+        match &focus {
+            Some((part, local, distance, yaw, pitch)) => {
+                let node = node_of(part)
+                    .ok_or_else(|| format!("the pinned part `{part}` no longer exists"))?;
+                camera.target = world[node].transform_point3(*local);
+                camera.distance = *distance;
+                camera.yaw = *yaw;
+                camera.pitch = *pitch;
+            }
+            None => {
+                camera.yaw = (args["yaw_deg"].as_f64().unwrap_or(40.0) as f32).to_radians();
+                camera.pitch = (args["pitch_deg"].as_f64().unwrap_or(16.0) as f32).to_radians();
+                if let Some(b) = scene.bounds(&pose) {
+                    camera.frame(b, w as f32 / h as f32);
+                }
+                camera.zoom(1.0 / args["zoom"].as_f64().unwrap_or(1.0).max(0.05) as f32);
+            }
         }
-        camera.zoom(1.0 / args["zoom"].as_f64().unwrap_or(1.0).max(0.05) as f32);
+        // Pins as markers, coloured by status.
+        let extent = scene
+            .bounds(&pose)
+            .map(|(a, b)| (b - a).length())
+            .unwrap_or(5.0);
+        let markers: Vec<vs_render::Marker> = vs_project::pins::load(&p.path)
+            .pins
+            .iter()
+            .filter_map(|pin| {
+                let node = node_of(&pin.part)?;
+                Some(vs_render::Marker {
+                    position: world[node].transform_point3(glam::Vec3::from(pin.local)),
+                    color: match pin.status {
+                        vs_project::pins::PinStatus::Open => [0.9, 0.08, 0.05],
+                        vs_project::pins::PinStatus::Planned => [0.95, 0.55, 0.02],
+                        vs_project::pins::PinStatus::Fixed => [0.1, 0.6, 0.15],
+                        vs_project::pins::PinStatus::WontFix => [0.35, 0.35, 0.38],
+                    },
+                    radius: (extent * 0.006).max(0.03).min(camera.distance * 0.012),
+                })
+            })
+            .collect();
         if self.renderer.is_none() {
             self.renderer = Some(
                 vs_render::Renderer::headless().map_err(|e| format!("can't render here: {e}"))?,
@@ -461,7 +683,13 @@ impl Server {
         }
         let r = self.renderer.as_mut().unwrap();
         let tris = scene.triangle_count();
+        let part_names: Vec<String> = {
+            let mut v: Vec<String> = scene.nodes.iter().map(|n| n.name.clone()).collect();
+            v.dedup();
+            v
+        };
         r.set_scene(scene);
+        r.set_markers(markers);
         let rgba = r
             .render_rgba(w, h, &camera, &pose)
             .map_err(|e| e.to_string())?;
@@ -476,11 +704,109 @@ impl Server {
         )
         .map_err(|e| e.to_string())?;
         let data = base64::engine::general_purpose::STANDARD.encode(&png);
+        let mut names = part_names;
+        names.sort();
+        names.dedup();
         Ok(vec![
             json!({ "type": "image", "data": data, "mimeType": "image/png" }),
-            json!({ "type": "text", "text": format!("{w}x{h}, built on {kernel}, {tris} triangles.") }),
+            json!({ "type": "text", "text": format!("{w}x{h}, built on {kernel}, {tris} triangles. Parts: {}", names.join(", ")) }),
         ])
     }
+}
+
+/// Radius of a part's geometry (half its bounding-box diagonal).
+fn part_radius(scene: &vs_scene::Scene, node: usize) -> Option<f32> {
+    let pts = scene.nodes[node]
+        .surfaces
+        .iter()
+        .flat_map(|s| s.mesh.positions.iter().map(|q| glam::Vec3::from(*q)));
+    let (mn, mx) = pts.fold(
+        (glam::Vec3::splat(f32::MAX), glam::Vec3::splat(f32::MIN)),
+        |(a, b), q| (a.min(q), b.max(q)),
+    );
+    (mn.x <= mx.x).then(|| (mx - mn).length() * 0.5)
+}
+
+/// A visible point on a part's surface (part frame) and its world normal:
+/// rays toward the part's centre from the sides, front and above, keeping
+/// the first that hits this part.
+fn surface_point(
+    scene: &vs_scene::Scene,
+    world: &[glam::Mat4],
+    node: usize,
+) -> Option<(glam::Vec3, glam::Vec3)> {
+    let pts: Vec<glam::Vec3> = scene.nodes[node]
+        .surfaces
+        .iter()
+        .flat_map(|s| s.mesh.positions.iter().map(|q| glam::Vec3::from(*q)))
+        .collect();
+    if pts.is_empty() {
+        return None;
+    }
+    let (mn, mx) = pts.iter().fold(
+        (glam::Vec3::splat(f32::MAX), glam::Vec3::splat(f32::MIN)),
+        |(a, b), q| (a.min(*q), b.max(*q)),
+    );
+    let centre = world[node].transform_point3((mn + mx) * 0.5);
+    let reach = (mx - mn).length() + 20.0;
+    for dir in [
+        glam::Vec3::Y,
+        glam::Vec3::NEG_Y,
+        glam::Vec3::X,
+        glam::Vec3::Z,
+        glam::Vec3::NEG_X,
+    ] {
+        if let Some(hit) = scene.raycast(world, centre + dir * reach, -dir) {
+            if hit.node == node {
+                return Some((glam::Vec3::from(hit.local), glam::Vec3::from(hit.normal)));
+            }
+        }
+    }
+    None
+}
+
+/// The camera angle nearest (yaw, pitch) from which the point is not hidden
+/// behind another part.
+fn clear_view(
+    scene: &vs_scene::Scene,
+    world: &[glam::Mat4],
+    node: usize,
+    local: glam::Vec3,
+    distance: f32,
+    yaw: f32,
+    pitch: f32,
+) -> (f32, f32) {
+    let target = world[node].transform_point3(local);
+    let visible = |y: f32, p: f32| {
+        let eye =
+            target + distance * glam::Vec3::new(p.cos() * y.cos(), p.cos() * y.sin(), p.sin());
+        match scene.raycast(world, eye, target - eye) {
+            Some(hit) => {
+                hit.node == node || glam::Vec3::from(hit.point).distance(target) < 0.05 * distance
+            }
+            None => true,
+        }
+    };
+    for dp in [0.0f32, 0.35, -0.2, 0.7] {
+        for dy in [
+            0.0f32,
+            0.5,
+            -0.5,
+            1.0,
+            -1.0,
+            1.6,
+            -1.6,
+            2.4,
+            -2.4,
+            std::f32::consts::PI,
+        ] {
+            let (y, p) = (yaw + dy, (pitch + dp).clamp(-0.1, 1.45));
+            if visible(y, p) {
+                return (y, p);
+            }
+        }
+    }
+    (yaw, pitch)
 }
 
 fn photos(p: &Project) -> Vec<String> {

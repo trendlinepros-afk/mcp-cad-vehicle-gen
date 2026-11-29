@@ -116,6 +116,12 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
     let key = normalize(globals.key_dir.xyz);
     let scale = globals.options.w;
 
+    if (object.params.z > 1.5) {
+        // Pin marker: flat bright colour with a simple rim so it reads as a ball.
+        let rim = 0.6 + 0.4 * max(dot(normalize(in.normal), v), 0.0);
+        return vec4<f32>(encode(object.base_color.rgb * rim), 1.0);
+    }
+
     if (object.params.z > 0.5) {
         // Ground: concrete-like floor with the machine's real shadow, fading out.
         let r = length(in.world_pos.xy) / globals.options.z;

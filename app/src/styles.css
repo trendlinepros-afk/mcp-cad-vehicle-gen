@@ -116,3 +116,32 @@ button:disabled { opacity: 0.5; cursor: default; }
 .settings .row input { flex: 1; }
 .code { background: #0e1013; padding: 10px; border-radius: 6px; font-size: 12px; overflow-x: auto; white-space: pre-wrap; word-break: break-all; }
 .error-text { color: var(--danger); }
+
+/* Picking and pins */
+.pin-label { position: absolute; left: 0; top: 0; width: 22px; height: 22px; margin: -11px 0 0 -11px; padding: 0; border-radius: 50%;
+  color: #fff; font-size: 11px; font-weight: 700; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.5); z-index: 2; }
+.pick { position: absolute; left: 0; top: 0; z-index: 3; pointer-events: none; }
+.pick-dot { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: #fff; border: 3px solid var(--accent); }
+.pick-card { position: absolute; left: 14px; top: 10px; pointer-events: auto; background: rgba(20, 24, 31, 0.95); border: 1px solid #36404f;
+  border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 6px; min-width: 220px; }
+.pick-card .row { display: flex; gap: 6px; }
+.pick-card textarea { min-height: 54px; resize: vertical; font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid #36404f; border-radius: 6px; padding: 6px; }
+.pick-card button { padding: 4px 10px; font-size: 12px; }
+.pick-card .primary, .pick-card button:first-child { background: var(--accent); color: #1a1a1a; border-color: var(--accent); font-weight: 600; }
+.tabs { display: flex; gap: 4px; margin-bottom: 10px; }
+.tabs button { flex: 1; padding: 5px; font-size: 12px; background: transparent; }
+.tabs button.active { background: var(--panel-2); border-color: var(--accent); }
+.pins { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.pin { border: 1px solid #2c3544; border-left: 4px solid #e5534b; border-radius: 6px; padding: 6px 8px; }
+.pin.planned { border-left-color: #f2a20c; }
+.pin.fixed { border-left-color: #4cae4f; opacity: 0.75; }
+.pin.wont_fix { border-left-color: #8e98a8; opacity: 0.6; }
+.pin-head { display: flex; align-items: center; gap: 6px; }
+.pin-head .small { flex: 1; }
+.pin-head select { padding: 2px 4px; font-size: 11px; }
+.pin-num { width: 22px; height: 22px; padding: 0; border-radius: 50%; font-weight: 700; font-size: 11px; }
+.pin-del { padding: 0 6px; background: transparent; border: none; color: var(--muted); }
+.pin textarea { width: 100%; margin-top: 6px; min-height: 40px; resize: vertical; font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid #36404f; border-radius: 6px; padding: 4px 6px; }
+.pin-plan { margin: 6px 0 0; white-space: pre-wrap; }
+.vp-pose-toggle { position: absolute; left: 10px; top: 10px; padding: 4px 10px; font-size: 12px; background: rgba(29, 36, 48, 0.85); }
+.vp-pose-toggle.inline { position: static; justify-self: start; margin-bottom: 2px; }

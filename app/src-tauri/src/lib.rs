@@ -124,6 +124,7 @@ fn project_stamp(path: PathBuf) -> u64 {
         vs_project::PROJECT_FILE,
         MACHINE_FILE,
         vs_project::SPEC_FILE,
+        vs_project::pins::PINS_FILE,
     ]
     .iter()
     .filter_map(|f| {
@@ -135,6 +136,34 @@ fn project_stamp(path: PathBuf) -> u64 {
     .map(|d| d.as_millis() as u64)
     .max()
     .unwrap_or(0)
+}
+
+// ---- Pins -------------------------------------------------------------------
+
+#[tauri::command]
+fn list_pins(path: PathBuf) -> Vec<vs_project::pins::Pin> {
+    vs_project::pins::load(&path).pins
+}
+
+#[tauri::command]
+fn add_pin(path: PathBuf, pin: vs_project::pins::NewPin) -> Result<vs_project::pins::Pin, String> {
+    vs_project::pins::add(&path, pin).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn update_pin(
+    path: PathBuf,
+    id: String,
+    update: vs_project::pins::PinUpdate,
+) -> Result<vs_project::pins::Pin, String> {
+    vs_project::pins::update(&path, &id, update)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("no pin {id}"))
+}
+
+#[tauri::command]
+fn delete_pin(path: PathBuf, id: String) -> Result<bool, String> {
+    vs_project::pins::remove(&path, &id).map_err(|e| e.to_string())
 }
 
 #[derive(Serialize)]
@@ -407,6 +436,10 @@ pub fn run() {
             apply_spec,
             project_stamp,
             mcp_info,
+            list_pins,
+            add_pin,
+            update_pin,
+            delete_pin,
             machine_fields,
             machine_presets,
             load_machine,

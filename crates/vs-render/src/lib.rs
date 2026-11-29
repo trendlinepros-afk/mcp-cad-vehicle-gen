@@ -178,6 +178,15 @@ struct Object {
 pub const KEY_DIR: Vec3 = Vec3::new(0.55, 0.62, 0.9);
 const SHADOW_SIZE: u32 = 2048;
 
+/// A pin marker drawn as a bright ball.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Marker {
+    pub position: Vec3,
+    /// Linear RGB.
+    pub color: [f32; 3],
+    pub radius: f32,
+}
+
 struct GpuSurface {
     node: usize,
     material: usize,
@@ -208,6 +217,8 @@ pub struct Renderer {
     objects_bind: wgpu::BindGroup,
     object_capacity: u64,
     ground: GpuSurface,
+    marker_mesh: GpuSurface,
+    markers: Vec<Marker>,
     surfaces: Vec<GpuSurface>,
     scene: Option<Scene>,
     targets: Option<Targets>,
@@ -483,6 +494,31 @@ impl Renderer {
             indices: index_buffer(&device, &indices),
             index_count: indices.len() as u32,
         };
+        // Low-poly ball for markers.
+        let (mut mp, mut mn, mut mi) = (Vec::new(), Vec::new(), Vec::new());
+        let (seg, rings) = (16u32, 10u32);
+        for r in 0..=rings {
+            let phi = std::f32::consts::PI * r as f32 / rings as f32;
+            for k in 0..=seg {
+                let th = std::f32::consts::TAU * k as f32 / seg as f32;
+                let n = [phi.sin() * th.cos(), phi.sin() * th.sin(), phi.cos()];
+                mp.push(n);
+                mn.push(n);
+            }
+        }
+        for r in 0..rings {
+            for k in 0..seg {
+                let (a, b) = (r * (seg + 1) + k, r * (seg + 1) + k + 1);
+                mi.extend([a, a + seg + 1, b, b, a + seg + 1, b + seg + 1]);
+            }
+        }
+        let marker_mesh = GpuSurface {
+            node: usize::MAX,
+            material: usize::MAX,
+            vertices: vertex_buffer(&device, &mp, &mn),
+            indices: index_buffer(&device, &mi),
+            index_count: mi.len() as u32,
+        };
         let (objects, objects_bind) = Self::make_objects(&device, &object_layout, 64);
         Self {
             device,
@@ -500,6 +536,8 @@ impl Renderer {
             objects_bind,
             object_capacity: 64,
             ground,
+            marker_mesh,
+            markers: Vec::new(),
             surfaces: Vec::new(),
             scene: None,
             targets: None,
@@ -549,6 +587,11 @@ impl Renderer {
 
     pub fn scene(&self) -> Option<&Scene> {
         self.scene.as_ref()
+    }
+
+    /// Markers (pins) drawn on top of the machine from the next frame.
+    pub fn set_markers(&mut self, markers: Vec<Marker>) {
+        self.markers = markers;
     }
 
     /// Upload a scene's meshes. Posing it later only updates transforms
@@ -699,6 +742,17 @@ impl Renderer {
                 });
             }
         }
+        let marker_base = objects.len();
+        for m in &self.markers {
+            objects.push(Object {
+                model: (Mat4::from_translation(m.position)
+                    * Mat4::from_scale(Vec3::splat(m.radius)))
+                .to_cols_array_2d(),
+                base_color: [m.color[0], m.color[1], m.color[2], 1.0],
+                params: [1.0, 0.0, 2.0, 0.0],
+                _pad: [0.0; 40],
+            });
+        }
         self.ensure_objects(objects.len() as u64);
         self.queue
             .write_buffer(&self.objects, 0, bytemuck::cast_slice(&objects));
@@ -790,6 +844,19 @@ impl Renderer {
             pass.set_vertex_buffer(0, self.ground.vertices.slice(..));
             pass.set_index_buffer(self.ground.indices.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..self.ground.index_count, 0, 0..1);
+            for i in 0..self.markers.len() {
+                pass.set_bind_group(
+                    1,
+                    &self.objects_bind,
+                    &[((marker_base + i) as u64 * OBJECT_STRIDE) as u32],
+                );
+                pass.set_vertex_buffer(0, self.marker_mesh.vertices.slice(..));
+                pass.set_index_buffer(
+                    self.marker_mesh.indices.slice(..),
+                    wgpu::IndexFormat::Uint32,
+                );
+                pass.draw_indexed(0..self.marker_mesh.index_count, 0, 0..1);
+            }
             pass.set_pipeline(&self.transparent_pipeline);
             draw_machine(&mut pass, &all, false);
         }
