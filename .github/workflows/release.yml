@@ -106,6 +106,8 @@ jobs:
           projectPath: app
           tauriScript: npm run tauri
           tagName: v__VERSION__
+          # Tag the commit that was built, not whatever main points at by now.
+          commitish: ${{ github.sha }}
           releaseName: Vehicle Studio v__VERSION__
           releaseBody: |
             Built from ${{ github.sha }}.
