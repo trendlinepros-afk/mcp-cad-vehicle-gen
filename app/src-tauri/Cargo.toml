@@ -24,3 +24,6 @@ vs-project.workspace = true
 vs-parts.workspace = true
 vs-scene.workspace = true
 vs-knowledge.workspace = true
+vs-research.workspace = true
+vs-build.workspace = true
+keyring = { version = "3", features = ["windows-native", "apple-native", "linux-native"] }

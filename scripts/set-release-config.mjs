@@ -16,11 +16,18 @@ if (process.env.HAS_SIGNING_KEY === "true" && pubkey) {
 } else {
   console.log(`version ${version}, auto-update artifacts OFF (signing key or public key not configured)`);
 }
+const externalBin = [];
+if (process.env.BUNDLE_MCP === "true") {
+  // The MCP server Claude Desktop / Claude Code launch, beside the app.
+  externalBin.push("binaries/vehicle-studio-mcp");
+  console.log("bundling the MCP server");
+}
 if (process.env.BUNDLE_OCCT === "true") {
   // The OpenCascade geometry worker installs beside the app; its DLLs go in
   // the resource folder's occt/ (the app puts that folder on the worker's PATH).
-  conf.bundle.externalBin = ["binaries/vs-worker"];
+  externalBin.push("binaries/vs-worker");
   conf.bundle.resources = { "occt/*": "occt/" };
   console.log("bundling the OpenCascade worker");
 }
+if (externalBin.length) conf.bundle.externalBin = externalBin;
 writeFileSync(path, JSON.stringify(conf, null, 2) + "\n");

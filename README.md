@@ -21,11 +21,19 @@ Every push to `main` builds a Windows installer on GitHub Actions and publishes 
 | `crates/vs-viewport-web` | The viewport: `vs-render` compiled to WebAssembly for the app's canvas |
 | `knowledge/` + `crates/vs-knowledge` | Built-in machinery knowledge base: articles, machine-class data, engineering calculators |
 | `crates/vs-fit` | Photo matching: camera solve, machine masks, silhouette scores, overlays |
+| `crates/vs-research` | Spec research by make/model (Claude API + web search), mapping specs onto parameters |
+| `crates/vs-mcp` | `vehicle-studio-mcp`: the MCP server for Claude Desktop / Claude Code |
+| `crates/vs-build` | Build on the OpenCascade worker with preview fallback (shared by app and MCP) |
 | `crates/vs-occt` | OpenCascade kernel (our `cxx` bridge): fillets, chamfers, booleans, tessellation |
 | `crates/vs-worker` | Geometry worker process that runs OpenCascade, isolated from the app |
 | `app/` | Tauri 2 shell: React UI in `app/src`, Rust core in `app/src-tauri` |
 | `.github/workflows/release.yml` | Test, then build and publish the Windows installer on every push to `main` |
 | `.github/workflows/ci.yml` | Tests on pull requests and other branches |
+
+## Use with Claude
+
+- **Over MCP (no API key):** in the app, open Settings and copy the Claude Desktop config or the Claude Code command. Then ask Claude, for example: "Make a project for this pump skid from these photos", or "Research the specs for a <make> <model> excavator and build it".
+- **Over the API:** add your key in Settings. The Research button on each machine then looks up its specs.
 
 ## Develop
 

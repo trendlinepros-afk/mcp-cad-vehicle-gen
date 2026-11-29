@@ -1,0 +1,17 @@
+[package]
+name = "vs-research"
+version = "0.1.0"
+description = "Looks up a machine's real dimensions (make/model) with Claude and web search, and maps them onto generator parameters."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+reqwest = { version = "0.13", default-features = false, features = ["native-tls", "json", "http2"] }
+vs-parts.workspace = true
+vs-knowledge.workspace = true
+
+[dev-dependencies]
+vs-kernel.workspace = true

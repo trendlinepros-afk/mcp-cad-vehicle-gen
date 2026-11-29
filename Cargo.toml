@@ -19,6 +19,8 @@ vs-project = { path = "crates/vs-project" }
 vs-scene = { path = "crates/vs-scene" }
 vs-knowledge = { path = "crates/vs-knowledge" }
 vs-fit = { path = "crates/vs-fit" }
+vs-research = { path = "crates/vs-research" }
+vs-build = { path = "crates/vs-build" }
 vs-parts = { path = "crates/vs-parts" }
 vs-render = { path = "crates/vs-render" }
 glam = { version = "0.34", features = ["serde", "bytemuck"] }

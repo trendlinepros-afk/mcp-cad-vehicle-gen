@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type Field, type MachineDoc, type Project } from "./api";
 import { Properties } from "./Properties";
+import { Research } from "./Research";
 import { Viewport } from "./viewport/Viewport";
 
 const NEXT = [
@@ -19,6 +20,8 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
   const [saveState, setSaveState] = useState<"saved" | "saving" | "unsaved" | "error">("saved");
   const buildSeq = useRef(0);
   const loaded = useRef(false);
+  const lastStamp = useRef(0);
+  const [specVersion, setSpecVersion] = useState(0);
 
   useEffect(() => {
     api
@@ -26,6 +29,21 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
       .then((m) => setMachine(m))
       .catch((e) => setProblem(String(e)));
   }, [project.path]);
+
+  // Pick up edits made outside the app (Claude over MCP) while it's open.
+  useEffect(() => {
+    api.projectStamp(project.path).then((t) => (lastStamp.current = t));
+    const timer = setInterval(async () => {
+      const t = await api.projectStamp(project.path);
+      if (t > lastStamp.current + 50 && saveState === "saved") {
+        lastStamp.current = t;
+        loaded.current = false; // don't echo the reload back as a save
+        setMachine(await api.loadMachine(project.path));
+        setSpecVersion((v) => v + 1);
+      }
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [project.path, saveState]);
 
   // Rebuild on every change; ignore results that arrive out of order.
   useEffect(() => {
@@ -54,7 +72,10 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
       setSaveState("saving");
       api
         .saveMachine(project.path, machine)
-        .then(() => setSaveState("saved"))
+        .then(async () => {
+          lastStamp.current = await api.projectStamp(project.path);
+          setSaveState("saved");
+        })
         .catch((e) => {
           setSaveState("error");
           setProblem(`Couldn't save: ${e}`);
@@ -80,14 +101,7 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
       </header>
       <div className="ws-body">
         <div className="ws-center">
-          {machine === null ? (
-            <div className="empty">
-              <h3>No generator for this machine class yet</h3>
-              <p className="muted">Excavators are in the part library now; dozers, loaders, trucks, trailers, wash plants and cranes follow in phase 6.</p>
-            </div>
-          ) : (
-            <Viewport sceneJson={sceneJson} />
-          )}
+          <Viewport sceneJson={sceneJson} />
           {problem && <div className="error" onClick={() => setProblem(null)}>{problem}</div>}
           <div className="next">
             {NEXT.map((n) => (
@@ -99,12 +113,35 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
         </div>
         {machine && (
           <aside className="ws-side">
-            <h3>Parameters</h3>
-            <Properties
-              fields={fields[machine.family] ?? []}
-              params={machine.params}
-              onChange={(params) => setMachine({ ...machine, params })}
-            />
+            <Research project={project} machine={machine} onMachine={setMachine} specVersion={specVersion} />
+            {machine.family === "excavator" ? (
+              <>
+                <h3>Parameters</h3>
+                <Properties
+                  fields={fields[machine.family] ?? []}
+                  params={machine.params}
+                  onChange={(params) => setMachine({ ...machine, params })}
+                />
+              </>
+            ) : (
+              <>
+                <h3>Parts</h3>
+                {machine.params.parts.length === 0 ? (
+                  <p className="muted small">
+                    Custom equipment is assembled from CAD parts by Claude, from your photos and the spec. Connect Claude
+                    over MCP (Settings) and ask it to build this machine; it appears here as it works.
+                  </p>
+                ) : (
+                  <ul className="parts">
+                    {machine.params.parts.map((p) => (
+                      <li key={p.name}>
+                        <span>{p.name}</span> <span className="muted small">{p.shape.type} · {p.material}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            )}
           </aside>
         )}
       </div>

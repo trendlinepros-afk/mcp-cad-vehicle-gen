@@ -104,8 +104,20 @@ jobs:
           if ($out -notmatch 'opencascade 7') { throw "worker handshake failed" }
           $build = '{"id":2,"op":"build","machine":{"family":"excavator","params":{}}}' | app/src-tauri/binaries/vs-worker-x86_64-pc-windows-msvc.exe
           if ($build -notmatch '"scene"') { throw "worker build failed: $build" }
+      - name: Build the MCP server
+        id: mcp
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          cargo build --release -p vs-mcp
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force app/src-tauri/binaries | Out-Null
+          Copy-Item target/release/vehicle-studio-mcp.exe app/src-tauri/binaries/vehicle-studio-mcp-x86_64-pc-windows-msvc.exe
+          $out = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' | app/src-tauri/binaries/vehicle-studio-mcp-x86_64-pc-windows-msvc.exe
+          if ($out -notmatch 'vehicle-studio') { throw "MCP handshake failed: $out" }
       - name: Stamp version and updater config
         env:
+          BUNDLE_MCP: ${{ steps.mcp.outcome == 'success' }}
           BUNDLE_OCCT: ${{ steps.smoke.outcome == 'success' }}
           HAS_SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
           UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}

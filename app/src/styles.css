@@ -96,3 +96,23 @@ button:disabled { opacity: 0.5; cursor: default; }
 .md h3 { margin-top: 22px; color: var(--accent); }
 .calc { margin-top: 16px; border: 1px solid #2c3544; border-radius: 6px; padding: 6px 10px 10px; }
 .calc .prop { grid-template-columns: 1fr 90px 40px; }
+
+/* Identity, research, settings */
+.identity { display: flex; flex-direction: column; gap: 6px; }
+.identity summary { cursor: pointer; }
+.identity input { margin-top: 4px; width: 100%; }
+.research { border: 1px solid #2c3544; border-radius: 6px; padding: 6px 10px 10px; margin-bottom: 12px; }
+.research legend { color: var(--muted); font-size: 12px; padding: 0 4px; }
+.prop.ident { grid-template-columns: 70px 1fr; }
+.spec { width: 100%; font-size: 12px; border-collapse: collapse; margin: 8px 0; }
+.spec td { padding: 2px 4px; border-bottom: 1px solid #262f3d; }
+.spec .ok { color: #6cc070; }
+.spec .warn { color: var(--accent); }
+.parts { list-style: none; padding: 0; margin: 0; font-size: 12px; }
+.parts li { padding: 3px 0; border-bottom: 1px solid #262f3d; display: flex; justify-content: space-between; }
+.main:has(.settings) { overflow-y: auto; }
+.settings { max-width: 820px; display: flex; flex-direction: column; gap: 14px; }
+.settings .row { display: flex; gap: 8px; }
+.settings .row input { flex: 1; }
+.code { background: #0e1013; padding: 10px; border-radius: 6px; font-size: 12px; overflow-x: auto; white-space: pre-wrap; word-break: break-all; }
+.error-text { color: var(--danger); }
