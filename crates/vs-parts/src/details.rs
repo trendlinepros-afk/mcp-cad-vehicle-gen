@@ -387,8 +387,8 @@ pub fn handle<K: Kernel>(
 }
 
 /// A hydraulic cylinder between two bodies.
-pub struct CylinderSpec {
-    pub name: &'static str,
+pub struct CylinderSpec<'a> {
+    pub name: &'a str,
     /// Barrel (base) end: node and pin in that node's frame.
     pub a: (usize, [f64; 3]),
     /// Rod end: node and pin.
@@ -411,7 +411,7 @@ pub struct CylinderNodes {
 }
 
 /// Pin distance range over the drivers' joint ranges.
-pub fn stroke_range<K: Kernel>(ctx: &Ctx<K>, spec: &CylinderSpec) -> (f64, f64) {
+pub fn stroke_range<K: Kernel>(ctx: &Ctx<K>, spec: &CylinderSpec<'_>) -> (f64, f64) {
     let scene = ctx.scene_so_far();
     let mut pose = scene.default_pose();
     let ranges: Vec<(usize, f32, f32)> = spec
@@ -444,7 +444,7 @@ pub fn stroke_range<K: Kernel>(ctx: &Ctx<K>, spec: &CylinderSpec) -> (f64, f64) 
 /// Build barrel and rod nodes that aim at each other's pins.
 pub fn hydraulic_cylinder<K: Kernel>(
     ctx: &mut Ctx<K>,
-    spec: CylinderSpec,
+    spec: CylinderSpec<'_>,
 ) -> BuildResult<CylinderNodes> {
     let (d_min, d_max) = stroke_range(ctx, &spec);
     let r = spec.radius;

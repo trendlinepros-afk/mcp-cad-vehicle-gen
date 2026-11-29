@@ -224,8 +224,6 @@ struct ResearchResult {
     /// Reference photos downloaded into the project.
     photos_saved: Vec<String>,
     photos_skipped: usize,
-    /// Whether a model was built from the spec (excavators without one yet).
-    built: bool,
 }
 
 #[tauri::command]
@@ -256,22 +254,12 @@ async fn research_spec(path: PathBuf) -> Result<ResearchResult, String> {
         "research",
     )
     .await;
-    // Excavators get their model straight from the spec.
-    let mut built = false;
-    if project.meta.machine_class == MachineClass::Excavator && !path.join(MACHINE_FILE).is_file() {
-        let (params, _) =
-            vs_research::apply::excavator_params(&spec, &excavator::Params::default());
-        if params.validate().is_ok() {
-            vs_project::write_json(&path.join(MACHINE_FILE), &Machine::Excavator { params })
-                .map_err(|e| e.to_string())?;
-            built = true;
-        }
-    }
+    // No model is made here: Claude designs it from scratch from the photos
+    // and this spec.
     Ok(ResearchResult {
         spec,
         photos_skipped: got.skipped.len(),
         photos_saved: got.saved,
-        built,
     })
 }
 
@@ -279,27 +267,6 @@ async fn research_spec(path: PathBuf) -> Result<ResearchResult, String> {
 #[tauri::command]
 fn load_spec(path: PathBuf) -> Option<vs_research::MachineSpec> {
     vs_project::read_json(&path.join(vs_project::SPEC_FILE)).ok()
-}
-
-#[derive(Serialize)]
-struct AppliedSpec {
-    machine: Machine,
-    applied: Vec<vs_research::apply::Applied>,
-}
-
-/// Set the machine's parameters from the researched spec.
-#[tauri::command]
-fn apply_spec(path: PathBuf, machine: Machine) -> Result<AppliedSpec, String> {
-    let spec: vs_research::MachineSpec = vs_project::read_json(&path.join(vs_project::SPEC_FILE))
-        .map_err(|_| "research the spec first".to_string())?;
-    let Machine::Excavator { params } = machine else {
-        return Err("custom equipment takes its dimensions from the spec when Claude builds it; there's no fixed parameter set to apply".into());
-    };
-    let (params, applied) = vs_research::apply::excavator_params(&spec, &params);
-    Ok(AppliedSpec {
-        machine: Machine::Excavator { params },
-        applied,
-    })
 }
 
 #[tauri::command]
@@ -322,26 +289,6 @@ fn machine_fields() -> Vec<FamilyInfo> {
         family: "excavator",
         fields: excavator::FIELDS,
     }]
-}
-
-#[derive(Serialize)]
-struct Preset {
-    name: &'static str,
-    machine: Machine,
-}
-
-/// Named starting points (machine classes) for the properties panel.
-#[tauri::command]
-fn machine_presets() -> Vec<Preset> {
-    excavator::PRESETS
-        .iter()
-        .filter_map(|&name| {
-            excavator::preset(name).map(|params| Preset {
-                name,
-                machine: Machine::Excavator { params },
-            })
-        })
-        .collect()
 }
 
 /// The project's model. `None` for a new project: models are built from
@@ -863,7 +810,6 @@ pub fn run() {
             set_api_key,
             research_spec,
             load_spec,
-            apply_spec,
             project_stamp,
             mcp_info,
             list_pins,
@@ -871,7 +817,6 @@ pub fn run() {
             update_pin,
             delete_pin,
             machine_fields,
-            machine_presets,
             load_machine,
             clear_machine,
             list_photos,

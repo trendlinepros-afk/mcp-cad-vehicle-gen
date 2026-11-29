@@ -9,8 +9,8 @@ const STEP_LABEL: Record<string, string> = {
   get_photo: "Studying a photo…",
   list_photos: "Checking the photos…",
   set_machine_params: "Changing the model…",
-  set_custom_machine: "Changing the model…",
-  apply_spec: "Applying the spec…",
+  set_custom_machine: "Designing the model…",
+  edit_custom_machine: "Building parts…",
   set_texture: "Texturing…",
   get_texture: "Checking materials…",
   update_pin: "Updating the pin…",
@@ -142,7 +142,7 @@ export function Chat({
             Ask for changes in plain words: "the boom is too thin, match photo 3", "fix #2". Drop a pin on the model and
             attach it, or write its number like #2.
             <div className="chat-suggest">
-              <button onClick={() => send("Build the model from the reference photos.")}>Build from photos</button>
+              <button onClick={() => send("Design the model from scratch, part by part, from the reference photos and the spec.")}>Build from photos</button>
               <button onClick={() => send("Run the texture step: study the photos and paint and weather the model to match them.")}>
                 Texture it
               </button>

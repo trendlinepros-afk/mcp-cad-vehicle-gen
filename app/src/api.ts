@@ -61,7 +61,8 @@ export interface ExcavatorParams {
 export interface CustomPart {
   name: string;
   parent?: string | null;
-  shape: { type: string } & Record<string, unknown>;
+  shape?: { type: string } & Record<string, unknown>;
+  shapes?: { shape: { type: string } & Record<string, unknown>; material?: string }[];
   material: string;
 }
 
@@ -188,7 +189,6 @@ export interface ResearchResult {
   spec: MachineSpec;
   photos_saved: string[];
   photos_skipped: number;
-  built: boolean;
 }
 
 /** Claude API spend for one project (USD, list prices). */
@@ -292,8 +292,6 @@ export const api = {
   setApiKey: (key: string) => invoke<void>("set_api_key", { key }),
   researchSpec: (path: string) => invoke<ResearchResult>("research_spec", { path }),
   loadSpec: (path: string) => invoke<MachineSpec | null>("load_spec", { path }),
-  applySpec: (path: string, machine: MachineDoc) =>
-    invoke<{ machine: MachineDoc; applied: { param: string; value: number; from: string; detail: string }[] }>("apply_spec", { path, machine }),
   projectStamp: (path: string) => invoke<number>("project_stamp", { path }),
   mcpInfo: () => invoke<McpInfo>("mcp_info"),
   listPins: (path: string) => invoke<Pin[]>("list_pins", { path }),
@@ -307,7 +305,6 @@ export const api = {
   renameProject: (path: string, name: string) =>
     invoke<Project>("rename_project", { path, name }),
   machineFields: () => invoke<FamilyInfo[]>("machine_fields"),
-  machinePresets: () => invoke<{ name: string; machine: MachineDoc }[]>("machine_presets"),
   loadMachine: (path: string) => invoke<MachineDoc | null>("load_machine", { path }),
   saveMachine: (path: string, machine: MachineDoc) => invoke<void>("save_machine", { path, machine }),
   knowledgeIndex: () => invoke<{ id: string; title: string; summary: string }[]>("knowledge_index"),

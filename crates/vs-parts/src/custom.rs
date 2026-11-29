@@ -1,12 +1,16 @@
-//! Custom equipment: any machine assembled from CAD parts, for equipment
-//! without a dedicated generator yet (generator sets, pump skids,
-//! compressors, light towers...). Claude composes it over MCP or the chat.
+//! Machines designed from scratch: every model, of every machine type, is
+//! assembled part by part from the reference photos by Claude (over MCP or
+//! the in-app chat). There are no whole-machine templates.
 //!
-//! Each part is a solid (box, cylinder, sphere, extruded profile or tube)
-//! with optional rounded edges, a material, a position and rotation, an
-//! optional parent, and an optional hinge. Positions are in the parent
-//! part's frame (its pivot point; the parent's own rotation is not applied
-//! to children). Machine axes: X forward, Y left, Z up, metres.
+//! Each part is one or more shapes (boxes, rounded boxes, cylinders,
+//! spheres, extruded profiles, tubes, swept pipes, lathe-turned profiles,
+//! bellows) with materials, a position and rotation, an optional parent,
+//! and an optional hinge, or it spins with a crawler track. Machine-level
+//! components join parts the way real ones do: crawler tracks (a chain of
+//! shoes round sprocket and idler) and hydraulic cylinders (barrel and rod
+//! on pins between two parts). Positions are in the parent part's frame
+//! (its pivot point; the parent's own rotation is not applied to
+//! children). Machine axes: X forward, Y left, Z up, metres.
 
 use std::collections::HashMap;
 use std::f64::consts::PI;
@@ -57,6 +61,127 @@ pub enum Shape {
         to: [f64; 3],
         radius: f64,
     },
+    /// Box with truly rounded edges and corners; `crown` domes the top face
+    /// (roofs, cushions), `bulge` bows the sides out. Smooth-shaded.
+    RoundedBox {
+        size: [f64; 3],
+        radius: f64,
+        #[serde(default)]
+        crown: f64,
+        #[serde(default)]
+        bulge: f64,
+    },
+    /// A round section of `radius` swept along a 3-D polyline (bent pipes,
+    /// handrails, hoses, wiring looms, welts). Open ends are capped.
+    Sweep {
+        path: Vec<[f64; 3]>,
+        radius: f64,
+        #[serde(default)]
+        closed: bool,
+    },
+    /// A (radius, height) profile turned about `axis` (wheels, tyres, hubs,
+    /// lenses, knobs, bosses, tanks, exhaust tips). Smooth-shaded.
+    Lathe {
+        profile: Vec<[f64; 2]>,
+        #[serde(default)]
+        axis: Axis,
+    },
+    /// Rubber bellows / gaiter along `axis`, centred on the part position.
+    Bellows {
+        bottom_radius: f64,
+        top_radius: f64,
+        height: f64,
+        #[serde(default = "folds")]
+        folds: usize,
+        #[serde(default = "fold_depth")]
+        depth: f64,
+        #[serde(default)]
+        axis: Axis,
+    },
+}
+
+fn folds() -> usize {
+    6
+}
+fn fold_depth() -> f64 {
+    0.008
+}
+
+/// One more shape in a part: offset and turned within the part's frame,
+/// optionally in its own material.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SubShape {
+    pub shape: Shape,
+    #[serde(default)]
+    pub position: [f64; 3],
+    #[serde(default)]
+    pub rotation_deg: [f64; 3],
+    /// Defaults to the part's material.
+    #[serde(default)]
+    pub material: Option<String>,
+    #[serde(default)]
+    pub fillet: f64,
+}
+
+/// Spin with a crawler track (sprockets, idlers, rollers): turns about
+/// `axis` (parent frame) as the track runs, at the rate a wheel of `radius`
+/// rolling on the chain would.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpinWith {
+    pub track: String,
+    #[serde(default = "y_axis")]
+    pub axis: [f32; 3],
+    pub radius: f64,
+}
+
+fn y_axis() -> [f32; 3] {
+    [0.0, 1.0, 0.0]
+}
+
+/// A crawler track: a chain of shoes (plate, grousers, link rails,
+/// bushing) running round the rear and front wheel centres on a pitch line,
+/// in the side plane at `y` of `parent`'s frame. It adds a drive input
+/// named after the track; parts that `spin_with` it turn with it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CrawlerTrack {
+    pub name: String,
+    /// The part whose frame holds the loop (usually the undercarriage).
+    pub parent: String,
+    /// Rear and front wheel centres (x, z) and their pitch-line radii.
+    pub rear: [f64; 2],
+    pub front: [f64; 2],
+    pub rear_radius: f64,
+    pub front_radius: f64,
+    pub y: f64,
+    pub shoe_width: f64,
+    /// Chain pitch (shoe length), about 0.19 m on a 20 t excavator.
+    pub shoe_pitch: f64,
+    /// Grouser tip height above the pitch line; default 0.55 x pitch.
+    #[serde(default)]
+    pub grouser_height: Option<f64>,
+    pub material: String,
+}
+
+/// A hydraulic cylinder: barrel pinned to one part, rod pinned to another,
+/// staying on both pins as the hinges between them move. The hinges that
+/// change its length must turn about the Y axis (side-view arms: booms,
+/// sticks, buckets, loader arms, dump bodies, tailgates, outriggers).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CustomCylinder {
+    pub name: String,
+    /// Barrel end: part and pin point in that part's frame.
+    pub from: String,
+    pub from_point: [f64; 3],
+    /// Rod end: part and pin point in that part's frame.
+    pub to: String,
+    pub to_point: [f64; 3],
+    /// Barrel outer radius; the rod is about 60 % of it.
+    pub radius: f64,
+    pub barrel_material: String,
+    pub rod_material: String,
+    /// Pins and fittings; defaults to the rod material.
+    #[serde(default)]
+    pub fitting_material: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -101,7 +226,13 @@ pub struct CustomPart {
     pub name: String,
     #[serde(default)]
     pub parent: Option<String>,
-    pub shape: Shape,
+    /// The part's main shape (optional when `shapes` lists them all).
+    #[serde(default)]
+    pub shape: Option<Shape>,
+    /// Further shapes making up this part (a bracket with its plate and
+    /// gussets, a light with housing, lens and bezel).
+    #[serde(default)]
+    pub shapes: Vec<SubShape>,
     #[serde(default)]
     pub position: [f64; 3],
     /// Rotation of the solid, degrees about X, then Y, then Z.
@@ -114,6 +245,10 @@ pub struct CustomPart {
     /// Makes this part move: it turns about `axis` through its position.
     #[serde(default)]
     pub hinge: Option<Hinge>,
+    /// Makes this part turn with a crawler track instead (wheels on the
+    /// chain).
+    #[serde(default)]
+    pub spins_with: Option<SpinWith>,
     /// Real-life overlaps with other parts: the only overlaps the
     /// no-clipping rule allows besides this part's own hinge. `pin`: a pin or
     /// shaft through both at `point` (this part's frame) within `radius`;
@@ -135,6 +270,8 @@ pub struct CustomContact {
 pub struct CustomMachine {
     pub materials: Vec<CustomMaterial>,
     pub parts: Vec<CustomPart>,
+    pub tracks: Vec<CrawlerTrack>,
+    pub cylinders: Vec<CustomCylinder>,
     /// 0 = brand new ... 1 = derelict.
     #[serde(default = "condition")]
     pub condition: f32,
@@ -149,6 +286,8 @@ impl Default for CustomMachine {
         Self {
             materials: Vec::new(),
             parts: Vec::new(),
+            tracks: Vec::new(),
+            cylinders: Vec::new(),
             condition: condition(),
         }
     }
@@ -167,10 +306,125 @@ impl CustomMachine {
                     p.name
                 )));
             }
-            if !self.materials.iter().any(|m| m.name == p.material) {
+            let has_material = |m: &str| self.materials.iter().any(|x| x.name == m);
+            if !has_material(&p.material) {
                 return Err(BuildError::Param(format!(
                     "part `{}`: unknown material `{}`",
                     p.name, p.material
+                )));
+            }
+            if p.shape.is_none() && p.shapes.is_empty() {
+                return Err(BuildError::Param(format!(
+                    "part `{}` has no shape (give `shape` or `shapes`)",
+                    p.name
+                )));
+            }
+            for s in &p.shapes {
+                if let Some(m) = &s.material {
+                    if !has_material(m) {
+                        return Err(BuildError::Param(format!(
+                            "part `{}`: unknown material `{m}`",
+                            p.name
+                        )));
+                    }
+                }
+            }
+            for s in p.shape.iter().chain(p.shapes.iter().map(|s| &s.shape)) {
+                check_shape(&p.name, s)?;
+            }
+            if p.hinge.is_some() && p.spins_with.is_some() {
+                return Err(BuildError::Param(format!(
+                    "part `{}`: give either a hinge or spins_with, not both",
+                    p.name
+                )));
+            }
+            if let Some(sw) = &p.spins_with {
+                if !self.tracks.iter().any(|t| t.name == sw.track) {
+                    return Err(BuildError::Param(format!(
+                        "part `{}`: unknown track `{}`",
+                        p.name, sw.track
+                    )));
+                }
+                if i == 0 {
+                    return Err(BuildError::Param(
+                        "the first part is the machine's base and can't spin".into(),
+                    ));
+                }
+                if sw.radius <= 0.0 {
+                    return Err(BuildError::Param(format!(
+                        "part `{}`: spin radius must be positive",
+                        p.name
+                    )));
+                }
+            }
+        }
+        let mut others = HashMap::new();
+        for t in &self.tracks {
+            if !names.contains_key(t.parent.as_str()) {
+                return Err(BuildError::Param(format!(
+                    "track `{}`: unknown parent `{}`",
+                    t.name, t.parent
+                )));
+            }
+            if !self.materials.iter().any(|m| m.name == t.material) {
+                return Err(BuildError::Param(format!(
+                    "track `{}`: unknown material `{}`",
+                    t.name, t.material
+                )));
+            }
+            let d = ((t.front[0] - t.rear[0]).powi(2) + (t.front[1] - t.rear[1]).powi(2)).sqrt();
+            if t.shoe_pitch <= 0.02
+                || t.shoe_width <= 0.05
+                || t.rear_radius <= t.shoe_pitch * 0.5
+                || t.front_radius <= t.shoe_pitch * 0.5
+                || d <= (t.rear_radius - t.front_radius).abs() + 0.05
+            {
+                return Err(BuildError::Param(format!(
+                    "track `{}`: wheel centres, radii, shoe pitch or width out of range",
+                    t.name
+                )));
+            }
+            if names.contains_key(t.name.as_str()) || others.insert(t.name.as_str(), ()).is_some() {
+                return Err(BuildError::Param(format!(
+                    "track `{}`: name already used",
+                    t.name
+                )));
+            }
+        }
+        for c in &self.cylinders {
+            for part in [&c.from, &c.to] {
+                if !names.contains_key(part.as_str()) {
+                    return Err(BuildError::Param(format!(
+                        "cylinder `{}`: unknown part `{part}`",
+                        c.name
+                    )));
+                }
+            }
+            for m in [
+                Some(&c.barrel_material),
+                Some(&c.rod_material),
+                c.fitting_material.as_ref(),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                if !self.materials.iter().any(|x| &x.name == m) {
+                    return Err(BuildError::Param(format!(
+                        "cylinder `{}`: unknown material `{m}`",
+                        c.name
+                    )));
+                }
+            }
+            if c.radius <= 0.005 || c.from == c.to {
+                return Err(BuildError::Param(format!(
+                    "cylinder `{}`: needs a radius and two different parts",
+                    c.name
+                )));
+            }
+            if names.contains_key(c.name.as_str()) || others.insert(c.name.as_str(), ()).is_some() {
+                return Err(BuildError::Param(format!(
+                    "cylinder `{}`: name already used",
+                    c.name
                 )));
             }
         }
@@ -203,6 +457,41 @@ impl CustomMachine {
     }
 }
 
+fn check_shape(part: &str, s: &Shape) -> BuildResult<()> {
+    let bad = |what: &str| Err(BuildError::Param(format!("part `{part}`: {what}")));
+    match s {
+        Shape::Box { size } | Shape::RoundedBox { size, .. } if size.iter().any(|v| *v <= 0.0) => {
+            bad("box sizes must be positive")
+        }
+        Shape::Cylinder { radius, length, .. } if *radius <= 0.0 || *length <= 0.0 => {
+            bad("cylinder radius and length must be positive")
+        }
+        Shape::Sphere { radius } | Shape::Tube { radius, .. } | Shape::Sweep { radius, .. }
+            if *radius <= 0.0 =>
+        {
+            bad("radius must be positive")
+        }
+        Shape::Extrude {
+            points, thickness, ..
+        } if points.len() < 3 || *thickness <= 0.0 => {
+            bad("an extrusion needs 3+ outline points and a thickness")
+        }
+        Shape::Sweep { path, .. } if path.len() < 2 => bad("a sweep needs 2+ path points"),
+        Shape::Lathe { profile, .. } if profile.len() < 2 || profile.iter().any(|p| p[0] < 0.0) => {
+            bad("a lathe profile needs 2+ (radius >= 0, height) points")
+        }
+        Shape::Bellows {
+            bottom_radius,
+            top_radius,
+            height,
+            ..
+        } if *bottom_radius <= 0.0 || *top_radius <= 0.0 || *height <= 0.0 => {
+            bad("bellows radii and height must be positive")
+        }
+        _ => Ok(()),
+    }
+}
+
 fn axis_rotation(axis: Axis) -> Transform {
     match axis {
         Axis::Z => Transform::IDENTITY,
@@ -211,7 +500,259 @@ fn axis_rotation(axis: Axis) -> Transform {
     }
 }
 
-/// Build the scene: one node per part.
+fn axis_quat(axis: Axis) -> glam::Quat {
+    match axis {
+        Axis::Z => glam::Quat::IDENTITY,
+        Axis::X => glam::Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),
+        Axis::Y => glam::Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2),
+    }
+}
+
+fn euler_quat(deg: [f64; 3]) -> glam::Quat {
+    let r = deg.map(|d| (d as f32).to_radians());
+    glam::Quat::from_rotation_z(r[2])
+        * glam::Quat::from_rotation_y(r[1])
+        * glam::Quat::from_rotation_x(r[0])
+}
+
+/// A shape as a kernel solid or as a smooth mesh.
+enum Built {
+    Solid(vs_kernel::ShapeId),
+    Mesh(vs_scene::MeshData),
+}
+
+fn build_shape<K: Kernel>(k: &mut K, shape: &Shape, fillet: f64) -> BuildResult<Built> {
+    use crate::smooth;
+    let v3 = |p: [f64; 3]| glam::Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32);
+    let solid = match shape {
+        Shape::Box { size } => {
+            let b = k.make_box(*size)?;
+            k.transform(
+                b,
+                &Transform::translation([-size[0] / 2.0, -size[1] / 2.0, -size[2] / 2.0]),
+            )?
+        }
+        Shape::Cylinder {
+            radius,
+            length,
+            axis,
+        } => {
+            let c = k.make_cylinder(*radius, *length)?;
+            let c = k.transform(c, &Transform::translation([0.0, 0.0, -length / 2.0]))?;
+            k.transform(c, &axis_rotation(*axis))?
+        }
+        Shape::Sphere { radius } => k.make_sphere(*radius)?,
+        Shape::Extrude {
+            points,
+            thickness,
+            axis,
+        } => {
+            let e = k.extrude(
+                &Profile {
+                    points: points.clone(),
+                },
+                *thickness,
+            )?;
+            let e = k.transform(e, &Transform::translation([0.0, 0.0, -thickness / 2.0]))?;
+            // Profile coordinates map to the two remaining axes in order.
+            let r = match axis {
+                Axis::Z => Transform::IDENTITY,
+                Axis::Y => Transform::rotation([1.0, 0.0, 0.0], PI / 2.0),
+                // (u, v, w) -> (w, u, v): rotate about (1,1,1) by 120°.
+                Axis::X => Transform::rotation([1.0, 1.0, 1.0], 2.0 * PI / 3.0),
+            };
+            k.transform(e, &r)?
+        }
+        Shape::Tube { from, to, radius } => tube(k, *from, *to, *radius)?,
+        Shape::RoundedBox {
+            size,
+            radius,
+            crown,
+            bulge,
+        } => {
+            let s = size.map(|v| v as f32);
+            return Ok(Built::Mesh(smooth::rounded(
+                s,
+                smooth::Soft {
+                    radius: *radius as f32,
+                    crown: *crown as f32,
+                    bulge: *bulge as f32,
+                    step: (s.iter().cloned().fold(0.0, f32::max) / 24.0).clamp(0.01, 0.06),
+                },
+            )));
+        }
+        Shape::Sweep {
+            path,
+            radius,
+            closed,
+        } => {
+            let pts: Vec<glam::Vec3> = path.iter().map(|p| v3(*p)).collect();
+            let segs = ((*radius * 600.0) as usize).clamp(10, 32);
+            let mut m = smooth::sweep(&pts, *closed, *radius as f32, segs);
+            if !*closed {
+                // Cap both ends with discs.
+                for (end, prev) in [(pts[0], pts[1]), (pts[pts.len() - 1], pts[pts.len() - 2])] {
+                    // Facing out of the pipe's end.
+                    let d = (end - prev).normalize_or(glam::Vec3::X);
+                    let disc = smooth::lathe(&[(0.0, 0.0), (*radius as f32, 0.0)], segs);
+                    let q = glam::Quat::from_rotation_arc(glam::Vec3::Z, d);
+                    smooth::merge(&mut m, smooth::place(disc, q, end));
+                }
+            }
+            return Ok(Built::Mesh(m));
+        }
+        Shape::Lathe { profile, axis } => {
+            let prof: Vec<(f32, f32)> =
+                profile.iter().map(|p| (p[0] as f32, p[1] as f32)).collect();
+            let rmax = prof.iter().map(|p| p.0).fold(0.0, f32::max);
+            let segs = ((rmax * 160.0) as usize).clamp(16, 64);
+            let mut m = smooth::lathe(&prof, segs);
+            smooth::smooth_normals(&mut m);
+            return Ok(Built::Mesh(smooth::place(
+                m,
+                axis_quat(*axis),
+                glam::Vec3::ZERO,
+            )));
+        }
+        Shape::Bellows {
+            bottom_radius,
+            top_radius,
+            height,
+            folds,
+            depth,
+            axis,
+        } => {
+            let m = smooth::bellows(
+                *bottom_radius as f32,
+                *top_radius as f32,
+                *height as f32,
+                (*folds).clamp(1, 40),
+                *depth as f32,
+            );
+            let m = smooth::place(
+                m,
+                glam::Quat::IDENTITY,
+                glam::Vec3::new(0.0, 0.0, -*height as f32 / 2.0),
+            );
+            return Ok(Built::Mesh(smooth::place(
+                m,
+                axis_quat(*axis),
+                glam::Vec3::ZERO,
+            )));
+        }
+    };
+    Ok(Built::Solid(if fillet > 0.0 {
+        soften(k, solid, fillet)
+    } else {
+        solid
+    }))
+}
+
+/// Place a built shape: turned by `rot` (degrees, X then Y then Z) and
+/// moved by `offset`, then added to the node.
+fn add_shape<K: Kernel>(
+    k: &mut K,
+    nb: &mut NodeBuilder,
+    material: usize,
+    built: Built,
+    rot: [f64; 3],
+    offset: [f64; 3],
+) -> BuildResult<()> {
+    match built {
+        Built::Solid(mut s) => {
+            for (axis, deg) in [
+                ([1.0, 0.0, 0.0], rot[0]),
+                ([0.0, 1.0, 0.0], rot[1]),
+                ([0.0, 0.0, 1.0], rot[2]),
+            ] {
+                if deg != 0.0 {
+                    s = k.transform(s, &Transform::rotation(axis, deg.to_radians()))?;
+                }
+            }
+            if offset != [0.0; 3] {
+                s = k.transform(s, &Transform::translation(offset))?;
+            }
+            nb.add(material, s);
+        }
+        Built::Mesh(m) => {
+            let at = glam::Vec3::new(offset[0] as f32, offset[1] as f32, offset[2] as f32);
+            nb.add_mesh(material, crate::smooth::place(m, euler_quat(rot), at));
+        }
+    }
+    Ok(())
+}
+
+/// The pitch-line loop round two wheels: bottom run toward the rear, round
+/// the rear wheel, forward along the top, round the front wheel.
+fn track_loop(t: &CrawlerTrack) -> Vec<[f32; 2]> {
+    let (c1, c2) = (t.rear, t.front);
+    let (r1, r2) = (t.rear_radius, t.front_radius);
+    let (dx, dz) = (c2[0] - c1[0], c2[1] - c1[1]);
+    let d = (dx * dx + dz * dz).sqrt();
+    let base = dz.atan2(dx);
+    // Angle from the rear-to-front direction to the tangent points.
+    let alpha = ((r1 - r2) / d).clamp(-0.99, 0.99).acos();
+    let seg = 24;
+    let mut pts = Vec::new();
+    // Rear wheel: from the bottom tangent round the back to the top.
+    let (a0, a1) = (base - alpha, base + alpha - 2.0 * PI);
+    for i in 0..=seg {
+        let a = a0 + (a1 - a0) * i as f64 / seg as f64;
+        pts.push([(c1[0] + r1 * a.cos()) as f32, (c1[1] + r1 * a.sin()) as f32]);
+    }
+    // Front wheel: from the top tangent round the front to the bottom.
+    let (b0, b1) = (base + alpha, base - alpha);
+    for i in 0..=seg {
+        let a = b0 + (b1 - b0) * i as f64 / seg as f64;
+        pts.push([(c2[0] + r2 * a.cos()) as f32, (c2[1] + r2 * a.sin()) as f32]);
+    }
+    // Start at the front of the bottom run.
+    let last = pts.pop().unwrap();
+    pts.insert(0, last);
+    pts
+}
+
+/// One track shoe in its own frame (X along travel, Z out from the loop,
+/// origin on the pitch line): plate with three grousers, two link rails and
+/// the bushing.
+fn shoe_mesh<K: Kernel>(ctx: &mut Ctx<K>, t: &CrawlerTrack) -> BuildResult<vs_scene::MeshData> {
+    use crate::builder::{arc, pin_y, side_prism};
+    let pitch = t.shoe_pitch;
+    let tip = t.grouser_height.unwrap_or(0.55 * pitch).max(0.3 * pitch);
+    let (v0, v1) = (0.24 * pitch, 0.38 * pitch);
+    let rail = 0.26 * pitch;
+    let link_w = 0.37 * pitch;
+    let link_gap = (t.shoe_width * 0.42)
+        .max(0.95 * pitch)
+        .min(t.shoe_width - 2.0 * link_w - 0.01);
+    let mut profile = vec![[-pitch * 0.5, v0], [pitch * 0.5, v0], [pitch * 0.5, v1]];
+    for c in [0.32, 0.0, -0.32] {
+        let u = c * pitch;
+        profile.push([u + 0.07 * pitch, v1]);
+        profile.push([u + 0.035 * pitch, tip]);
+        profile.push([u - 0.035 * pitch, tip]);
+        profile.push([u - 0.07 * pitch, v1]);
+    }
+    profile.push([-pitch * 0.5, v1]);
+    let k = &mut *ctx.k;
+    let plate = side_prism(k, &profile, -t.shoe_width / 2.0, t.shoe_width)?;
+    let mut m = ctx.mesh(plate)?;
+    for y in [-link_gap / 2.0 - link_w, link_gap / 2.0] {
+        let mut outline = arc([pitch * 0.5, 0.0], rail, -PI / 2.0, PI / 2.0, 6);
+        outline.extend(arc([-pitch * 0.5, 0.0], rail, PI / 2.0, 1.5 * PI, 6));
+        let k = &mut *ctx.k;
+        let link = side_prism(k, &outline, y, link_w)?;
+        let lm = ctx.mesh(link)?;
+        crate::smooth::merge(&mut m, lm);
+    }
+    let k = &mut *ctx.k;
+    let bush = pin_y(k, pitch * 0.5, 0.0, -link_gap / 2.0, link_gap, 0.18 * pitch)?;
+    let bm = ctx.mesh(bush)?;
+    crate::smooth::merge(&mut m, bm);
+    Ok(m)
+}
+
+/// Build the scene: one node per part, then tracks and cylinders.
 pub fn build<K: Kernel>(k: &mut K, m: &CustomMachine) -> BuildResult<Scene> {
     m.validate()?;
     let mut ctx = Ctx::new(
@@ -228,88 +769,142 @@ pub fn build<K: Kernel>(k: &mut K, m: &CustomMachine) -> BuildResult<Scene> {
         .map(|(i, mm)| (mm.name.as_str(), i))
         .collect();
     let mut node_of: HashMap<&str, usize> = HashMap::new();
+    let mut drive_of: HashMap<&str, usize> = HashMap::new();
     if m.parts.is_empty() {
         // An empty root so the scene is valid while Claude starts building.
         ctx.push(NodeBuilder::new("root", None, [0.0; 3], Joint::Fixed))?;
     }
-    for p in &m.parts {
+    for (pi, p) in m.parts.iter().enumerate() {
         let parent = p.parent.as_deref().map(|n| node_of[n]);
-        let joint = match &p.hinge {
-            Some(h) => Joint::Revolute {
+        let joint = match (&p.hinge, &p.spins_with) {
+            (Some(h), _) => Joint::Revolute {
                 axis: h.axis,
                 min: h.min_deg.to_radians(),
                 max: h.max_deg.to_radians(),
                 default: h.default_deg.to_radians(),
             },
-            None => Joint::Fixed,
+            (None, Some(sw)) => Joint::Spin {
+                drive: drive_of[sw.track.as_str()],
+                axis: sw.axis,
+                ratio: (1.0 / sw.radius) as f32,
+            },
+            (None, None) => Joint::Fixed,
         };
-        let mut nb = NodeBuilder::new(&p.name, parent, p.position, joint);
-        let k = &mut *ctx.k;
-        let solid = match &p.shape {
-            Shape::Box { size } => {
-                let b = k.make_box(*size)?;
-                k.transform(
-                    b,
-                    &Transform::translation([-size[0] / 2.0, -size[1] / 2.0, -size[2] / 2.0]),
-                )?
-            }
-            Shape::Cylinder {
-                radius,
-                length,
-                axis,
-            } => {
-                let c = k.make_cylinder(*radius, *length)?;
-                let c = k.transform(c, &Transform::translation([0.0, 0.0, -length / 2.0]))?;
-                k.transform(c, &axis_rotation(*axis))?
-            }
-            Shape::Sphere { radius } => k.make_sphere(*radius)?,
-            Shape::Extrude {
-                points,
-                thickness,
-                axis,
-            } => {
-                let e = k.extrude(
-                    &Profile {
-                        points: points.clone(),
-                    },
-                    *thickness,
-                )?;
-                let e = k.transform(e, &Transform::translation([0.0, 0.0, -thickness / 2.0]))?;
-                // Profile coordinates map to the two remaining axes in order.
-                let r = match axis {
-                    Axis::Z => Transform::IDENTITY,
-                    Axis::Y => Transform::rotation([1.0, 0.0, 0.0], PI / 2.0),
-                    Axis::X => {
-                        // (u, v, w) -> (w, u, v): rotate about (1,1,1) by 120°.
-                        Transform::rotation([1.0, 1.0, 1.0], 2.0 * PI / 3.0)
-                    }
-                };
-                k.transform(e, &r)?
-            }
-            Shape::Tube { from, to, radius } => tube(k, *from, *to, *radius)?,
-        };
-        let solid = if p.fillet > 0.0 {
-            soften(k, solid, p.fillet)
+        // Spinning parts hang off the base when no parent is given.
+        let parent = parent.or(if pi > 0 && p.spins_with.is_some() {
+            Some(0)
         } else {
-            solid
-        };
-        let [rx, ry, rz] = p.rotation_deg;
-        let mut s = solid;
-        for (axis, deg) in [
-            ([1.0, 0.0, 0.0], rx),
-            ([0.0, 1.0, 0.0], ry),
-            ([0.0, 0.0, 1.0], rz),
-        ] {
-            if deg != 0.0 {
-                s = k.transform(s, &Transform::rotation(axis, deg.to_radians()))?;
-            }
+            None
+        });
+        let mut nb = NodeBuilder::new(&p.name, parent, p.position, joint);
+        let main = mat_index[p.material.as_str()];
+        if let Some(shape) = &p.shape {
+            let k = &mut *ctx.k;
+            let built = build_shape(k, shape, p.fillet)?;
+            add_shape(k, &mut nb, main, built, p.rotation_deg, [0.0; 3])?;
         }
-        nb.add(mat_index[p.material.as_str()], s);
+        for s in &p.shapes {
+            let k = &mut *ctx.k;
+            let built = build_shape(k, &s.shape, s.fillet)?;
+            let mat = s.material.as_deref().map(|n| mat_index[n]).unwrap_or(main);
+            add_shape(k, &mut nb, mat, built, s.rotation_deg, s.position)?;
+        }
         let idx = ctx.push(nb)?;
         node_of.insert(p.name.as_str(), idx);
         for c in &p.contacts {
             ctx.contact(&p.name, &c.with, c.kind.clone());
         }
+        // Track drives (travel inputs) go right after the base part.
+        if pi == 0 {
+            for t in &m.tracks {
+                let d = ctx.push(NodeBuilder::new(
+                    &t.name,
+                    Some(idx),
+                    [0.0; 3],
+                    Joint::Drive {
+                        min: -50.0,
+                        max: 50.0,
+                        default: 0.0,
+                    },
+                ))?;
+                drive_of.insert(t.name.as_str(), d);
+            }
+        }
+    }
+    // Crawler tracks: shoes round the loop, riding with the drive.
+    for t in &m.tracks {
+        let shoe = shoe_mesh(&mut ctx, t)?;
+        let path = ctx.paths.len();
+        let tp = vs_scene::TrackPath {
+            points: track_loop(t),
+            y: t.y as f32,
+        };
+        let len = tp.length();
+        ctx.paths.push(tp);
+        let n = (len as f64 / t.shoe_pitch).round().max(8.0) as usize;
+        let shoe_name = format!("{}_shoe", t.name);
+        for j in 0..n {
+            let mut nb = NodeBuilder::new(
+                &shoe_name,
+                Some(node_of[t.parent.as_str()]),
+                [0.0; 3],
+                Joint::OnPath {
+                    path,
+                    drive: drive_of[t.name.as_str()],
+                    offset: len * j as f32 / n as f32,
+                },
+            );
+            nb.add_mesh(mat_index[t.material.as_str()], shoe.clone());
+            ctx.push(nb)?;
+        }
+        // Links interlock; wheels roll on the chain.
+        ctx.contact(&shoe_name, &shoe_name, vs_scene::rules::ContactKind::Meshes);
+        for p in m
+            .parts
+            .iter()
+            .filter(|p| p.spins_with.as_ref().is_some_and(|s| s.track == t.name))
+        {
+            ctx.contact(&shoe_name, &p.name, vs_scene::rules::ContactKind::Meshes);
+        }
+    }
+    // Hydraulic cylinders between parts.
+    for c in &m.cylinders {
+        let (a, b) = (node_of[c.from.as_str()], node_of[c.to.as_str()]);
+        let drivers = joints_between(&ctx, a, b);
+        if drivers.is_empty() {
+            return Err(BuildError::Param(format!(
+                "cylinder `{}`: no hinge between `{}` and `{}` changes its length",
+                c.name, c.from, c.to
+            )));
+        }
+        for &d in &drivers {
+            if let Joint::Revolute { axis, .. } = ctx.nodes[d].joint {
+                if axis[1].abs() < 0.999 {
+                    return Err(BuildError::Param(format!(
+                        "cylinder `{}`: hinge `{}` must turn about the Y axis for a cylinder to work it",
+                        c.name, ctx.nodes[d].name
+                    )));
+                }
+            }
+        }
+        let rod = mat_index[c.rod_material.as_str()];
+        crate::details::hydraulic_cylinder(
+            &mut ctx,
+            crate::details::CylinderSpec {
+                name: &c.name,
+                a: (a, c.from_point),
+                b: (b, c.to_point),
+                drivers,
+                radius: c.radius,
+                barrel_material: mat_index[c.barrel_material.as_str()],
+                rod_material: rod,
+                fitting_material: c
+                    .fitting_material
+                    .as_deref()
+                    .map(|n| mat_index[n])
+                    .unwrap_or(rod),
+            },
+        )?;
     }
     let materials = m
         .materials
@@ -331,6 +926,26 @@ pub fn build<K: Kernel>(k: &mut K, m: &CustomMachine) -> BuildResult<Scene> {
     // Hinges stop where the part would meet another (real end stops).
     vs_scene::rules::fit_joint_limits(&mut scene, &Default::default());
     Ok(scene)
+}
+
+/// Revolute joints on the tree path between nodes `a` and `b`.
+fn joints_between<K: Kernel>(ctx: &Ctx<K>, a: usize, b: usize) -> Vec<usize> {
+    let chain = |mut n: usize| {
+        let mut v = vec![n];
+        while let Some(p) = ctx.nodes[n].parent {
+            v.push(p);
+            n = p;
+        }
+        v
+    };
+    let (ca, cb) = (chain(a), chain(b));
+    let common = ca.iter().find(|n| cb.contains(n)).copied();
+    ca.iter()
+        .take_while(|n| Some(**n) != common)
+        .chain(cb.iter().take_while(|n| Some(**n) != common))
+        .copied()
+        .filter(|&n| matches!(ctx.nodes[n].joint, Joint::Revolute { .. }))
+        .collect()
 }
 
 #[cfg(test)]
@@ -385,6 +1000,77 @@ mod tests {
         let mut m = genset();
         m.parts.swap(0, 1);
         assert!(build(&mut PreviewKernel::new(), &m).is_err());
+    }
+
+    /// A small tracked machine designed from scratch: undercarriage with
+    /// wheels on two tracks, a slewing upper, a boom on a hinge worked by a
+    /// cylinder, smooth shapes.
+    fn tracked() -> CustomMachine {
+        serde_json::from_str(
+            r#"{
+              "materials": [
+                {"name": "paint", "color": [0.9, 0.7, 0.1]},
+                {"name": "steel", "color": [0.3, 0.3, 0.3], "metallic": 0.8},
+                {"name": "chrome", "color": [0.9, 0.9, 0.9], "metallic": 1.0, "roughness": 0.1},
+                {"name": "rubber", "color": [0.05, 0.05, 0.05], "roughness": 0.9}
+              ],
+              "parts": [
+                {"name": "under", "shape": {"type": "rounded_box", "size": [2.4, 1.6, 0.4], "radius": 0.04}, "position": [0, 0, 0.5], "material": "paint"},
+                {"name": "sprocket_l", "parent": "under", "shape": {"type": "lathe", "profile": [[0, -0.05], [0.3, -0.05], [0.3, 0.05], [0, 0.05]], "axis": "y"},
+                 "position": [-1.2, 0.9, 0], "material": "steel", "spins_with": {"track": "track_l", "radius": 0.3}},
+                {"name": "idler_l", "parent": "under", "shape": {"type": "cylinder", "radius": 0.28, "length": 0.1, "axis": "y"},
+                 "position": [1.2, 0.9, 0], "material": "steel", "spins_with": {"track": "track_l", "radius": 0.28}},
+                {"name": "upper", "parent": "under", "shape": {"type": "rounded_box", "size": [2.0, 1.6, 0.6], "radius": 0.05, "crown": 0.02},
+                 "position": [0, 0, 0.6], "material": "paint", "hinge": {"axis": [0, 0, 1], "min_deg": -180, "max_deg": 180}},
+                {"name": "boom", "parent": "upper", "shapes": [
+                    {"shape": {"type": "box", "size": [1.6, 0.2, 0.2]}, "position": [0.8, 0, 0]},
+                    {"shape": {"type": "sweep", "path": [[0.1, 0.12, 0.05], [0.8, 0.12, 0.12], [1.5, 0.12, 0.05]], "radius": 0.012}, "material": "steel"},
+                    {"shape": {"type": "bellows", "bottom_radius": 0.03, "top_radius": 0.02, "height": 0.08}, "position": [1.5, 0, 0.15], "material": "rubber"}
+                 ], "position": [1.0, 0, 0.35], "material": "paint", "hinge": {"axis": [0, 1, 0], "min_deg": -40, "max_deg": 20}}
+              ],
+              "tracks": [
+                {"name": "track_l", "parent": "under", "rear": [-1.2, 0], "front": [1.2, 0], "rear_radius": 0.3, "front_radius": 0.28,
+                 "y": 0.9, "shoe_width": 0.5, "shoe_pitch": 0.17, "material": "steel"}
+              ],
+              "cylinders": [
+                {"name": "boom_cyl", "from": "upper", "from_point": [0.5, 0, -0.1], "to": "boom", "to_point": [0.8, 0, -0.15],
+                 "radius": 0.06, "barrel_material": "paint", "rod_material": "chrome", "fitting_material": "steel"}
+              ]
+            }"#,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn builds_tracks_cylinders_and_smooth_shapes() {
+        let s = build(&mut PreviewKernel::new(), &tracked()).unwrap();
+        s.validate().unwrap();
+        let names: Vec<&str> = s.nodes.iter().map(|n| n.name.as_str()).collect();
+        for n in ["track_l", "boom_cyl_barrel", "boom_cyl_rod", "track_l_shoe"] {
+            assert!(names.contains(&n), "{n} missing: {names:?}");
+        }
+        let shoes = names.iter().filter(|n| **n == "track_l_shoe").count();
+        assert!(shoes > 25, "{shoes} shoes");
+        assert!(matches!(
+            s.nodes[names.iter().position(|n| *n == "sprocket_l").unwrap()].joint,
+            Joint::Spin { .. }
+        ));
+        // Boom has three shapes in three materials.
+        let boom = &s.nodes[names.iter().position(|n| *n == "boom").unwrap()];
+        assert_eq!(boom.surfaces.len(), 3);
+        assert_eq!(s.paths.len(), 1);
+    }
+
+    #[test]
+    fn cylinders_need_a_y_hinge_between_their_parts() {
+        let mut m = tracked();
+        m.cylinders[0].to = "under".into();
+        m.cylinders[0].from = "upper".into();
+        // The slew hinge turns about Z: no cylinder can work it.
+        let e = build(&mut PreviewKernel::new(), &m)
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("Y axis"), "{e}");
     }
 
     #[test]

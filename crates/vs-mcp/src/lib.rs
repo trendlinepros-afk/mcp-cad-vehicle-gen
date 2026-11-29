@@ -17,8 +17,11 @@ Workflow (model first, then texture):\n\
 If the make and model are known, research the real specifications with your web tools (manufacturer spec sheets first), record \
 them with set_spec (each value with its source URL and verbatim quote), and add 5 to 10 clear photos of the real machine at varied \
 angles with add_photo_url. Without a make and model, work from the photos and typical proportions (knowledge_* tools).\n\
-2. Model: excavators with apply_spec, then refine with set_machine_params; other equipment with set_custom_machine from CAD parts. \
-New projects have no model until you build one. render_view at the photos' angles, compare, and iterate until they match.\n\
+2. Model: design every machine from scratch, part by part, from the photos and spec: set_custom_machine to lay it out, then \
+edit_custom_machine to add and refine parts. There are no templates or stock models for any machine type, excavators included; \
+nothing is imported. Take dimensions from the spec and proportions from the photos; build each real part with its real \
+details (plates, gussets, lugs, pins, bosses, seams, hoses, lights, glass, interior), crawler tracks and hydraulic cylinders \
+as components, and give every moving part its hinge. render_view at the photos' angles, compare, and iterate until they match.\n\
 3. Texture: once the shape is right, get_texture and set_texture: sample each material's colour from the photos, set its finish, \
 pick a real scanned texture with search_textures where the default isn't right (seat leather or fabric, floor mat, plates), \
 and weather it (chips, rust, dust, mud, fade, streaks, overall condition) to match what the photos show. Then bake_textures \
@@ -36,7 +39,8 @@ the top of its grip, a bracket through a panel, a rail through a post); pieces m
 short round pins may cross plates and lugs, and faces of different materials may not lie in the same plane (they flicker). \
 (2) everything attaches: every piece must touch the machine, directly or through other pieces, the way the real part is \
 fastened: lights on brackets, glass in its frame, steps on brackets, doors on hinge pins that reach the frame. check_rules \
-shows where a model stands. Read knowledge_article \"components/assembly-and-attachment-rules\" before building.\n\
+shows where a model stands. Read knowledge_article \"components/designing-from-scratch\" and \
+\"components/assembly-and-attachment-rules\" before building.\n\
 Rules: never put brand names, logos or model numbers in part or material names; read knowledge_class / knowledge_search for how \
 the machine really works (hinges, hydraulics, engines) and model every moving part so it can move.";
 
@@ -113,12 +117,15 @@ mod tests {
         for n in [
             "create_project",
             "set_spec",
-            "apply_spec",
             "set_custom_machine",
+            "edit_custom_machine",
             "render_view",
             "knowledge_search",
         ] {
             assert!(names.contains(&n), "missing {n}");
+        }
+        for gone in ["apply_spec", "use_preset", "machine_fields"] {
+            assert!(!names.contains(&gone), "{gone} is a template path");
         }
         for t in tools["tools"].as_array().unwrap() {
             assert_eq!(t["inputSchema"]["type"], "object", "{}", t["name"]);
@@ -158,21 +165,33 @@ mod tests {
                 ]
             }),
         );
-        let applied = c(&mut s, "apply_spec", json!({ "project": "benchmark-20t" }));
-        assert!(applied["content"][0]["text"]
-            .as_str()
-            .unwrap()
-            .contains("boom_length"));
+        // No stock model: the excavator starts empty and is designed part by
+        // part.
+        let none = call(
+            &mut s,
+            10,
+            "tools/call",
+            json!({ "name": "get_machine", "arguments": { "project": "benchmark-20t" } }),
+        );
+        assert_eq!(none["isError"], true);
         c(
             &mut s,
-            "set_machine_params",
-            json!({ "project": "benchmark-20t", "params": { "stick_length": 2.9 } }),
+            "set_custom_machine",
+            json!({ "project": "benchmark-20t", "machine": {
+                "materials": [{ "name": "paint", "color": [0.9, 0.7, 0.1] }],
+                "parts": [{ "name": "car_body", "shape": { "type": "rounded_box", "size": [2.6, 2.0, 0.6], "radius": 0.04 }, "position": [0, 0, 0.7], "material": "paint" }]
+            }}),
+        );
+        c(
+            &mut s,
+            "edit_custom_machine",
+            json!({ "project": "benchmark-20t",
+                "upsert_parts": [{ "name": "upper", "parent": "car_body", "shape": { "type": "rounded_box", "size": [2.4, 2.0, 0.8], "radius": 0.05 },
+                    "position": [0, 0, 0.7], "material": "paint", "hinge": { "axis": [0, 0, 1], "min_deg": -180, "max_deg": 180 } }] }),
         );
         let m = c(&mut s, "get_machine", json!({ "project": "benchmark-20t" }));
-        assert!(m["content"][0]["text"]
-            .as_str()
-            .unwrap()
-            .contains("\"stick_length\": 2.9"));
+        let m = m["content"][0]["text"].as_str().unwrap();
+        assert!(m.contains("\"upper\"") && m.contains("\"car_body\""), "{m}");
         // Generic equipment without make or model.
         c(
             &mut s,
