@@ -93,6 +93,39 @@ export interface MachineSpec {
   notes: string;
 }
 
+export type PinStatus = "open" | "planned" | "fixed" | "wont_fix";
+
+export interface PinView {
+  target: [number, number, number];
+  distance: number;
+  yaw: number;
+  pitch: number;
+}
+
+export interface Pin {
+  id: string;
+  number: number;
+  part: string;
+  local: [number, number, number];
+  world: [number, number, number];
+  normal: [number, number, number];
+  note: string;
+  status: PinStatus;
+  plan: string;
+  author: string;
+  view?: PinView | null;
+  created: string;
+  updated: string;
+}
+
+export interface PickHit {
+  node: number;
+  part: string;
+  point: [number, number, number];
+  local: [number, number, number];
+  normal: [number, number, number];
+}
+
 export interface McpInfo {
   command: string | null;
   claude_desktop_config: string;
@@ -133,6 +166,14 @@ export const api = {
     invoke<{ machine: MachineDoc; applied: { param: string; value: number; from: string; detail: string }[] }>("apply_spec", { path, machine }),
   projectStamp: (path: string) => invoke<number>("project_stamp", { path }),
   mcpInfo: () => invoke<McpInfo>("mcp_info"),
+  listPins: (path: string) => invoke<Pin[]>("list_pins", { path }),
+  addPin: (
+    path: string,
+    pin: { part: string; local: number[]; world: number[]; normal: number[]; note: string; author: string; view?: PinView | null },
+  ) => invoke<Pin>("add_pin", { path, pin }),
+  updatePin: (path: string, id: string, update: { note?: string; status?: PinStatus; plan?: string }) =>
+    invoke<Pin>("update_pin", { path, id, update }),
+  deletePin: (path: string, id: string) => invoke<boolean>("delete_pin", { path, id }),
   renameProject: (path: string, name: string) =>
     invoke<Project>("rename_project", { path, name }),
   machineFields: () => invoke<FamilyInfo[]>("machine_fields"),

@@ -26,6 +26,7 @@ A Windows desktop app for building game-ready vehicle and machine models from ph
 - **Project view:** a machine library (one project per machine), each with its photos, spec, versions and exports.
 - **Photo board:** drop photos and mark the view angle. Claude proposes camera, scale and key points (pins, track ends, cab corners); the user can drag to correct them.
 - **3D viewport:** PBR real-time render (studio lighting like our catalog photos), orbit, part selection, X-ray, motion sliders for every hinge and cylinder, a clearance heat-map.
+- **Pins (issue marking):** click any spot on the machine and choose *Drop pin here* to note what's wrong. Each pin is attached to the part it's on (part name plus a point in that part's frame), so it follows the part as the machine moves or is rebuilt. Pins are numbered and colour-coded by status (open, planned, fixed, won't fix), and clicking one flies the camera to it. They're saved in the project (`pins.json`), so the built-in chat and Claude over MCP see the same pins. Claude can list them, get a close-up render of each (an unobstructed angle is found automatically), write a fix plan, mark pins fixed, and drop its own pins to point things out.
 - **Compare view:** the photo and the render at the same camera, side by side or overlaid, with the match score per region.
 - **Parts tree and properties:** every part and parameter editable by hand too.
 - **AI chat panel:** talk to Claude about the model. It answers and edits; every change is a named, undoable step.
@@ -57,6 +58,7 @@ All actions the UI can do are MCP tools, so an outside agent and the built-in ch
 - `render.view(camera)` returns an image; `compare.score(photo)` returns overlap, key-point error and colour error per region, plus an overlay image
 - `motion.set(joint, value)`, `checks.run(['clearance','budget','branding','mirrors','pivots'])`
 - `material.set(part, base_color, roughness, wear_rule)`
+- `list_pins`, `get_pin` (with close-up and context renders), `update_pin` (plan, status), `add_pin`
 - `history.undo` / `redo` / `list`, `export.unreal(target_dir)`, `export.catalog_photos`
 - `knowledge.search(query)`, `knowledge.article(id)`, `knowledge.class(id)` (kinematic chain, required assemblies), `knowledge.typical(class, weight)`, `calc.*` (cylinder, hydraulic power, torque, ground pressure, travel speed)
 

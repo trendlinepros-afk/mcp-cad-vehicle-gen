@@ -1,4 +1,5 @@
-use vs_render::{Camera, Renderer};
+use glam::{Vec3, Vec4};
+use vs_render::{Camera, Marker, Renderer};
 use vs_scene::Scene;
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
@@ -11,6 +12,10 @@ pub struct Viewport {
     camera: Camera,
     pose: Vec<f32>,
     backend: String,
+    /// Camera fly-to in progress: (from, to, t 0..1).
+    flight: Option<(Camera, Camera, f32)>,
+    /// Pins as (node, local point, linear colour), drawn as balls.
+    pins: Vec<(usize, Vec3, [f32; 3])>,
 }
 
 fn err(e: impl std::fmt::Display) -> JsError {
@@ -60,6 +65,8 @@ impl Viewport {
             camera: Camera::default(),
             pose: Vec::new(),
             backend,
+            flight: None,
+            pins: Vec::new(),
         })
     }
 
@@ -122,6 +129,7 @@ impl Viewport {
 
     /// Orbit by a drag of (dx, dy) device pixels.
     pub fn orbit(&mut self, dx: f32, dy: f32) {
+        self.flight = None;
         self.camera.orbit(-dx * 0.006, dy * 0.006);
     }
 
@@ -167,8 +175,142 @@ impl Viewport {
         }
     }
 
+    fn aspect(&self) -> f32 {
+        self.config.width as f32 / self.config.height.max(1) as f32
+    }
+
+    /// What's under a canvas pixel (device pixels): JSON
+    /// `{node, part, point, local, normal}` or `null`.
+    pub fn pick(&self, x: f32, y: f32) -> String {
+        let Some(scene) = self.renderer.scene() else {
+            return "null".into();
+        };
+        let inv = self.camera.view_proj(self.aspect()).inverse();
+        let ndc_x = 2.0 * x / self.config.width as f32 - 1.0;
+        let ndc_y = 1.0 - 2.0 * y / self.config.height as f32;
+        let near = inv * Vec4::new(ndc_x, ndc_y, 0.0, 1.0);
+        let far = inv * Vec4::new(ndc_x, ndc_y, 1.0, 1.0);
+        let (near, far) = (near.truncate() / near.w, far.truncate() / far.w);
+        let world = scene.world_transforms(&self.pose);
+        match scene.raycast(&world, near, far - near) {
+            Some(hit) => serde_json::json!({
+                "node": hit.node,
+                "part": scene.nodes[hit.node].name,
+                "point": hit.point,
+                "local": hit.local,
+                "normal": hit.normal,
+            })
+            .to_string(),
+            None => "null".into(),
+        }
+    }
+
+    /// Screen position (device pixels) of a point on a part: `[x, y, depth]`,
+    /// depth > 1 or < 0 when it's off screen / behind the camera.
+    pub fn screen_of(&self, node: usize, lx: f32, ly: f32, lz: f32) -> Vec<f32> {
+        let Some(scene) = self.renderer.scene() else {
+            return vec![-1.0, -1.0, -1.0];
+        };
+        let world = scene.world_transforms(&self.pose);
+        let Some(m) = world.get(node) else {
+            return vec![-1.0, -1.0, -1.0];
+        };
+        let p = self.camera.view_proj(self.aspect())
+            * m.transform_point3(Vec3::new(lx, ly, lz)).extend(1.0);
+        if p.w <= 0.0 {
+            return vec![-1.0, -1.0, -1.0];
+        }
+        let n = p.truncate() / p.w;
+        vec![
+            (n.x + 1.0) * 0.5 * self.config.width as f32,
+            (1.0 - n.y) * 0.5 * self.config.height as f32,
+            n.z,
+        ]
+    }
+
+    /// Node index of a part by name (pins store part names).
+    pub fn node_index(&self, name: &str) -> i32 {
+        self.renderer
+            .scene()
+            .and_then(|s| s.nodes.iter().position(|n| n.name == name))
+            .map(|i| i as i32)
+            .unwrap_or(-1)
+    }
+
+    /// Show pins as balls: JSON `[{node, local:[x,y,z], color:[r,g,b]}]`.
+    pub fn set_pins_json(&mut self, json: &str) -> Result<(), JsError> {
+        #[derive(serde::Deserialize)]
+        struct P {
+            node: usize,
+            local: [f32; 3],
+            color: [f32; 3],
+        }
+        let pins: Vec<P> = serde_json::from_str(json).map_err(err)?;
+        self.pins = pins
+            .into_iter()
+            .map(|p| (p.node, Vec3::from(p.local), p.color))
+            .collect();
+        Ok(())
+    }
+
+    /// Fly the camera to look at a point on a part from `distance` metres.
+    pub fn fly_to(&mut self, node: usize, lx: f32, ly: f32, lz: f32, distance: f32) {
+        let Some(scene) = self.renderer.scene() else {
+            return;
+        };
+        let world = scene.world_transforms(&self.pose);
+        let Some(m) = world.get(node) else { return };
+        let mut to = self.camera;
+        to.target = m.transform_point3(Vec3::new(lx, ly, lz));
+        to.distance = distance.max(0.5);
+        self.flight = Some((self.camera, to, 0.0));
+    }
+
+    /// Current camera as JSON `{target, distance, yaw, pitch}`.
+    pub fn camera_json(&self) -> String {
+        serde_json::json!({
+            "target": self.camera.target.to_array(),
+            "distance": self.camera.distance,
+            "yaw": self.camera.yaw,
+            "pitch": self.camera.pitch,
+        })
+        .to_string()
+    }
+
+    /// Advance animations by `dt` seconds; true while something is moving.
+    pub fn tick(&mut self, dt: f32) -> bool {
+        let Some((from, to, t)) = self.flight else {
+            return false;
+        };
+        let t = (t + dt / 0.6).min(1.0);
+        let e = t * t * (3.0 - 2.0 * t);
+        self.camera.target = from.target.lerp(to.target, e);
+        self.camera.distance = from.distance + (to.distance - from.distance) * e;
+        self.flight = if t >= 1.0 { None } else { Some((from, to, t)) };
+        true
+    }
+
     /// Draw one frame.
     pub fn render(&mut self) -> Result<(), JsError> {
+        if let Some(scene) = self.renderer.scene() {
+            let world = scene.world_transforms(&self.pose);
+            let extent = scene
+                .bounds(&self.pose)
+                .map(|(a, b)| (b - a).length())
+                .unwrap_or(5.0);
+            let markers = self
+                .pins
+                .iter()
+                .filter_map(|(node, local, color)| {
+                    world.get(*node).map(|m| Marker {
+                        position: m.transform_point3(*local),
+                        color: *color,
+                        radius: (extent * 0.006).max(0.03).min(self.camera.distance * 0.012),
+                    })
+                })
+                .collect();
+            self.renderer.set_markers(markers);
+        }
         let frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(f)
             | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,

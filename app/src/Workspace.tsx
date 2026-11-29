@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type Field, type MachineDoc, type Project } from "./api";
+import { api, type Field, type MachineDoc, type Pin, type PickHit, type PinView, type Project } from "./api";
+import { Pins } from "./Pins";
 import { Properties } from "./Properties";
 import { Research } from "./Research";
 import { Viewport } from "./viewport/Viewport";
@@ -22,6 +23,25 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
   const loaded = useRef(false);
   const lastStamp = useRef(0);
   const [specVersion, setSpecVersion] = useState(0);
+  const [pins, setPins] = useState<Pin[]>([]);
+  const [focus, setFocus] = useState<{ pin: Pin; key: number } | null>(null);
+  const [sideTab, setSideTab] = useState<"pins" | "machine">("machine");
+
+  const refreshPins = () => api.listPins(project.path).then(setPins);
+  useEffect(() => {
+    refreshPins();
+  }, [project.path, specVersion]);
+  const dropPin = async (hit: PickHit, note: string, view: PinView) => {
+    try {
+      await api.addPin(project.path, { part: hit.part, local: hit.local, world: hit.point, normal: hit.normal, note, author: "user", view });
+      lastStamp.current = await api.projectStamp(project.path);
+      await refreshPins();
+      setSideTab("pins");
+    } catch (e) {
+      setProblem(String(e));
+    }
+  };
+  const focusPin = (pin: Pin) => setFocus({ pin, key: Date.now() });
 
   useEffect(() => {
     api
@@ -101,7 +121,7 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
       </header>
       <div className="ws-body">
         <div className="ws-center">
-          <Viewport sceneJson={sceneJson} />
+          <Viewport sceneJson={sceneJson} pins={pins} focus={focus} onDropPin={dropPin} onSelectPin={focusPin} />
           {problem && <div className="error" onClick={() => setProblem(null)}>{problem}</div>}
           <div className="next">
             {NEXT.map((n) => (
@@ -113,6 +133,31 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
         </div>
         {machine && (
           <aside className="ws-side">
+            <div className="tabs">
+              <button className={sideTab === "machine" ? "active" : ""} onClick={() => setSideTab("machine")}>
+                Machine
+              </button>
+              <button className={sideTab === "pins" ? "active" : ""} onClick={() => setSideTab("pins")}>
+                Pins {pins.filter((p) => p.status === "open" || p.status === "planned").length || ""}
+              </button>
+            </div>
+            {sideTab === "pins" ? (
+              <Pins
+                pins={pins}
+                onFocus={focusPin}
+                onUpdate={async (p, change) => {
+                  await api.updatePin(project.path, p.id, change);
+                  lastStamp.current = await api.projectStamp(project.path);
+                  refreshPins();
+                }}
+                onDelete={async (p) => {
+                  await api.deletePin(project.path, p.id);
+                  lastStamp.current = await api.projectStamp(project.path);
+                  refreshPins();
+                }}
+              />
+            ) : (
+            <>
             <Research project={project} machine={machine} onMachine={setMachine} specVersion={specVersion} />
             {machine.family === "excavator" ? (
               <>
@@ -141,6 +186,8 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
                   </ul>
                 )}
               </>
+            )}
+            </>
             )}
           </aside>
         )}
