@@ -1,0 +1,23 @@
+[package]
+name = "vehicle-studio"
+version = "0.1.0"
+description = "Vehicle Studio: game-ready vehicle models from photos"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "vehicle_studio_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
+serde.workspace = true
+serde_json.workspace = true
+vs-kernel.workspace = true
+vs-project.workspace = true

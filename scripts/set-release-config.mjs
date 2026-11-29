@@ -1,0 +1,19 @@
+// Stamps the release version (and, when the signing key is configured, the
+// updater public key) into tauri.conf.json before the CI release build.
+import { readFileSync, writeFileSync } from "node:fs";
+
+const path = "app/src-tauri/tauri.conf.json";
+const conf = JSON.parse(readFileSync(path, "utf8"));
+const version = process.env.VERSION;
+if (!/^\d+\.\d+\.\d+$/.test(version ?? "")) throw new Error(`bad VERSION: ${version}`);
+conf.version = version;
+
+const pubkey = (process.env.UPDATER_PUBKEY ?? "").trim();
+if (process.env.HAS_SIGNING_KEY === "true" && pubkey) {
+  conf.bundle.createUpdaterArtifacts = true;
+  conf.plugins.updater.pubkey = pubkey;
+  console.log(`version ${version}, auto-update artifacts ON`);
+} else {
+  console.log(`version ${version}, auto-update artifacts OFF (signing key or public key not configured)`);
+}
+writeFileSync(path, JSON.stringify(conf, null, 2) + "\n");
