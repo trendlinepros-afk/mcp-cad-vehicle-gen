@@ -161,6 +161,56 @@ async fn build_scene(app: tauri::AppHandle, machine: Machine) -> Result<BuildRes
     .map_err(|e| e.to_string())?
 }
 
+// ---- Knowledge base -----------------------------------------------------
+
+#[tauri::command]
+fn knowledge_search(query: String, limit: Option<usize>) -> Vec<vs_knowledge::articles::Hit> {
+    vs_knowledge::articles::search(&query, limit.unwrap_or(12))
+}
+
+#[tauri::command]
+fn knowledge_article(id: String) -> Result<vs_knowledge::articles::Article, String> {
+    vs_knowledge::articles::get(&id).ok_or_else(|| format!("no article `{id}`"))
+}
+
+#[derive(Serialize)]
+struct ArticleEntry {
+    id: &'static str,
+    title: String,
+    summary: String,
+}
+
+#[tauri::command]
+fn knowledge_index() -> Vec<ArticleEntry> {
+    vs_knowledge::articles::all()
+        .into_iter()
+        .map(|a| ArticleEntry {
+            id: a.id,
+            title: a.title,
+            summary: a.summary,
+        })
+        .collect()
+}
+
+#[tauri::command]
+fn knowledge_classes() -> Vec<vs_knowledge::classes::ClassDef> {
+    vs_knowledge::classes::all()
+}
+
+#[tauri::command]
+fn calc_cylinder(bore_mm: f64, rod_mm: f64, pressure_mpa: f64, flow_lpm: f64) -> serde_json::Value {
+    use vs_knowledge::calc;
+    let f = calc::cylinder_force(bore_mm, rod_mm, pressure_mpa);
+    let (ext, ret) = calc::cylinder_speed(flow_lpm, bore_mm, rod_mm);
+    serde_json::json!({
+        "push_kn": f.push_kn,
+        "pull_kn": f.pull_kn,
+        "extend_m_s": ext,
+        "retract_m_s": ret,
+        "hydraulic_kw": calc::hydraulic_power_kw(pressure_mpa, flow_lpm),
+    })
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -188,7 +238,12 @@ pub fn run() {
             machine_presets,
             load_machine,
             save_machine,
-            build_scene
+            build_scene,
+            knowledge_search,
+            knowledge_article,
+            knowledge_index,
+            knowledge_classes,
+            calc_cylinder
         ])
         .run(tauri::generate_context!())
         .expect("error while running Vehicle Studio");

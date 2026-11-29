@@ -19,6 +19,8 @@ Every push to `main` builds a Windows installer on GitHub Actions and publishes 
 | `crates/vs-parts` | Parametric generators; v0 has the excavator |
 | `crates/vs-render` | wgpu studio renderer, shared by the viewport and headless renders |
 | `crates/vs-viewport-web` | The viewport: `vs-render` compiled to WebAssembly for the app's canvas |
+| `knowledge/` + `crates/vs-knowledge` | Built-in machinery knowledge base: articles, machine-class data, engineering calculators |
+| `crates/vs-fit` | Photo matching: camera solve, machine masks, silhouette scores, overlays |
 | `crates/vs-occt` | OpenCascade kernel (our `cxx` bridge): fillets, chamfers, booleans, tessellation |
 | `crates/vs-worker` | Geometry worker process that runs OpenCascade, isolated from the app |
 | `app/` | Tauri 2 shell: React UI in `app/src`, Rust core in `app/src-tauri` |
