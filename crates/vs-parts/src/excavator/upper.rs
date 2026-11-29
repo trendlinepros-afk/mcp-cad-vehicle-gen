@@ -73,7 +73,10 @@ pub(crate) fn build<K: Kernel>(ctx: &mut Ctx<K>, p: &Params, l: &Layout) -> Buil
     cw.push([l.x_cw, hw]);
     // A solid casting from below the frame up to the engine hood's level.
     let cw_top = top + 0.2 * s;
-    let c = top_prism(k, &cw, -0.3 * s, cw_top + 0.3 * s)?;
+    // Its underside stays above the tracks, so the tail clears them at any
+    // swing angle.
+    let cw_bottom = (-0.3 * s).max(p.track_height + 0.06 * s - l.swing_z);
+    let c = top_prism(k, &cw, cw_bottom, cw_top - cw_bottom)?;
     up.add(PAINT, soften(k, c, 0.09 * s));
     // Lifting eyes and a dark lower band.
     for y in [-hw * 0.55, hw * 0.55] {
@@ -557,10 +560,11 @@ pub(crate) fn build<K: Kernel>(ctx: &mut Ctx<K>, p: &Params, l: &Layout) -> Buil
             &mut up,
             DARK,
             LENS,
-            [cx0 + rake_top - 0.06, y, cz0 + ch + 0.04 + 0.16],
+            // Low on the roof: the raised boom passes close overhead.
+            [cx0 + rake_top - 0.06, y, cz0 + ch + 0.105],
             0.0,
             0.13,
-            [cx0 + rake_top - 0.06, y, cz0 + ch + 0.05],
+            [cx0 + rake_top - 0.06, y, cz0 + ch + 0.045],
         )?;
     }
     // Falling-object guard: bars in front of the windscreen.

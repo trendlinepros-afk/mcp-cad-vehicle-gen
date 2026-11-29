@@ -76,7 +76,10 @@ pub(crate) fn build<K: Kernel>(ctx: &mut Ctx<K>, p: &Params, l: &Layout) -> Buil
     {
         let k = &mut *ctx.k;
         // Car body: centre box plus legs to each track frame.
-        let body_w = p.track_gauge - link_gap - 2.0 * link_w;
+        // The car body stops short of the tracks' inner edges (the chain's
+        // links and shoe ends run past it on the top run).
+        let track_inner = p.track_gauge / 2.0 - p.shoe_width / 2.0 - 0.22 * s;
+        let body_w = (p.track_gauge - link_gap - 2.0 * link_w).min(2.0 * (track_inner - 0.04));
         let cz = 0.45 * p.track_height;
         let c = block(
             k,
@@ -84,15 +87,24 @@ pub(crate) fn build<K: Kernel>(ctx: &mut Ctx<K>, p: &Params, l: &Layout) -> Buil
             [1.8 * s, body_w, p.track_height * 0.5],
         )?;
         under.add(FRAME, soften(k, c, 0.04 * s));
+        // The X-frame legs meet the track frames between the two runs of
+        // the chain: their top stays clear of the top run's links.
+        let frame_top = 2.0 * g.r - g.t_s - g.rail - 0.22 * s;
+        let leg_top = (cz + p.track_height * 0.48).min(frame_top);
         let leg_profile = [
             [-1.35 * s, cz + 0.1 * s],
             [1.35 * s, cz + 0.1 * s],
-            [0.95 * s, cz + p.track_height * 0.48],
-            [-0.95 * s, cz + p.track_height * 0.48],
+            [0.95 * s, leg_top],
+            [-0.95 * s, leg_top],
         ];
-        let leg = side_prism(k, &leg_profile, -p.track_gauge / 2.0, p.track_gauge)?;
+        // Legs end inside the track frames (not out under the rollers).
+        let frame_w = link_gap + 2.0 * link_w + 0.12 * s;
+        let leg_half = p.track_gauge / 2.0 - frame_w / 2.0 + 0.05 * s;
+        let leg = side_prism(k, &leg_profile, -leg_half, 2.0 * leg_half)?;
         under.add(FRAME, soften(k, leg, 0.03 * s));
-        // Swing bearing ring.
+        // Swing bearing ring: about 1.3 m across on a 20 t machine, and
+        // always clear of the tracks' inner edges.
+        let ring_r = (0.68 * s).min(track_inner - 0.05);
         under.add(
             DARK,
             post_z(
@@ -101,12 +113,12 @@ pub(crate) fn build<K: Kernel>(ctx: &mut Ctx<K>, p: &Params, l: &Layout) -> Buil
                 0.0,
                 p.track_height * 0.95,
                 l.swing_z - p.track_height * 0.95,
-                1.05 * s,
+                ring_r * 0.88,
             )?,
         );
         under.add(
             FRAME,
-            post_z(k, 0.0, 0.0, p.track_height * 0.92, 0.08 * s, 1.15 * s)?,
+            post_z(k, 0.0, 0.0, p.track_height * 0.92, 0.08 * s, ring_r)?,
         );
 
         for side in [-1.0, 1.0] {
@@ -156,14 +168,18 @@ pub(crate) fn build<K: Kernel>(ctx: &mut Ctx<K>, p: &Params, l: &Layout) -> Buil
                 }
             }
             // Step on the outer side of the frame, near the front.
-            let yo = yc + side * (fw / 2.0 + 0.12 * s);
+            // Between two guard brackets, its inner edge against the skirt.
+            let spacing = (x1 - x0 - 0.7 * s) / 6.0;
+            let step_x = x0 + 0.35 * s + spacing * 4.5;
+            let (step_w, step_d) = (0.3, (spacing - 0.12 * s - 0.04).min(0.24));
+            let yo = yc + side * (fw / 2.0 + 0.045 * s + step_w / 2.0);
             step(
                 k,
                 &mut under,
                 DARK,
-                [x1 - 0.8 * s, yo, zt - 0.05 * s],
-                0.22,
-                0.35,
+                [step_x, yo, zt - 0.05 * s],
+                step_w,
+                step_d,
             )?;
         }
     }

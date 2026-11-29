@@ -39,6 +39,9 @@ pub struct Ctx {
     pub chart_size: Vec2,
     /// Machine scale (1 = 20 t class) and ground height.
     pub scale: f32,
+    /// Size of one texel on the surface (metres): no detail finer than ~2
+    /// texels is drawn, so nothing aliases into jagged lines.
+    pub texel: f32,
 }
 
 /// The material's settings after the texture step.
@@ -100,7 +103,11 @@ fn tinted(color: Vec3, s: &Option<Sample>, base: Option<&LibTexture>, strength: 
 fn edge_wear(ctx: &Ctx, reach: f32, seed: u32) -> f32 {
     let n = fbm3(ctx.p * 38.0, 4, seed);
     let r = reach * (0.35 + 1.3 * n);
-    1.0 - smoothstep(r * 0.6, r, ctx.edge)
+    // Never thinner than a few texels; fade out where it would be.
+    let min_r = 3.0 * ctx.texel;
+    let fade = (r / min_r).min(1.0);
+    let r = r.max(min_r);
+    (1.0 - smoothstep(r * 0.4, r, ctx.edge)) * fade
 }
 
 /// Stitched seam near chart borders: (groove depth 0..1, stitch 0..1).
@@ -299,23 +306,28 @@ pub fn shade(r: &Recipe, ctx: &Ctx) -> Texel {
             let breakup = fbm2(ctx.q * 140.0, r.seed ^ 3);
             let primer = smoothstep(0.25, 0.4, chip * (0.6 + breakup));
             let bare = smoothstep(0.55, 0.75, chip * (0.5 + breakup));
-            t.albedo = mix(t.albedo, Vec3::new(0.055, 0.055, 0.058), primer);
+            t.albedo = mix(t.albedo, Vec3::new(0.09, 0.085, 0.08), primer);
             t.rough = lerp(t.rough, 0.6, primer);
             let steel = Vec3::new(0.32, 0.31, 0.3) * (0.85 + 0.3 * fbm2(ctx.q * 300.0, r.seed));
             t.albedo = mix(t.albedo, steel, bare);
             t.metal = lerp(t.metal, 0.9, bare);
             t.rough = lerp(t.rough, 0.35, bare);
             t.height -= primer * 0.00008 + bare * 0.00012;
-            // Scratches, mostly horizontal, where things rub.
-            let ang = (value2(ctx.q * 3.0, r.seed) - 0.5) * 1.2;
+            // Fine scratches where things rub: hairline, soft-edged, lighter
+            // than the paint (they expose primer and polished steel), and
+            // only in a few patches on lower, exposed surfaces.
+            let ang = (value2(ctx.q * 2.0, r.seed) - 0.5) * 1.2;
             let (s, co) = ang.sin_cos();
-            let line = (ctx.q.x * s + ctx.q.y * co) * 260.0 + fbm2(ctx.q * 8.0, r.seed) * 9.0;
-            let scratch = (1.0 - smoothstep(0.0, 0.06, (line.fract() - 0.5).abs()))
-                * smoothstep(0.62, 0.85, fbm2(ctx.q * 6.0, r.seed ^ 11))
-                * l.streaks
-                * (0.2 + c);
-            t.albedo = mix(t.albedo, Vec3::new(0.22, 0.21, 0.2), scratch * 0.7);
-            t.height -= scratch * 0.00004;
+            let line = (ctx.q.x * s + ctx.q.y * co) * 180.0 + fbm2(ctx.q * 6.0, r.seed) * 7.0;
+            let width = 0.025;
+            let d = (line.fract() - 0.5).abs();
+            let hair = 1.0 - smoothstep(width * 0.3, width, d);
+            let patch = smoothstep(0.72, 0.9, fbm2(ctx.q * 4.0, r.seed ^ 11)) * (0.4 + 0.6 * low);
+            let scratch = (hair * patch * l.streaks * (0.15 + 0.6 * c)).clamp(0.0, 0.6);
+            let lighter = t.albedo * 0.55 + Vec3::new(0.2, 0.2, 0.19);
+            t.albedo = mix(t.albedo, lighter, scratch);
+            t.rough = lerp(t.rough, 0.3, scratch);
+            t.height -= scratch * 0.00002;
             // Rust in bare spots, bleeding down.
             let rust_s = sample(r.rust, ctx.q, 0.8);
             let rust_col = rust_s

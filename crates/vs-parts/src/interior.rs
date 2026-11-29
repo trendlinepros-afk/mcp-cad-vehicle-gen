@@ -83,7 +83,7 @@ fn joystick(nb: &mut NodeBuilder, m: &InteriorMaterials, side: f32) {
     nb.add_mesh(
         m.rubber,
         place(
-            bellows(0.034, 0.016, 0.05, 4, 0.004),
+            bellows(0.034, 0.0135, 0.082, 5, 0.0035),
             Quat::IDENTITY,
             Vec3::new(0.0, 0.0, 0.02),
         ),
@@ -110,24 +110,21 @@ fn joystick(nb: &mut NodeBuilder, m: &InteriorMaterials, side: f32) {
     );
     let lean = Quat::from_rotation_y(0.17);
     nb.add_mesh(m.plastic, place(grip, lean, Vec3::new(0.0, 0.0, 0.1)));
-    // Thumb buttons on the top, a trigger on the front.
-    let top = lean * Vec3::new(0.0, 0.0, 0.118) + Vec3::new(0.0, 0.0, 0.1);
-    for (dx, dy) in [(0.008, 0.009), (-0.004, 0.011)] {
-        let cap = lathe(
-            &[
-                (0.0, 0.0),
-                (0.0055, 0.0),
-                (0.0055, 0.004),
-                (0.004, 0.006),
-                (0.0, 0.0065),
-            ],
-            14,
-        );
-        nb.add_mesh(
-            m.metal,
-            place(cap, lean, top + Vec3::new(dx, -side * dy, -0.006)),
-        );
-    }
+    // One push button set flush into the crown of the grip (rubber, not
+    // metal), and a trigger on the front.
+    let top = lean * Vec3::new(0.0, 0.0, 0.1185) + Vec3::new(0.0, 0.0, 0.1);
+    let button = lathe(
+        &[
+            (0.0, -0.002),
+            (0.0062, -0.002),
+            (0.0062, 0.0015),
+            (0.0045, 0.0028),
+            (0.0, 0.0031),
+        ],
+        20,
+    );
+    nb.add_mesh(m.rubber, place(button, lean, top));
+    let _ = side;
     let trig = rounded([0.014, 0.018, 0.03], Soft::round(0.006));
     nb.add_mesh(m.rubber, place(trig, lean, Vec3::new(0.03, 0.0, 0.165)));
 }
@@ -513,7 +510,8 @@ pub fn operator_cab<K: Kernel>(
     let mut lock = NodeBuilder::new(
         "safety_lever",
         Some(parent),
-        [sx + 0.38, sy + 0.37 + 0.09, z0 + 0.42],
+        // On the console's front face, inboard of the cab wall.
+        [sx + 0.05 + 0.31 + 0.022, sy + 0.37 + 0.03, z0 + 0.42],
         Joint::Revolute {
             axis: [0.0, 1.0, 0.0],
             min: 0.0,

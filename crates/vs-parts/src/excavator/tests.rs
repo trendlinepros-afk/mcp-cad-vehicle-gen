@@ -14,6 +14,64 @@ fn idx(s: &Scene, name: &str) -> usize {
         .unwrap_or_else(|| panic!("no node {name}"))
 }
 
+/// Track shoes run round the loop without passing through the frame, at
+/// any travel position.
+#[test]
+fn shoes_never_pass_through_the_undercarriage() {
+    let s = default_scene();
+    let under = idx(&s, "undercarriage");
+    let drives: Vec<usize> = ["track_l", "track_r"].iter().map(|n| idx(&s, n)).collect();
+    for travel in [0.0f32, 0.07, 0.13] {
+        let mut pose = s.default_pose();
+        for &d in &drives {
+            pose[d] = travel;
+        }
+        for (i, n) in s.nodes.iter().enumerate() {
+            if n.name != "shoe" {
+                continue;
+            }
+            let hit = s.interference(&pose, i, under, None, 0.0);
+            assert!(
+                hit.is_empty(),
+                "a shoe passes through the frame at travel {travel}: {:?}",
+                &hit[..hit.len().min(3)]
+            );
+        }
+    }
+    // The upper (counterweight, deck) clears the tracks at any swing angle.
+    let swing = idx(&s, "swing");
+    for angle in [0.0f32, 0.8, 1.57, 2.4, std::f32::consts::PI] {
+        let mut pose = s.default_pose();
+        pose[swing] = angle;
+        for (i, n) in s.nodes.iter().enumerate() {
+            if n.name == "shoe"
+                || n.name == "carrier_roller"
+                || n.name == "idler"
+                || n.name == "sprocket"
+            {
+                let hit = s.interference(&pose, i, swing, None, 0.0);
+                assert!(
+                    hit.is_empty(),
+                    "the upper hits a {} at swing {angle}: {:?}",
+                    n.name,
+                    &hit[..hit.len().min(3)]
+                );
+            }
+        }
+    }
+    // Carrier rollers spin free of the frame.
+    for (i, n) in s.nodes.iter().enumerate() {
+        if n.name == "carrier_roller" {
+            let hit = s.interference(&s.default_pose(), i, under, None, 0.0);
+            assert!(
+                hit.is_empty(),
+                "a carrier roller is buried in the frame: {:?}",
+                &hit[..hit.len().min(3)]
+            );
+        }
+    }
+}
+
 /// The cab controls move without touching the console, seat or each other.
 #[test]
 fn cab_controls_move_freely() {
@@ -42,6 +100,13 @@ fn cab_controls_move_freely() {
             if name.ends_with("_side") {
                 pose[node] = v;
             }
+            let swing = idx(&s, "swing");
+            let wall = s.interference(&pose, node, swing, None, 0.0);
+            assert!(
+                wall.is_empty(),
+                "{name} at {v} clips the cab: {:?}",
+                &wall[..wall.len().min(3)]
+            );
             let hit = s.interference(&pose, node, interior, None, 0.0);
             assert!(
                 hit.is_empty(),

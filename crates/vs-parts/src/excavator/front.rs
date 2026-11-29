@@ -107,12 +107,12 @@ pub(crate) fn build<K: Kernel>(
     let v_half = h_at(0.33);
     let lift_pin = [u_cyl, v_center - v_half - 0.1 * s];
     let stick_base = [u_cyl, v_center + v_half + 0.14 * s];
-    let line_ys = [
-        -bw / 2.0 + 0.05 * s,
-        -bw / 2.0 + 0.12 * s,
-        bw / 2.0 - 0.12 * s,
-        bw / 2.0 - 0.05 * s,
-    ];
+    // Two lines down each side of the top plate, outboard of the
+    // stick-cylinder lugs (which stand 0.06-0.12 s off the centre line).
+    let line_outer = bw / 2.0 - 0.035 * s;
+    let line_inner = (0.12 * s + 0.018 * s + 0.012 * s).max(line_outer - 0.06 * s);
+    let line_ys = [-line_outer, -line_inner, line_inner, line_outer];
+    let clamp_y = (line_outer + line_inner) / 2.0;
     // Steel lines: start just past the foot, over the knee, end before the tip.
     let line_pts = {
         let d = 0.035 * s;
@@ -197,12 +197,12 @@ pub(crate) fn build<K: Kernel>(
             let ang = (line_pts[seg + 1][1] - line_pts[seg][1])
                 .atan2(line_pts[seg + 1][0] - line_pts[seg][0]);
             for side in [-1.0, 1.0] {
-                let yc = side * (bw / 2.0 - 0.085 * s);
+                let yc = side * clamp_y;
                 let _ = ang;
-                boom.add(
-                    DARK,
-                    block_at(k, [c[0], yc, c[1]], [0.05 * s, 0.13 * s, 0.045 * s], 0.0)?,
-                );
+                // Clamp block just wide enough for its two lines.
+                let cw = line_outer - line_inner + 0.06 * s;
+                let cb = block_at(k, [c[0], yc, c[1]], [0.05 * s, cw, 0.045 * s], 0.0)?;
+                boom.add(DARK, soften(k, cb, 0.008 * s));
             }
         }
         // Boom work light on the left side.
