@@ -120,6 +120,7 @@ pub async fn research(
     api_key: &str,
     req: &ResearchRequest,
     model: &str,
+    on_usage: &mut (dyn FnMut(vs_project::usage::UsageEntry) + Send),
 ) -> Result<MachineSpec, String> {
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(900))
@@ -178,6 +179,7 @@ pub async fn research(
                 _ => format!("Claude API error {status}: {msg}"),
             });
         }
+        on_usage(crate::cost::entry(&v, model, "research"));
         let content = v["content"].clone();
         if let Some(input) = content
             .as_array()

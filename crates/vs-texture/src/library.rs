@@ -324,8 +324,31 @@ impl Library {
             }
             "polyhaven" => {
                 let files = get_json(&format!("https://api.polyhaven.com/files/{id}"))?;
+                // Colour is "Diffuse" on most sets; some only have variants
+                // (col_1, col_2, ...): take the first.
+                let colour_key = if files.get("Diffuse").is_some() {
+                    "Diffuse".to_string()
+                } else {
+                    let mut keys: Vec<String> = files
+                        .as_object()
+                        .into_iter()
+                        .flatten()
+                        .map(|(k, _)| k.clone())
+                        .filter(|k| {
+                            k.to_lowercase().starts_with("col")
+                                || k.to_lowercase().starts_with("diff")
+                        })
+                        .collect();
+                    keys.sort();
+                    keys.into_iter().next().unwrap_or_default()
+                };
+                if let Some(url) = files[colour_key.as_str()]["1k"]["jpg"]["url"].as_str() {
+                    if url.starts_with("https://dl.polyhaven.org/") {
+                        std::fs::write(tmp.join("color.jpg"), get_bytes(url)?)
+                            .map_err(|e| e.to_string())?;
+                    }
+                }
                 for (key, kind) in [
-                    ("Diffuse", "color"),
                     ("nor_gl", "normal"),
                     ("Rough", "rough"),
                     ("AO", "ao"),
@@ -349,6 +372,12 @@ impl Library {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::rename(&tmp, &dir).map_err(|e| e.to_string())?;
         Ok(dir)
+    }
+
+    /// Load a texture set, with the reason when it can't (for diagnostics).
+    pub fn load_checked(&self, spec: &str) -> Result<Arc<LibTexture>, String> {
+        let dir = self.fetch(spec)?;
+        load_dir(spec, &dir).map(Arc::new)
     }
 
     /// Load a texture set (downloading it first if needed). Failures are

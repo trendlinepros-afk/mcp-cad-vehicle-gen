@@ -132,6 +132,7 @@ fn project_stamp(path: PathBuf) -> u64 {
         vs_project::chat::CHAT_FILE,
         "photos/sources.json",
         "textures/index.json",
+        vs_project::usage::USAGE_FILE,
     ]
     .iter()
     .filter_map(|f| {
@@ -143,6 +144,12 @@ fn project_stamp(path: PathBuf) -> u64 {
     .map(|d| d.as_millis() as u64)
     .max()
     .unwrap_or(0)
+}
+
+/// Claude API spend for this project (USD, list prices).
+#[tauri::command]
+fn project_usage(path: PathBuf) -> vs_project::usage::Summary {
+    vs_project::usage::summary(&path)
 }
 
 // ---- Pins -------------------------------------------------------------------
@@ -235,7 +242,10 @@ async fn research_spec(path: PathBuf) -> Result<ResearchResult, String> {
     };
     let key = api_key()?;
     let spec =
-        vs_research::claude::research(&key, &req, vs_research::claude::DEFAULT_MODEL).await?;
+        vs_research::claude::research(&key, &req, vs_research::claude::DEFAULT_MODEL, &mut |u| {
+            let _ = vs_project::usage::record(&path, u);
+        })
+        .await?;
     vs_project::write_json(&path.join(vs_project::SPEC_FILE), &spec).map_err(|e| e.to_string())?;
     // Reference photos of the real machine to build from: up to 10.
     let have = vs_project::photos::list(&path).len();
@@ -508,6 +518,8 @@ struct BuildResult {
     textures: Option<vs_texture::bake::Index>,
     /// A bake exists but is out of date (model or texture settings changed).
     bake_stale: bool,
+    /// Hard build rule violations (clipping, unattached pieces).
+    violations: Vec<vs_scene::rules::Violation>,
 }
 
 /// Build the machine (on the OpenCascade worker when available), apply
@@ -524,12 +536,14 @@ async fn build_scene(
         let p = vs_build::project::prepare(&mut worker, &path, &machine)?;
         let stale = p.baked.is_none()
             && vs_texture::bake::load_index(&vs_build::project::textures_dir(&path)).is_some();
+        let violations = vs_scene::rules::check(&p.scene, &Default::default());
         Ok(BuildResult {
             scene: serde_json::to_string(&p.scene).map_err(|e| e.to_string())?,
             kernel: p.kernel,
             worker_problem: worker.last_problem.clone(),
             textures: p.baked,
             bake_stale: stale,
+            violations,
         })
     })
     .await
@@ -537,6 +551,22 @@ async fn build_scene(
 }
 
 // ---- Texture library, baking, export -----------------------------------------
+
+/// Hard rules: nothing is baked or exported while the model clips or has
+/// unattached pieces.
+fn rules_gate(worker: &mut vs_build::Worker, path: &std::path::Path) -> Result<(), String> {
+    let m = vs_build::project::machine(path)?;
+    let p = vs_build::project::prepare(worker, path, &m)?;
+    let v = vs_scene::rules::check(&p.scene, &Default::default());
+    if v.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "Fix the build rule violations first.\n{}",
+            vs_scene::rules::report(&v)
+        ))
+    }
+}
 
 fn library() -> vs_texture::library::Library {
     vs_texture::library::Library::new(vs_texture::library::default_cache_dir())
@@ -558,6 +588,7 @@ async fn bake_textures(
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let mut worker = vs_build::Worker::new(state.dll_dir.clone());
+        rules_gate(&mut worker, &path)?;
         let lib = library();
         let progress = |fraction: f32, message: &str| {
             let _ = app.emit(
@@ -621,6 +652,7 @@ async fn export_glb(app: tauri::AppHandle, path: PathBuf) -> Result<String, Stri
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let mut worker = state.worker.lock().map_err(|_| "worker lock poisoned")?;
+        rules_gate(&mut worker, &path)?;
         let project = Project::open(&path).map_err(|e| e.to_string())?;
         let out = vs_build::project::export_glb(
             &mut worker,
@@ -855,6 +887,7 @@ pub fn run() {
             clear_texture,
             save_machine,
             build_scene,
+            project_usage,
             bake_textures,
             read_texture_map,
             search_textures,

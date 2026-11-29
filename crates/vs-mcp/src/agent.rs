@@ -204,6 +204,11 @@ pub fn respond(
                     _ => format!("Claude API error {status}: {msg}"),
                 });
             }
+            // Credit usage for this project.
+            let _ = vs_project::usage::record(
+                project_path,
+                vs_research::cost::entry(&v, model, "chat"),
+            );
             let content = v["content"].as_array().cloned().unwrap_or_default();
             for b in &content {
                 if b["type"] == "text" {

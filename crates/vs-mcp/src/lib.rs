@@ -27,6 +27,13 @@ and render to check. compare_photo puts each photo beside the model from the sam
 4. Pins and chat: the user marks issues by dropping numbered pins and talks to you in the app's chat box. get_chat shows waiting \
 messages and the pins they mention; get_pin shows a close-up of a pin. Write your plan with update_pin (status planned), make the \
 change, render to check, mark it fixed, and reply with post_chat. You can drop pins yourself (add_pin) to point things out.\n\
+HARD BUILD RULES (enforced on every save, bake and export; a model that breaks them is refused): \
+(1) no clipping: no part may pass through another, at rest or anywhere in its range of motion; joint ranges stop where parts \
+would meet, as real end stops and cylinder strokes do; the only allowed overlaps are real ones: a child's hinge pin through \
+its parent, and declared contacts (pin through a lug or bearing, rod sliding in its barrel, meshing links or gears). \
+(2) everything attaches: every piece must touch the machine, directly or through other pieces, the way the real part is \
+fastened: lights on brackets, glass in its frame, steps on brackets, doors on hinge pins that reach the frame. check_rules \
+shows where a model stands. Read knowledge_article \"components/assembly-and-attachment-rules\" before building.\n\
 Rules: never put brand names, logos or model numbers in part or material names; read knowledge_class / knowledge_search for how \
 the machine really works (hinges, hydraulics, engines) and model every moving part so it can move.";
 
@@ -175,6 +182,54 @@ mod tests {
             json!({ "project": "pump-skid", "machine": {
                 "materials": [{ "name": "paint", "color": [0.1, 0.2, 0.6] }],
                 "parts": [{ "name": "skid", "shape": { "type": "box", "size": [3.0, 1.2, 0.2] }, "position": [0, 0, 0.1], "material": "paint" }]
+            }}),
+        );
+        // Hard rules: a floating part or two parts passing through each
+        // other are refused; resting the part on the skid passes.
+        let floating = call(
+            &mut s,
+            11,
+            "tools/call",
+            json!({ "name": "set_custom_machine", "arguments": { "project": "pump-skid", "machine": {
+                "materials": [{ "name": "paint", "color": [0.1, 0.2, 0.6] }],
+                "parts": [
+                    { "name": "skid", "shape": { "type": "box", "size": [3.0, 1.2, 0.2] }, "position": [0, 0, 0.1], "material": "paint" },
+                    { "name": "pump", "shape": { "type": "box", "size": [0.8, 0.6, 0.6] }, "position": [0, 0, 0.9], "material": "paint" }
+                ]
+            }}}),
+        );
+        assert_eq!(floating["isError"], true, "{floating}");
+        assert!(floating["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("float"));
+        let clipping = call(
+            &mut s,
+            12,
+            "tools/call",
+            json!({ "name": "set_custom_machine", "arguments": { "project": "pump-skid", "machine": {
+                "materials": [{ "name": "paint", "color": [0.1, 0.2, 0.6] }],
+                "parts": [
+                    { "name": "skid", "shape": { "type": "box", "size": [3.0, 1.2, 0.2] }, "position": [0, 0, 0.1], "material": "paint" },
+                    { "name": "pump", "shape": { "type": "box", "size": [0.8, 0.6, 0.6] }, "position": [0, 0, 0.35], "material": "paint" },
+                    { "name": "motor", "shape": { "type": "box", "size": [0.8, 0.6, 0.6] }, "position": [0.5, 0, 0.5], "material": "paint" }
+                ]
+            }}}),
+        );
+        assert_eq!(clipping["isError"], true, "{clipping}");
+        assert!(clipping["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("passes through"));
+        c(
+            &mut s,
+            "set_custom_machine",
+            json!({ "project": "pump-skid", "machine": {
+                "materials": [{ "name": "paint", "color": [0.1, 0.2, 0.6] }],
+                "parts": [
+                    { "name": "skid", "shape": { "type": "box", "size": [3.0, 1.2, 0.2] }, "position": [0, 0, 0.1], "material": "paint" },
+                    { "name": "pump", "shape": { "type": "box", "size": [0.8, 0.6, 0.6] }, "position": [0, 0, 0.5], "material": "paint" }
+                ]
             }}),
         );
         // Branding never gets into names.

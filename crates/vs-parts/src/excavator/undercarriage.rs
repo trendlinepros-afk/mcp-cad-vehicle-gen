@@ -126,8 +126,10 @@ pub(crate) fn build<K: Kernel>(ctx: &mut Ctx<K>, p: &Params, l: &Layout) -> Buil
             // Track frame: sculpted beam inside the chain loop.
             let zb = g.t_s + g.rail + 0.28 * s; // above the bottom rollers
             let zt = 2.0 * g.r - g.t_s - g.rail - 0.22 * s; // below the carrier rollers
-            let x0 = -g.xc + g.r_p * 0.55;
-            let x1 = g.xc - g.r_p * 0.55;
+                                                            // The frame ends short of the sprocket's teeth and the idler's
+                                                            // flange; brackets carry the wheels' axles from there.
+            let x0 = -g.xc + g.r_p + 0.03 * s + 0.03;
+            let x1 = g.xc - (g.r_p - g.rail + 0.04 * s) - 0.03;
             // The end chamfers must fit under the top edge, or the outline
             // crosses itself (short tracks leave little height).
             let ch = (0.12 * s).min(0.5 * (zt - zb));
@@ -142,9 +144,44 @@ pub(crate) fn build<K: Kernel>(ctx: &mut Ctx<K>, p: &Params, l: &Layout) -> Buil
             let fw = link_gap + 2.0 * link_w + 0.12 * s;
             let f = side_prism(k, &frame, yc - fw / 2.0, fw)?;
             under.add(FRAME, soften(k, f, 0.03 * s));
+            // Final drive housing (static, bolted to the frame end) inboard
+            // of the sprocket, and the bracket tying it to the frame.
+            let inboard = -side;
+            let r_s = g.r_p;
+            let (fd0, fd_len) = (0.06 * s, link_gap * 0.9);
+            let fd_min = if inboard > 0.0 {
+                yc + fd0
+            } else {
+                yc - fd0 - fd_len
+            };
+            under.add(FRAME, pin_y(k, -g.xc, g.r, fd_min, fd_len, r_s * 0.78)?);
+            let (ya, yb) = (yc + inboard * fd0, yc + inboard * (fw / 2.0));
+            under.add(
+                FRAME,
+                block(
+                    k,
+                    [-g.xc, ya.min(yb), g.r - 0.45 * r_s],
+                    [x0 + 0.05 + g.xc, (ya - yb).abs(), 0.9 * r_s],
+                )?,
+            );
+            // Idler yoke: fork plates either side of the wheel, round its axle.
+            let r_i = g.r_p - g.rail;
+            let wheel_half = link_gap / 2.0 + link_w;
+            for face in [-1.0, 1.0] {
+                let (ya, yb) = (yc + face * (wheel_half + 0.015 * s), yc + face * (fw / 2.0));
+                under.add(
+                    FRAME,
+                    block(
+                        k,
+                        [x1 - 0.05, ya.min(yb), g.r - 0.45 * r_i],
+                        [g.xc + 0.2 * r_i - x1 + 0.05, (ya - yb).abs(), 0.9 * r_i],
+                    )?,
+                );
+            }
             // Roller guard skirt along the bottom, both faces.
             for face in [-1.0, 1.0] {
-                let y = yc + face * (fw / 2.0 + 0.01 * s) - if face > 0.0 { 0.0 } else { 0.03 * s };
+                // Flush against the frame's face (welded on).
+                let y = yc + face * (fw / 2.0 - 0.002) - if face > 0.0 { 0.0 } else { 0.03 * s };
                 let skirt = [
                     [x0 + 0.3 * s, g.t_s + g.rail + 0.06 * s],
                     [x1 - 0.3 * s, g.t_s + g.rail + 0.06 * s],
@@ -172,7 +209,8 @@ pub(crate) fn build<K: Kernel>(ctx: &mut Ctx<K>, p: &Params, l: &Layout) -> Buil
             let spacing = (x1 - x0 - 0.7 * s) / 6.0;
             let step_x = x0 + 0.35 * s + spacing * 4.5;
             let (step_w, step_d) = (0.3, (spacing - 0.12 * s - 0.04).min(0.24));
-            let yo = yc + side * (fw / 2.0 + 0.045 * s + step_w / 2.0);
+            // Inner edge welded to the skirt's outer face.
+            let yo = yc + side * (fw / 2.0 - 0.002 + 0.03 * s + step_w / 2.0 - 0.004);
             step(
                 k,
                 &mut under,
@@ -233,12 +271,7 @@ pub(crate) fn build<K: Kernel>(ctx: &mut Ctx<K>, p: &Params, l: &Layout) -> Buil
             sp.add(DARK, side_prism(k, &gear, -0.05 * s, 0.1 * s)?);
             let hub = side * -1.0; // inboard direction
             sp.add(TRACK, pin_y(k, 0.0, 0.0, -0.09 * s, 0.18 * s, r_s * 0.55)?);
-            let fd_y = if hub > 0.0 {
-                0.05 * s
-            } else {
-                -0.05 * s - link_gap * 0.9
-            };
-            sp.add(FRAME, pin_y(k, 0.0, 0.0, fd_y, link_gap * 0.9, r_s * 0.78)?);
+            let _ = hub;
             for b in 0..10 {
                 let a = 2.0 * PI * b as f64 / 10.0;
                 let (x, z) = (r_s * 0.42 * a.cos(), r_s * 0.42 * a.sin());

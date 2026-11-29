@@ -1,0 +1,1011 @@
+//! Hard build rules every machine must pass before it can be saved by
+//! Claude, baked or exported:
+//!
+//! 1. **No clipping.** No part may pass through another part, at rest or
+//!    anywhere in its range of motion (each joint is checked at its limits).
+//!    The only overlaps allowed are the real-life ones:
+//!    - a child on a joint may overlap its parent only around the joint's
+//!      pin (the pin passes through both),
+//!    - a child on a fixed joint is welded or bolted to its parent,
+//!    - pairs declared as contacts: `pin` (a pin through both, at a point),
+//!      `slides` (a piston rod in its barrel), `meshes` (interlocking track
+//!      links, rollers on the chain, gears).
+//! 2. **Everything attaches.** Every solid piece must touch the machine,
+//!    directly or through other pieces, the way it is fastened in real life:
+//!    nothing floats, no light without a bracket, no door without a hinge
+//!    that reaches the frame.
+
+use std::collections::HashMap;
+
+use glam::{Mat4, Vec3};
+use serde::{Deserialize, Serialize};
+
+use crate::{Joint, Scene};
+
+/// A declared real-life overlap between two parts (by node name; every
+/// node with that name, e.g. all "shoe"s).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Contact {
+    pub a: String,
+    pub b: String,
+    #[serde(flatten)]
+    pub kind: ContactKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ContactKind {
+    /// A pin through both parts at `point` (in part `a`'s frame): overlap
+    /// allowed within `radius` of it.
+    Pin { point: [f32; 3], radius: f32 },
+    /// One slides inside the other (piston rod in barrel, telescoping boom).
+    Slides,
+    /// They mesh or roll on each other (track links, rollers on the chain,
+    /// gears).
+    Meshes,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Rule {
+    NoClipping,
+    MustAttach,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Violation {
+    pub rule: Rule,
+    /// Part(s) involved.
+    pub part: String,
+    pub other: Option<String>,
+    /// Where (world, default pose unless `pose` says otherwise).
+    pub at: [f32; 3],
+    /// The joint setting it happens at ("rest" or "boom = max").
+    pub pose: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Options {
+    /// Gap (m) below which two pieces count as touching (attached).
+    pub touch: f32,
+    /// Overlap points per pair needed to report clipping (filters numeric
+    /// noise on exactly touching faces).
+    pub min_points: usize,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            touch: 0.003,
+            min_points: 2,
+        }
+    }
+}
+
+fn aabb_of(scene: &Scene, node: usize) -> Option<(Vec3, Vec3)> {
+    let mut it = scene.nodes[node]
+        .surfaces
+        .iter()
+        .flat_map(|s| s.mesh.positions.iter())
+        .map(|p| Vec3::from(*p));
+    let first = it.next()?;
+    Some(it.fold((first, first), |(a, b), p| (a.min(p), b.max(p))))
+}
+
+fn world_box(local: (Vec3, Vec3), m: &Mat4) -> (Vec3, Vec3) {
+    let (a, b) = local;
+    let mut lo = Vec3::splat(f32::MAX);
+    let mut hi = Vec3::splat(f32::MIN);
+    for i in 0..8 {
+        let c = Vec3::new(
+            if i & 1 == 0 { a.x } else { b.x },
+            if i & 2 == 0 { a.y } else { b.y },
+            if i & 4 == 0 { a.z } else { b.z },
+        );
+        let w = m.transform_point3(c);
+        lo = lo.min(w);
+        hi = hi.max(w);
+    }
+    (lo, hi)
+}
+
+fn overlaps(a: (Vec3, Vec3), b: (Vec3, Vec3), pad: f32) -> bool {
+    (a.0 - Vec3::splat(pad)).cmple(b.1).all() && (b.0 - Vec3::splat(pad)).cmple(a.1).all()
+}
+
+/// Zones (world) where a pair may overlap: (point, optional axis, radius).
+type Zone = (Vec3, Option<Vec3>, f32);
+
+fn joint_zone(
+    scene: &Scene,
+    world: &[Mat4],
+    child: usize,
+    local_box: (Vec3, Vec3),
+) -> Option<Zone> {
+    let n = &scene.nodes[child];
+    let parent = n.parent?;
+    // Pin size: proportional to the child's smallest extent, within reason.
+    let ext = local_box.1 - local_box.0;
+    let r = (ext.min_element() * 0.6).clamp(0.015, 0.35);
+    let origin = world[child].transform_point3(Vec3::ZERO);
+    let axis = match &n.joint {
+        Joint::Fixed => return None,
+        Joint::Revolute { axis, .. } | Joint::Spin { axis, .. } => Some(
+            world[parent]
+                .transform_vector3(Vec3::from(*axis))
+                .normalize_or_zero(),
+        ),
+        Joint::AimY { .. } | Joint::Reach { .. } => Some(world[parent].transform_vector3(Vec3::Y)),
+        Joint::Drive { .. } | Joint::OnPath { .. } => None,
+    };
+    Some((origin, axis, r))
+}
+
+fn in_zone(p: Vec3, z: &Zone) -> bool {
+    let d = p - z.0;
+    match z.1 {
+        Some(axis) if axis != Vec3::ZERO => (d - axis * d.dot(axis)).length() <= z.2,
+        _ => d.length() <= z.2,
+    }
+}
+
+fn pose_label(scene: &Scene, changed: Option<(usize, &str)>) -> String {
+    match changed {
+        None => "rest".into(),
+        Some((j, end)) => format!("{} = {end}", scene.nodes[j].name),
+    }
+}
+
+/// A pose to check, and which joint was moved to its "min"/"max" end.
+type Pose<'a> = (Vec<f32>, Option<(usize, &'a str)>);
+
+/// Per-node solids for fast inside tests (object space).
+struct Solids {
+    bvh: Vec<Option<crate::bvh::Bvh>>,
+    verts: Vec<Vec<Vec3>>,
+}
+
+impl Solids {
+    fn new(scene: &Scene) -> Self {
+        let mut bvh = Vec::new();
+        let mut verts = Vec::new();
+        for n in &scene.nodes {
+            let tris: Vec<[Vec3; 3]> = n
+                .surfaces
+                .iter()
+                .filter(|s| {
+                    scene
+                        .materials
+                        .get(s.material)
+                        .is_none_or(|m| m.opacity >= 0.9)
+                })
+                .flat_map(|s| {
+                    s.mesh
+                        .indices
+                        .chunks_exact(3)
+                        .map(|t| [0, 1, 2].map(|k| Vec3::from(s.mesh.positions[t[k] as usize])))
+                })
+                .collect();
+            let mut v: Vec<Vec3> = n
+                .surfaces
+                .iter()
+                .filter(|s| {
+                    scene
+                        .materials
+                        .get(s.material)
+                        .is_none_or(|m| m.opacity >= 0.9)
+                })
+                .flat_map(|s| s.mesh.positions.iter().map(|p| Vec3::from(*p)))
+                .collect();
+            v.sort_by(|a, b| {
+                a.x.total_cmp(&b.x)
+                    .then(a.y.total_cmp(&b.y))
+                    .then(a.z.total_cmp(&b.z))
+            });
+            v.dedup_by(|a, b| a.distance_squared(*b) < 1e-12);
+            bvh.push(if tris.is_empty() {
+                None
+            } else {
+                Some(crate::bvh::Bvh::new(tris))
+            });
+            verts.push(v);
+        }
+        Self { bvh, verts }
+    }
+
+    /// Points of `a` inside `b` (world), at most `cap`.
+    fn inside(
+        &self,
+        world: &[Mat4],
+        local: &[Option<(Vec3, Vec3)>],
+        a: usize,
+        b: usize,
+        cap: usize,
+    ) -> Vec<Vec3> {
+        let Some(bvh) = &self.bvh[b] else {
+            return Vec::new();
+        };
+        let Some((lo, hi)) = local[b] else {
+            return Vec::new();
+        };
+        let to_b = world[b].inverse() * world[a];
+        let mut out = Vec::new();
+        for v in &self.verts[a] {
+            let q = to_b.transform_point3(*v);
+            if q.cmplt(lo).any() || q.cmpgt(hi).any() {
+                continue;
+            }
+            if bvh.inside(q) {
+                out.push(world[a].transform_point3(*v));
+                if out.len() >= cap {
+                    break;
+                }
+            }
+        }
+        out
+    }
+}
+
+/// Clipping in the given poses (each with what was moved, for the report).
+fn clipping_in_poses(scene: &Scene, poses: &[Pose], opts: &Options) -> Vec<Violation> {
+    let rest = scene.default_pose();
+    let n = scene.nodes.len();
+    let local: Vec<Option<(Vec3, Vec3)>> = (0..n).map(|i| aabb_of(scene, i)).collect();
+    // Declared contacts for a pair, with the node whose frame a pin's
+    // point is given in (the contact's `a`).
+    let by_name = |a: usize, b: usize| -> Vec<(&ContactKind, usize)> {
+        let (na, nb) = (&scene.nodes[a].name, &scene.nodes[b].name);
+        scene
+            .contacts
+            .iter()
+            .filter_map(|c| {
+                if &c.a == na && &c.b == nb {
+                    Some((&c.kind, a))
+                } else if &c.a == nb && &c.b == na {
+                    Some((&c.kind, b))
+                } else {
+                    None
+                }
+            })
+            .collect()
+    };
+    let rest_world = scene.world_transforms(&rest);
+    let solids = Solids::new(scene);
+    let mut out: Vec<Violation> = Vec::new();
+    let mut reported: HashMap<(usize, usize), ()> = HashMap::new();
+    for (pose, label) in poses {
+        let world = scene.world_transforms(pose);
+        let boxes: Vec<Option<(Vec3, Vec3)>> = (0..n)
+            .map(|i| local[i].map(|b| world_box(b, &world[i])))
+            .collect();
+        for a in 0..n {
+            let Some(ba) = boxes[a] else { continue };
+            for b in a + 1..n {
+                let Some(bb) = boxes[b] else { continue };
+                if !overlaps(ba, bb, 0.0) || reported.contains_key(&(a, b)) {
+                    continue;
+                }
+                // Away from rest, only pairs that moved relative to each other.
+                if label.is_some() {
+                    let rel = world[a].inverse() * world[b];
+                    let rel0 = rest_world[a].inverse() * rest_world[b];
+                    if rel.abs_diff_eq(rel0, 1e-5) {
+                        continue;
+                    }
+                }
+                let (pa, pb) = (scene.nodes[a].parent, scene.nodes[b].parent);
+                let mut zones: Vec<Zone> = Vec::new();
+                // Parent and child: welded (fixed) or pinned at the joint.
+                for (child, par) in [(b, pb == Some(a)), (a, pa == Some(b))] {
+                    if !par {
+                        continue;
+                    }
+                    match joint_zone(scene, &world, child, local[child].unwrap()) {
+                        None if matches!(scene.nodes[child].joint, Joint::Fixed) => {
+                            zones.push((Vec3::ZERO, None, f32::INFINITY));
+                        }
+                        Some(z) => zones.push(z),
+                        None => {}
+                    }
+                }
+                let kinds = by_name(a, b);
+                if kinds
+                    .iter()
+                    .any(|(k, _)| matches!(k, ContactKind::Slides | ContactKind::Meshes))
+                {
+                    continue;
+                }
+                for (k, owner) in kinds {
+                    if let ContactKind::Pin { point, radius } = k {
+                        zones.push((
+                            world[owner].transform_point3(Vec3::from(*point)),
+                            None,
+                            *radius,
+                        ));
+                    }
+                }
+                if zones.iter().any(|z| z.2.is_infinite()) {
+                    continue;
+                }
+                let mut pts = solids.inside(&world, &local, a, b, 400);
+                let flush_b = pts.len();
+                pts.extend(solids.inside(&world, &local, b, a, 400));
+                // Points lying on the other part's surface are faces bolted
+                // flat together (touching, not clipping).
+                let mut kept = Vec::new();
+                for (i, p) in pts.iter().enumerate() {
+                    if zones.iter().any(|z| in_zone(*p, z)) {
+                        continue;
+                    }
+                    let other = if i < flush_b { b } else { a };
+                    if depth_below_surface(scene, &world, other, *p) > 0.0015 {
+                        kept.push(*p);
+                    }
+                    if kept.len() >= opts.min_points.max(4) {
+                        break;
+                    }
+                }
+                let pts = kept;
+                if pts.len() >= opts.min_points {
+                    reported.insert((a, b), ());
+                    out.push(Violation {
+                        rule: Rule::NoClipping,
+                        part: scene.nodes[a].name.clone(),
+                        other: Some(scene.nodes[b].name.clone()),
+                        at: pts[0].to_array(),
+                        pose: pose_label(scene, *label),
+                        message: format!(
+                            "{} passes through {} ({} points){}",
+                            scene.nodes[a].name,
+                            scene.nodes[b].name,
+                            pts.len(),
+                            match label {
+                                None => String::new(),
+                                Some(_) => format!(" when {}", pose_label(scene, *label)),
+                            }
+                        ),
+                    });
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Rule 1: no clipping, at rest and with each joint at its limits.
+pub fn check_clipping(scene: &Scene, opts: &Options) -> Vec<Violation> {
+    // Poses: rest, then each user joint at its min and max.
+    let rest = scene.default_pose();
+    let mut poses: Vec<Pose> = vec![(rest.clone(), None)];
+    for j in scene.joints() {
+        let (lo, hi) = match scene.nodes[j.node].joint {
+            Joint::Drive { .. } => (j.default - 0.07, j.default + 0.13),
+            _ => (j.min, j.max),
+        };
+        for (v, end) in [(lo, "min"), (hi, "max")] {
+            let mut p = rest.clone();
+            p[j.node] = v;
+            poses.push((p, Some((j.node, end))));
+        }
+    }
+    clipping_in_poses(scene, &poses, opts)
+}
+
+/// Real machines stop each joint before parts meet (cylinder stroke, end
+/// stops). Narrow every joint's range to where it is clear of clipping,
+/// keeping a small margin. Returns what was changed (for the report).
+pub fn fit_joint_limits(scene: &mut Scene, opts: &Options) -> Vec<String> {
+    let mut changes = Vec::new();
+    for j in scene.joints() {
+        if !matches!(scene.nodes[j.node].joint, Joint::Revolute { .. }) {
+            continue;
+        }
+        for upper in [false, true] {
+            let end = if upper { j.max } else { j.min };
+            let clear = |s: &Scene, v: f32| {
+                let mut p = s.default_pose();
+                p[j.node] = v;
+                clipping_in_poses(s, &[(p, Some((j.node, "probe")))], opts).is_empty()
+            };
+            if (end - j.default).abs() < 1e-4 || clear(scene, end) {
+                continue;
+            }
+            let (mut ok, mut bad) = (j.default, end);
+            for _ in 0..8 {
+                let mid = (ok + bad) * 0.5;
+                if clear(scene, mid) {
+                    ok = mid;
+                } else {
+                    bad = mid;
+                }
+            }
+            // A little margin back toward the rest angle.
+            let limit = ok - (ok - j.default) * 0.03;
+            if let Joint::Revolute { min, max, .. } = &mut scene.nodes[j.node].joint {
+                if upper {
+                    *max = limit;
+                } else {
+                    *min = limit;
+                }
+            }
+            changes.push(format!(
+                "{} {} limited to {:.0} deg (was {:.0}) so parts don't meet",
+                scene.nodes[j.node].name,
+                if upper { "max" } else { "min" },
+                limit.to_degrees(),
+                end.to_degrees()
+            ));
+        }
+    }
+    changes
+}
+
+/// How far `p` (inside node `node`) is from that node's surface (m).
+fn depth_below_surface(scene: &Scene, world: &[Mat4], node: usize, p: Vec3) -> f32 {
+    let q = world[node].inverse().transform_point3(p);
+    let mut best = f32::MAX;
+    for s in &scene.nodes[node].surfaces {
+        let pos = &s.mesh.positions;
+        for t in s.mesh.indices.chunks_exact(3) {
+            let (a, b, c) = (
+                Vec3::from(pos[t[0] as usize]),
+                Vec3::from(pos[t[1] as usize]),
+                Vec3::from(pos[t[2] as usize]),
+            );
+            // Cheap reject: triangle box farther than the best so far.
+            let lo = a.min(b).min(c) - Vec3::splat(best.min(1.0));
+            let hi = a.max(b).max(c) + Vec3::splat(best.min(1.0));
+            if q.cmplt(lo).any() || q.cmpgt(hi).any() {
+                continue;
+            }
+            best = best.min(point_triangle(q, a, b, c));
+            if best < 1e-4 {
+                return best;
+            }
+        }
+    }
+    best
+}
+
+/// Closest distance from `p` to triangle (a, b, c).
+fn point_triangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> f32 {
+    let ab = b - a;
+    let ac = c - a;
+    let ap = p - a;
+    let d1 = ab.dot(ap);
+    let d2 = ac.dot(ap);
+    if d1 <= 0.0 && d2 <= 0.0 {
+        return ap.length();
+    }
+    let bp = p - b;
+    let d3 = ab.dot(bp);
+    let d4 = ac.dot(bp);
+    if d3 >= 0.0 && d4 <= d3 {
+        return bp.length();
+    }
+    let vc = d1 * d4 - d3 * d2;
+    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
+        let v = d1 / (d1 - d3);
+        return (p - (a + ab * v)).length();
+    }
+    let cp = p - c;
+    let d5 = ab.dot(cp);
+    let d6 = ac.dot(cp);
+    if d6 >= 0.0 && d5 <= d6 {
+        return cp.length();
+    }
+    let vb = d5 * d2 - d1 * d6;
+    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
+        let w = d2 / (d2 - d6);
+        return (p - (a + ac * w)).length();
+    }
+    let va = d3 * d6 - d5 * d4;
+    if va <= 0.0 && (d4 - d3) >= 0.0 && (d5 - d6) >= 0.0 {
+        let w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+        return (p - (b + (c - b) * w)).length();
+    }
+    let denom = 1.0 / (va + vb + vc);
+    let v = vb * denom;
+    let w = vc * denom;
+    (p - (a + ab * v + ac * w)).length()
+}
+
+fn find(parent: &mut [usize], mut x: usize) -> usize {
+    while parent[x] != x {
+        parent[x] = parent[parent[x]];
+        x = parent[x];
+    }
+    x
+}
+
+/// Rule 2: every solid piece is attached to the machine.
+#[allow(clippy::needless_range_loop)] // union-find over parallel arrays
+pub fn check_attachment(scene: &Scene, opts: &Options) -> Vec<Violation> {
+    let pose = scene.default_pose();
+    let world = scene.world_transforms(&pose);
+    // Pieces: connected parts of each node's mesh (all its surfaces).
+    struct Piece {
+        node: usize,
+        tris: Vec<[Vec3; 3]>,
+        verts: Vec<Vec3>,
+        lo: Vec3,
+        hi: Vec3,
+    }
+    let mut pieces: Vec<Piece> = Vec::new();
+    for (ni, node) in scene.nodes.iter().enumerate() {
+        let mut pos: Vec<Vec3> = Vec::new();
+        let mut tris: Vec<[usize; 3]> = Vec::new();
+        let mut weld: HashMap<[i64; 3], usize> = HashMap::new();
+        for s in &node.surfaces {
+            let ids: Vec<usize> = s
+                .mesh
+                .positions
+                .iter()
+                .map(|p| {
+                    let w = world[ni].transform_point3(Vec3::from(*p));
+                    let k = w.to_array().map(|v| (v as f64 * 2e4).round() as i64);
+                    *weld.entry(k).or_insert_with(|| {
+                        pos.push(w);
+                        pos.len() - 1
+                    })
+                })
+                .collect();
+            for t in s.mesh.indices.chunks_exact(3) {
+                tris.push([ids[t[0] as usize], ids[t[1] as usize], ids[t[2] as usize]]);
+            }
+        }
+        let mut uf: Vec<usize> = (0..pos.len()).collect();
+        for t in &tris {
+            let r = find(&mut uf, t[0]);
+            for &v in &t[1..] {
+                let q = find(&mut uf, v);
+                if q != r {
+                    uf[q] = r;
+                }
+            }
+        }
+        let mut groups: HashMap<usize, Piece> = HashMap::new();
+        for t in &tris {
+            let r = find(&mut uf, t[0]);
+            let tri = [pos[t[0]], pos[t[1]], pos[t[2]]];
+            let p = groups.entry(r).or_insert_with(|| Piece {
+                node: ni,
+                tris: Vec::new(),
+                verts: Vec::new(),
+                lo: Vec3::splat(f32::MAX),
+                hi: Vec3::splat(f32::MIN),
+            });
+            for v in tri {
+                p.lo = p.lo.min(v);
+                p.hi = p.hi.max(v);
+            }
+            p.tris.push(tri);
+        }
+        for (i, p) in pos.iter().enumerate() {
+            let r = find(&mut uf, i);
+            if let Some(g) = groups.get_mut(&r) {
+                g.verts.push(*p);
+            }
+        }
+        let mut gs: Vec<Piece> = groups.into_values().collect();
+        gs.sort_by(|a, b| a.lo.x.total_cmp(&b.lo.x).then(a.lo.y.total_cmp(&b.lo.y)));
+        pieces.extend(gs);
+    }
+    let np = pieces.len();
+    if np < 2 {
+        return Vec::new();
+    }
+    // Triangle grid for proximity queries.
+    let cell = 0.05f32;
+    let key = |p: Vec3| {
+        (
+            (p.x / cell).floor() as i32,
+            (p.y / cell).floor() as i32,
+            (p.z / cell).floor() as i32,
+        )
+    };
+    let mut grid: HashMap<(i32, i32, i32), Vec<(u32, u32)>> = HashMap::new();
+    for (pi, p) in pieces.iter().enumerate() {
+        for (ti, t) in p.tris.iter().enumerate() {
+            let lo = t[0].min(t[1]).min(t[2]) - Vec3::splat(opts.touch);
+            let hi = t[0].max(t[1]).max(t[2]) + Vec3::splat(opts.touch);
+            let (a, b) = (key(lo), key(hi));
+            if ((b.0 - a.0 + 1) as i64) * ((b.1 - a.1 + 1) as i64) * ((b.2 - a.2 + 1) as i64)
+                > 20_000
+            {
+                continue; // degenerate giant triangle: skip in the grid
+            }
+            for x in a.0..=b.0 {
+                for y in a.1..=b.1 {
+                    for z in a.2..=b.2 {
+                        grid.entry((x, y, z))
+                            .or_default()
+                            .push((pi as u32, ti as u32));
+                    }
+                }
+            }
+        }
+    }
+    let mut uf: Vec<usize> = (0..np).collect();
+    // Touching: a vertex of one piece within `touch` of another's surface.
+    for (pi, p) in pieces.iter().enumerate() {
+        for v in &p.verts {
+            if let Some(list) = grid.get(&key(*v)) {
+                for &(qi, ti) in list {
+                    let qi = qi as usize;
+                    if qi == pi || find(&mut uf, qi) == find(&mut uf, pi) {
+                        continue;
+                    }
+                    let t = &pieces[qi].tris[ti as usize];
+                    if point_triangle(*v, t[0], t[1], t[2]) <= opts.touch {
+                        let (r1, r2) = (find(&mut uf, pi), find(&mut uf, qi));
+                        uf[r1] = r2;
+                    }
+                }
+            }
+        }
+    }
+    // Sunk inside another piece entirely (a pin hidden in a boss).
+    let inside = |p: Vec3, piece: &Piece| -> bool {
+        let d = Vec3::new(0.5773, 0.6123, 0.5401).normalize();
+        let mut crossings = 0;
+        for t in &piece.tris {
+            let (e1, e2) = (t[1] - t[0], t[2] - t[0]);
+            let h = d.cross(e2);
+            let det = e1.dot(h);
+            if det.abs() < 1e-12 {
+                continue;
+            }
+            let f = 1.0 / det;
+            let s = p - t[0];
+            let u = f * s.dot(h);
+            if !(0.0..=1.0).contains(&u) {
+                continue;
+            }
+            let q = s.cross(e1);
+            let v = f * d.dot(q);
+            if v < 0.0 || u + v > 1.0 {
+                continue;
+            }
+            if f * e2.dot(q) > 1e-7 {
+                crossings += 1;
+            }
+        }
+        crossings % 2 == 1
+    };
+    for pi in 0..np {
+        for qi in 0..np {
+            if pi == qi || find(&mut uf, pi) == find(&mut uf, qi) {
+                continue;
+            }
+            let (p, q) = (&pieces[pi], &pieces[qi]);
+            if !overlaps((p.lo, p.hi), (q.lo, q.hi), 0.0) {
+                continue;
+            }
+            // Sample vertices spread over the piece (overlapping solids
+            // whose surfaces cross have some vertices inside each other).
+            let step = (p.verts.len() / 24).max(1);
+            if p.verts
+                .iter()
+                .step_by(step)
+                .any(|v| v.cmpge(q.lo).all() && v.cmple(q.hi).all() && inside(*v, q))
+            {
+                let (r1, r2) = (find(&mut uf, pi), find(&mut uf, qi));
+                uf[r1] = r2;
+            }
+        }
+    }
+    // Surfaces that cross: an edge of one piece passing through a face of
+    // the other (welded plates, interlocking links).
+    let seg_hits = |a: Vec3, b: Vec3, t: &[Vec3; 3]| -> bool {
+        let d = b - a;
+        let (e1, e2) = (t[1] - t[0], t[2] - t[0]);
+        let h = d.cross(e2);
+        let det = e1.dot(h);
+        if det.abs() < 1e-12 {
+            return false;
+        }
+        let f = 1.0 / det;
+        let s = a - t[0];
+        let u = f * s.dot(h);
+        if !(0.0..=1.0).contains(&u) {
+            return false;
+        }
+        let q = s.cross(e1);
+        let v = f * d.dot(q);
+        if v < 0.0 || u + v > 1.0 {
+            return false;
+        }
+        let tt = f * e2.dot(q);
+        (0.0..=1.0).contains(&tt)
+    };
+    for pi in 0..np {
+        for qi in pi + 1..np {
+            if find(&mut uf, pi) == find(&mut uf, qi) {
+                continue;
+            }
+            let (p, q) = (&pieces[pi], &pieces[qi]);
+            if !overlaps((p.lo, p.hi), (q.lo, q.hi), 0.0) {
+                continue;
+            }
+            let lo = p.lo.max(q.lo) - Vec3::splat(opts.touch);
+            let hi = p.hi.min(q.hi) + Vec3::splat(opts.touch);
+            let near = |t: &[Vec3; 3]| {
+                let (a, b) = (t[0].min(t[1]).min(t[2]), t[0].max(t[1]).max(t[2]));
+                a.cmple(hi).all() && b.cmpge(lo).all()
+            };
+            let pt: Vec<&[Vec3; 3]> = p.tris.iter().filter(|t| near(t)).collect();
+            let qt: Vec<&[Vec3; 3]> = q.tris.iter().filter(|t| near(t)).collect();
+            if pt.len() * qt.len() > 4_000_000 {
+                continue;
+            }
+            let crossed = pt
+                .iter()
+                .any(|a| (0..3).any(|k| qt.iter().any(|b| seg_hits(a[k], a[(k + 1) % 3], b))))
+                || qt
+                    .iter()
+                    .any(|a| (0..3).any(|k| pt.iter().any(|b| seg_hits(a[k], a[(k + 1) % 3], b))));
+            if crossed {
+                let (r1, r2) = (find(&mut uf, pi), find(&mut uf, qi));
+                uf[r1] = r2;
+            }
+        }
+    }
+    // Hoses attach the parts at their two ends.
+    for h in &scene.hoses {
+        let ends = [
+            (
+                h.a.node,
+                world[h.a.node].transform_point3(Vec3::from(h.a.point)),
+            ),
+            (
+                h.b.node,
+                world[h.b.node].transform_point3(Vec3::from(h.b.point)),
+            ),
+        ];
+        let near: Vec<usize> = ends
+            .iter()
+            .filter_map(|(node, at)| {
+                (0..np)
+                    .filter(|&i| pieces[i].node == *node)
+                    .min_by(|&i, &j| {
+                        let di = pieces[i]
+                            .verts
+                            .iter()
+                            .map(|v| v.distance_squared(*at))
+                            .fold(f32::MAX, f32::min);
+                        let dj = pieces[j]
+                            .verts
+                            .iter()
+                            .map(|v| v.distance_squared(*at))
+                            .fold(f32::MAX, f32::min);
+                        di.total_cmp(&dj)
+                    })
+            })
+            .collect();
+        if near.len() == 2 {
+            let (r1, r2) = (find(&mut uf, near[0]), find(&mut uf, near[1]));
+            uf[r1] = r2;
+        }
+    }
+    // The machine is the biggest connected group; the rest float.
+    let mut size: HashMap<usize, usize> = HashMap::new();
+    for i in 0..np {
+        let r = find(&mut uf, i);
+        *size.entry(r).or_insert(0) += pieces[i].tris.len();
+    }
+    let main = size
+        .iter()
+        .max_by_key(|(_, s)| **s)
+        .map(|(r, _)| *r)
+        .unwrap_or(0);
+    if std::env::var("VS_RULES_DEBUG").is_ok() {
+        let mut groups: HashMap<usize, (Vec<String>, Vec3, Vec3)> = HashMap::new();
+        for i in 0..np {
+            let r = find(&mut uf, i);
+            let name = &scene.nodes[pieces[i].node].name;
+            let g = groups
+                .entry(r)
+                .or_insert((Vec::new(), pieces[i].lo, pieces[i].hi));
+            g.1 = g.1.min(pieces[i].lo);
+            g.2 = g.2.max(pieces[i].hi);
+            if !g.0.contains(name) {
+                g.0.push(name.clone());
+            }
+        }
+        for (r, g) in &groups {
+            eprintln!(
+                "group {} tris: {:?} box {:.3?}..{:.3?}",
+                size[r],
+                &g.0[..g.0.len().min(6)],
+                g.1,
+                g.2
+            );
+        }
+    }
+    let mut out = Vec::new();
+    let mut per_node: HashMap<usize, (usize, Vec3)> = HashMap::new();
+    for (i, p) in pieces.iter().enumerate() {
+        if find(&mut uf, i) != main {
+            let e = per_node.entry(p.node).or_insert((0, (p.lo + p.hi) * 0.5));
+            e.0 += 1;
+        }
+    }
+    let mut nodes: Vec<_> = per_node.into_iter().collect();
+    nodes.sort_by_key(|(n, _)| *n);
+    for (node, (count, at)) in nodes {
+        out.push(Violation {
+            rule: Rule::MustAttach,
+            part: scene.nodes[node].name.clone(),
+            other: None,
+            at: at.to_array(),
+            pose: "rest".into(),
+            message: format!(
+                "{count} piece(s) of {} float free: attach them to the machine the way the real part is fastened (bracket, bolt, weld, hinge pin)",
+                scene.nodes[node].name
+            ),
+        });
+    }
+    out
+}
+
+/// Both rules.
+pub fn check(scene: &Scene, opts: &Options) -> Vec<Violation> {
+    let mut v = check_attachment(scene, opts);
+    v.extend(check_clipping(scene, opts));
+    v
+}
+
+/// Violations as a short report for people and for Claude.
+pub fn report(v: &[Violation]) -> String {
+    if v.is_empty() {
+        return "All build rules pass: no clipping, every part attached.".into();
+    }
+    let mut s = format!("{} build rule violation(s) (hard rules: no clipping, every part attached like the real machine):\n", v.len());
+    for x in v.iter().take(30) {
+        s.push_str(&format!(
+            "- [{}] {} at ({:.2}, {:.2}, {:.2})\n",
+            match x.rule {
+                Rule::NoClipping => "clipping",
+                Rule::MustAttach => "floating",
+            },
+            x.message,
+            x.at[0],
+            x.at[1],
+            x.at[2]
+        ));
+    }
+    if v.len() > 30 {
+        s.push_str(&format!("... and {} more\n", v.len() - 30));
+    }
+    s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Finish, Layers, Material, MeshData, Node, Surface};
+
+    fn cube(c: [f32; 3], h: f32) -> MeshData {
+        let mut m = MeshData::default();
+        let faces: [([f32; 3], [f32; 3], [f32; 3]); 6] = [
+            ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]),
+            ([-1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]),
+            ([0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]),
+            ([0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
+            ([0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
+            ([0.0, 0.0, -1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]),
+        ];
+        let c = Vec3::from(c);
+        for (n, u, v) in faces {
+            let (n, u, v) = (Vec3::from(n), Vec3::from(u), Vec3::from(v));
+            let base = m.positions.len() as u32;
+            for (a, b) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+                m.positions.push((c + (n + u * a + v * b) * h).to_array());
+                m.normals.push(n.to_array());
+            }
+            m.indices
+                .extend([base, base + 1, base + 2, base, base + 2, base + 3]);
+        }
+        m
+    }
+
+    fn scene(parts: Vec<(&str, Option<usize>, Joint, MeshData)>) -> Scene {
+        Scene {
+            nodes: parts
+                .into_iter()
+                .map(|(name, parent, joint, mesh)| Node {
+                    name: name.into(),
+                    parent,
+                    origin: [0.0; 3],
+                    joint,
+                    surfaces: vec![Surface {
+                        material: 0,
+                        mesh,
+                        texture_size: 0,
+                    }],
+                })
+                .collect(),
+            materials: vec![Material {
+                name: "m".into(),
+                base_color: [1.0; 3],
+                roughness: 0.5,
+                metallic: 0.0,
+                wear: 0.0,
+                opacity: 1.0,
+                finish: Finish::Paint,
+                layers: Layers::default(),
+                emissive: 0.0,
+            }],
+            paths: vec![],
+            hoses: vec![],
+            condition: 0.0,
+            textured: false,
+            contacts: vec![],
+        }
+    }
+
+    #[test]
+    fn floating_parts_are_caught() {
+        // Base, a box resting on it, and a box hovering 5 cm above.
+        let s = scene(vec![
+            ("base", None, Joint::Fixed, cube([0.0, 0.0, 0.0], 0.5)),
+            ("on_top", Some(0), Joint::Fixed, cube([0.0, 0.0, 0.7], 0.2)),
+            (
+                "hovering",
+                Some(0),
+                Joint::Fixed,
+                cube([0.0, 0.0, 1.25], 0.1),
+            ),
+        ]);
+        let v = check_attachment(&s, &Options::default());
+        assert_eq!(v.len(), 1, "{v:?}");
+        assert_eq!(v[0].part, "hovering");
+    }
+
+    #[test]
+    fn clipping_between_unrelated_parts_is_caught_and_declared_contacts_allowed() {
+        let mut s = scene(vec![
+            ("base", None, Joint::Fixed, cube([0.0, 0.0, 0.0], 0.5)),
+            ("arm", None, Joint::Fixed, cube([0.6, 0.0, 0.0], 0.3)),
+        ]);
+        let v = check_clipping(&s, &Options::default());
+        assert_eq!(v.len(), 1, "{v:?}");
+        assert_eq!(v[0].rule, Rule::NoClipping);
+        s.contacts.push(Contact {
+            a: "arm".into(),
+            b: "base".into(),
+            kind: ContactKind::Slides,
+        });
+        assert!(check_clipping(&s, &Options::default()).is_empty());
+    }
+
+    #[test]
+    fn hinged_child_may_only_overlap_at_its_pin() {
+        // A lid hinged on a box: overlapping near the hinge is fine; a lid
+        // that sinks deep into the box when opened is not.
+        let lid = cube([0.4, 0.0, 0.0], 0.08);
+        let mut s = scene(vec![
+            ("box", None, Joint::Fixed, cube([0.0, 0.0, -0.6], 0.5)),
+            (
+                "lid",
+                Some(0),
+                Joint::Revolute {
+                    axis: [0.0, 1.0, 0.0],
+                    min: -1.4,
+                    max: 0.0,
+                    default: 0.0,
+                },
+                lid,
+            ),
+        ]);
+        assert!(check_clipping(&s, &Options::default()).is_empty());
+        // Turning the other way swings the lid's far end down into the box.
+        if let Joint::Revolute { max, .. } = &mut s.nodes[1].joint {
+            *max = 1.4;
+        }
+        let v = check_clipping(&s, &Options::default());
+        assert!(!v.is_empty() && v[0].pose.contains("max"), "{v:?}");
+    }
+}

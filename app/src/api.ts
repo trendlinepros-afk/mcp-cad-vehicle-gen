@@ -191,6 +191,16 @@ export interface ResearchResult {
   built: boolean;
 }
 
+/** Claude API spend for one project (USD, list prices). */
+export interface UsageSummary {
+  total_usd: number;
+  requests: number;
+  input_tokens: number;
+  output_tokens: number;
+  web_searches: number;
+  by_source: Record<string, number>;
+}
+
 export interface UpdateInfo {
   current: string;
   latest: string;
@@ -258,6 +268,17 @@ export interface BuildResult {
   worker_problem: string | null;
   textures: BakeIndex | null;
   bake_stale: boolean;
+  violations: Violation[];
+}
+
+/** A broken hard build rule: clipping or an unattached piece. */
+export interface Violation {
+  rule: "no_clipping" | "must_attach";
+  part: string;
+  other: string | null;
+  at: [number, number, number];
+  pose: string;
+  message: string;
 }
 
 export const api = {
@@ -319,6 +340,7 @@ export const api = {
   searchTextures: (query: string, source?: string) => invoke<TextureCandidate[]>("search_textures", { query, source }),
   textureDefaults: () => invoke<[string, string | null][]>("texture_defaults"),
   exportGlb: (path: string) => invoke<string>("export_glb", { path }),
+  projectUsage: (path: string) => invoke<UsageSummary>("project_usage", { path }),
   checkUpdate: () => invoke<UpdateInfo>("check_update"),
   installUpdate: (url: string) => invoke<void>("install_update", { url }),
 };

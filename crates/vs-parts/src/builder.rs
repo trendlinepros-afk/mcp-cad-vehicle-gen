@@ -408,6 +408,8 @@ pub struct Ctx<'k, K: Kernel> {
     pub nodes: Vec<Node>,
     pub paths: Vec<TrackPath>,
     pub hoses: Vec<Hose>,
+    /// Real-life overlaps the no-clipping rule allows (see `vs_scene::rules`).
+    pub contacts: Vec<vs_scene::rules::Contact>,
 }
 
 impl<'k, K: Kernel> Ctx<'k, K> {
@@ -418,7 +420,17 @@ impl<'k, K: Kernel> Ctx<'k, K> {
             nodes: Vec::new(),
             paths: Vec::new(),
             hoses: Vec::new(),
+            contacts: Vec::new(),
         }
+    }
+
+    /// Declare a real-life overlap between two parts (by node name).
+    pub fn contact(&mut self, a: &str, b: &str, kind: vs_scene::rules::ContactKind) {
+        self.contacts.push(vs_scene::rules::Contact {
+            a: a.into(),
+            b: b.into(),
+            kind,
+        });
     }
 
     /// Tessellate a node and append it; returns its index.
@@ -448,6 +460,7 @@ impl<'k, K: Kernel> Ctx<'k, K> {
             hoses: Vec::new(),
             condition: 0.35,
             textured: false,
+            contacts: Vec::new(),
         }
     }
 
@@ -463,6 +476,7 @@ impl<'k, K: Kernel> Ctx<'k, K> {
             hoses: self.hoses,
             condition: 0.35,
             textured: false,
+            contacts: self.contacts,
         };
         scene.validate().map_err(BuildError::Param)?;
         Ok(scene)

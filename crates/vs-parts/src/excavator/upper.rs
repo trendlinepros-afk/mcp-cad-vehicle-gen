@@ -293,10 +293,29 @@ pub(crate) fn build<K: Kernel>(ctx: &mut Ctx<K>, p: &Params, l: &Layout) -> Buil
     {
         let x = p.upper_front - 0.35 - 0.05 * i as f64;
         step(k, &mut up, TREAD, [x, step_y, *z], 0.3, 0.26)?;
+        // Bracket from under the step back into the body side.
+        let reach = 0.14 + hw * 0.06;
         up.add(
             DARK,
-            block_at(k, [x, -hw - 0.07, z - 0.06], [0.05, 0.14, 0.12], 0.0)?,
+            block_at(
+                k,
+                [x, -hw - 0.14 + reach / 2.0, z - 0.06],
+                [0.05, reach, 0.12],
+                0.0,
+            )?,
         );
+    }
+    // Ladder stringers tying the steps together down to the deck.
+    for dx in [-0.13, 0.13] {
+        let pts = [
+            [p.upper_front - 0.35 + dx, step_y - 0.1, deck_h - 0.05],
+            [
+                p.upper_front - 0.45 + dx,
+                step_y - 0.1,
+                deck_h + house_h * 0.74,
+            ],
+        ];
+        up.add(DARK, tube(k, pts[0], pts[1], 0.012)?);
     }
     let rail_y = -hw + 0.04;
     let mut rail = vec![
@@ -349,7 +368,9 @@ pub(crate) fn build<K: Kernel>(ctx: &mut Ctx<K>, p: &Params, l: &Layout) -> Buil
                 0.0,
             )?,
         );
-        for dy in [-0.1 * s, 0.1 * s] {
+        // Lugs either side of the barrel's base eye, clear of the barrel.
+        let dy0 = 0.1 * s * 1.12 + 0.0175 * s;
+        for dy in [-dy0, dy0] {
             up.add(
                 PAINT,
                 block_at(
@@ -442,12 +463,13 @@ pub(crate) fn build<K: Kernel>(ctx: &mut Ctx<K>, p: &Params, l: &Layout) -> Buil
     );
     up.add(FRAME, rblock(k, [cx0, cy0, cz0], [0.03, cw_, 0.5 * ch])?);
     // Side windows (the door on the left), proud of the frame by 4 mm.
+    // Glass edges run into the posts, panels and rails (the seal groove).
     let win = [
-        [cx0 + 0.08, cz0 + 0.12 * ch],
-        [cx0 + cl - 0.06, cz0 + 0.12 * ch],
-        [cx0 + cl - 0.06, cz0 + 0.41 * ch],
-        [cx0 + rake_top - 0.05, cz0 + ch - 0.07],
-        [cx0 + 0.08, cz0 + ch - 0.07],
+        [cx0 + 0.045, cz0 + 0.11 * ch],
+        [cx0 + cl - 0.045, cz0 + 0.11 * ch],
+        [cx0 + cl - 0.045, cz0 + 0.42 * ch],
+        [cx0 + rake_top - 0.035, cz0 + ch - 0.045],
+        [cx0 + 0.045, cz0 + ch - 0.045],
     ];
     up.add(GLASS, side_prism(k, &win, hw, 0.004)?);
     up.add(GLASS, side_prism(k, &win, cy0 - 0.004, 0.004)?);
@@ -479,6 +501,18 @@ pub(crate) fn build<K: Kernel>(ctx: &mut Ctx<K>, p: &Params, l: &Layout) -> Buil
             0.014,
         )?,
     );
+    // Its two stand-off brackets into the cab's front corner post.
+    for zf in [0.2, 0.7] {
+        up.add(
+            FRAME,
+            tube(
+                k,
+                [cx0 + cl + 0.04, hw - 0.03, cz0 + zf * ch],
+                [cx0 + cl - 0.02, hw - 0.03, cz0 + zf * ch],
+                0.012,
+            )?,
+        );
+    }
     // Windscreen (raked) and lower front glass.
     let (fx0, fz0) = (cx0 + cl, cz0 + ch * 0.44);
     let (fx1, fz1) = (cx0 + rake_top + 0.01, cz0 + ch - 0.06);
@@ -491,21 +525,21 @@ pub(crate) fn build<K: Kernel>(ctx: &mut Ctx<K>, p: &Params, l: &Layout) -> Buil
         [fx1 + nx * 0.005, fz1 + nz * 0.005],
         [fx1, fz1],
     ];
-    up.add(GLASS, side_prism(k, &screen, cy0 + 0.05, cw_ - 0.1)?);
+    up.add(GLASS, side_prism(k, &screen, cy0 + 0.033, cw_ - 0.066)?);
     up.add(
         GLASS,
         block(
             k,
-            [cx0 + cl, cy0 + 0.06, cz0 + 0.06 * ch],
-            [0.004, cw_ - 0.12, 0.33 * ch],
+            [cx0 + cl - 0.004, cy0 + 0.033, cz0 + 0.05 * ch],
+            [0.006, cw_ - 0.066, 0.35 * ch],
         )?,
     );
     up.add(
         GLASS,
         block(
             k,
-            [cx0 - 0.004, cy0 + 0.08, cz0 + 0.5 * ch],
-            [0.004, cw_ - 0.16, 0.42 * ch],
+            [cx0 + 0.006, cy0 + 0.033, cz0 + 0.49 * ch],
+            [0.006, cw_ - 0.066, 0.44 * ch],
         )?,
     );
     // Wiper.
@@ -513,9 +547,10 @@ pub(crate) fn build<K: Kernel>(ctx: &mut Ctx<K>, p: &Params, l: &Layout) -> Buil
         DARK,
         tube(
             k,
-            [fx0 + nx * 0.02, cy0 + cw_ * 0.55, fz0 + 0.03],
+            // Lying on the glass (the wiper blade touches the windscreen).
+            [fx0 + nx * 0.008, cy0 + cw_ * 0.55, fz0 + 0.03],
             [
-                fx0 + dx * 0.75 + nx * 0.02,
+                fx0 + dx * 0.75 + nx * 0.008,
                 cy0 + cw_ * 0.3,
                 fz0 + dz * 0.75,
             ],
@@ -603,7 +638,12 @@ pub(crate) fn build<K: Kernel>(ctx: &mut Ctx<K>, p: &Params, l: &Layout) -> Buil
         DARK,
         DARK,
         MIRROR,
-        [cx0 + cl - 0.03, cy0 + cw_ + 0.02, cz0 + ch * 0.62],
+        // Clamped on the raked A-pillar at that height.
+        [
+            cx0 + cl - 0.0275 + (rake_top - cl + 0.0275) * ((0.62 - 0.42) / 0.58),
+            hw - 0.012 + 0.0275,
+            cz0 + ch * 0.62,
+        ],
         [cx0 + cl + 0.1, cy0 + cw_ + 0.3, cz0 + ch * 0.98],
         0.35,
     )?;

@@ -8,6 +8,7 @@
 
 pub mod apply;
 pub mod claude;
+pub mod cost;
 pub mod images;
 
 use serde::{Deserialize, Serialize};

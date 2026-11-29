@@ -96,8 +96,9 @@ pub(crate) fn build<K: Kernel>(
         l.foot,
         Joint::Revolute {
             axis: [0.0, 1.0, 0.0],
+            // Cylinders stop before the boom meets the base lugs.
             min: -1.05,
-            max: 0.3,
+            max: 0.22,
             default: -0.55,
         },
     );
@@ -106,13 +107,19 @@ pub(crate) fn build<K: Kernel>(
     let v_center = 0.16 * bl * u_cyl / (0.48 * bl);
     let v_half = h_at(0.33);
     let lift_pin = [u_cyl, v_center - v_half - 0.1 * s];
-    let stick_base = [u_cyl, v_center + v_half + 0.14 * s];
-    // Two lines down each side of the top plate, outboard of the
-    // stick-cylinder lugs (which stand 0.06-0.12 s off the centre line).
-    let line_outer = bw / 2.0 - 0.035 * s;
-    let line_inner = (0.12 * s + 0.018 * s + 0.012 * s).max(line_outer - 0.06 * s);
-    let line_ys = [-line_outer, -line_inner, line_inner, line_outer];
-    let clamp_y = (line_outer + line_inner) / 2.0;
+    // High enough that the barrel clears the top plate at every angle.
+    let stick_base = [u_cyl, v_center + v_half + 0.27 * s];
+    // Cylinder barrel radii: their base lugs stand clear of the barrel.
+    let (r_stick, r_bucket) = (0.105 * s, 0.085 * s);
+    let lug_t = 0.04 * s;
+    let stick_lug_in = r_stick * 1.12;
+    // One line each side on the top plate (outboard of the stick-cylinder
+    // lugs), one each side along the top of the side plates.
+    let line_outer = bw / 2.0 - 0.025 * s;
+    let line_side = bw / 2.0 + 0.019 * s;
+    let line_ys = [-line_outer, -line_side, line_side, line_outer];
+    let clamp_y = line_outer;
+    let _ = stick_lug_in + lug_t;
     // Steel lines: start just past the foot, over the knee, end before the tip.
     let line_pts = {
         let d = 0.035 * s;
@@ -120,6 +127,22 @@ pub(crate) fn build<K: Kernel>(
         let k_ = offset_point(&boom_path, 1, h_at(0.5) + d);
         let e = offset_point(&boom_path, 2, h_at(1.0) + d);
         [lerp2(a, k_, 0.12), k_, lerp2(e, k_, 0.08)]
+    };
+    // Side lines run along the side plates just under the top edge, and end
+    // well before the nose, outside the stick fork's swing.
+    let line_pts_side = {
+        let d = -0.06 * s;
+        let a = offset_point(&boom_path, 0, h_at(0.0) + d);
+        let k_ = offset_point(&boom_path, 1, h_at(0.5) + d);
+        let e = offset_point(&boom_path, 2, h_at(1.0) + d);
+        [lerp2(a, k_, 0.12), k_, lerp2(e, k_, 0.55)]
+    };
+    let pts_for = |y: f64| {
+        if (y.abs() - line_side).abs() < 1e-9 {
+            line_pts_side
+        } else {
+            line_pts
+        }
     };
     {
         let k = &mut *ctx.k;
@@ -158,14 +181,16 @@ pub(crate) fn build<K: Kernel>(
             boom.add(PAINT, side_prism(k, &hanger, y - 0.03 * s, 0.06 * s)?);
         }
         // Stick-cylinder base lugs on top.
-        for y in [-0.12 * s, 0.06 * s] {
+        for y in [-(stick_lug_in + lug_t), stick_lug_in] {
+            // From inside the top plate up to the pin (welded on).
+            let foot_z = v_center + v_half - 0.03 * s;
             let lug = [
-                [stick_base[0] - 0.35 * s, stick_base[1] - 0.2 * s],
-                [stick_base[0] + 0.35 * s, stick_base[1] - 0.2 * s],
+                [stick_base[0] - 0.4 * s, foot_z],
+                [stick_base[0] + 0.4 * s, foot_z],
                 [stick_base[0] + 0.12 * s, stick_base[1] + 0.06 * s],
                 [stick_base[0] - 0.12 * s, stick_base[1] + 0.06 * s],
             ];
-            let lg = side_prism(k, &lug, y, 0.06 * s)?;
+            let lg = side_prism(k, &lug, y, lug_t)?;
             boom.add(PAINT, soften(k, lg, 0.01 * s));
         }
         boom.add(
@@ -174,13 +199,14 @@ pub(crate) fn build<K: Kernel>(
                 k,
                 stick_base[0],
                 stick_base[1],
-                -0.16 * s,
-                0.32 * s,
+                -(stick_lug_in + lug_t + 0.01 * s),
+                2.0 * (stick_lug_in + lug_t + 0.01 * s),
                 0.05 * s,
             )?,
         );
         // Steel lines with clamps.
         for &y in &line_ys {
+            let line_pts = pts_for(y);
             for w in line_pts.windows(2) {
                 boom.add(
                     STEEL,
@@ -200,7 +226,7 @@ pub(crate) fn build<K: Kernel>(
                 let yc = side * clamp_y;
                 let _ = ang;
                 // Clamp block just wide enough for its two lines.
-                let cw = line_outer - line_inner + 0.06 * s;
+                let cw = 0.06 * s;
                 let cb = block_at(k, [c[0], yc, c[1]], [0.05 * s, cw, 0.045 * s], 0.0)?;
                 boom.add(DARK, soften(k, cb, 0.008 * s));
             }
@@ -239,7 +265,8 @@ pub(crate) fn build<K: Kernel>(
         [bl, 0.0, 0.0],
         Joint::Revolute {
             axis: [0.0, 1.0, 0.0],
-            min: 0.55,
+            // The rod eye stops short of the boom nose.
+            min: 0.72,
             max: 2.65,
             default: 1.75,
         },
@@ -320,14 +347,15 @@ pub(crate) fn build<K: Kernel>(
                 0.045 * s,
             )?,
         );
-        for y in [-0.11 * s, 0.05 * s] {
+        let bucket_lug_in = r_bucket * 1.12;
+        for y in [-(bucket_lug_in + lug_t), bucket_lug_in] {
             let lug = [
                 [bucket_cyl_base[0] - 0.3 * s, 0.14 * s],
                 [bucket_cyl_base[0] + 0.3 * s, 0.14 * s],
                 [bucket_cyl_base[0] + 0.1 * s, bucket_cyl_base[1] + 0.06 * s],
                 [bucket_cyl_base[0] - 0.1 * s, bucket_cyl_base[1] + 0.06 * s],
             ];
-            stick.add(PAINT, side_prism(k, &lug, y, 0.06 * s)?);
+            stick.add(PAINT, side_prism(k, &lug, y, lug_t)?);
         }
         stick.add(
             STEEL,
@@ -335,8 +363,8 @@ pub(crate) fn build<K: Kernel>(
                 k,
                 bucket_cyl_base[0],
                 bucket_cyl_base[1],
-                -0.14 * s,
-                0.28 * s,
+                -(bucket_lug_in + lug_t + 0.01 * s),
+                2.0 * (bucket_lug_in + lug_t + 0.01 * s),
                 0.045 * s,
             )?,
         );
@@ -366,8 +394,9 @@ pub(crate) fn build<K: Kernel>(
         [sl, 0.0, 0.0],
         Joint::Revolute {
             axis: [0.0, 1.0, 0.0],
+            // Full curl stops before the H-link meets the stick.
             min: -0.6,
-            max: 2.3,
+            max: 2.1,
             default: 0.75,
         },
     );
@@ -571,7 +600,7 @@ pub(crate) fn build<K: Kernel>(
             (boom, [stick_base[0], 0.0, stick_base[1]]),
             (stick, [tail[0], 0.0, tail[1]]),
             vec![stick],
-            0.105 * s,
+            r_stick,
         ),
     )?;
     let bucket_cyl = hydraulic_cylinder(
@@ -581,7 +610,7 @@ pub(crate) fn build<K: Kernel>(
             (stick, [bucket_cyl_base[0], 0.0, bucket_cyl_base[1]]),
             (links, [l1, 0.0, 0.0]),
             vec![bucket],
-            0.085 * s,
+            r_bucket,
         ),
     )?;
     for (name, c) in [
@@ -630,7 +659,7 @@ pub(crate) fn build<K: Kernel>(
             },
             Anchor {
                 node: boom,
-                point: f32s([line_pts[0][0], y, line_pts[0][1]]),
+                point: f32s([pts_for(y)[0][0], y, pts_for(y)[0][1]]),
                 dir: back,
             },
             hr,
@@ -661,7 +690,7 @@ pub(crate) fn build<K: Kernel>(
     // Stick-cylinder ports → inner boom lines.
     for (j, port) in stick_cyl.ports.iter().enumerate() {
         let t = if j == 0 { 0.3 } else { 0.75 };
-        let pt = lerp2(line_pts[0], line_pts[1], t);
+        let pt = lerp2(line_pts_side[0], line_pts_side[1], t);
         let y = line_ys[1 + j];
         hose(
             &mut ctx.hoses,

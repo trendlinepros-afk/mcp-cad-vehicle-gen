@@ -72,51 +72,6 @@ fn shoes_never_pass_through_the_undercarriage() {
     }
 }
 
-/// The cab controls move without touching the console, seat or each other.
-#[test]
-fn cab_controls_move_freely() {
-    let s = default_scene();
-    let interior = idx(&s, "cab_interior");
-    for name in [
-        "joystick_left_side",
-        "joystick_right_side",
-        "travel_lever_left",
-        "travel_lever_right",
-        "safety_lever",
-    ] {
-        let node = idx(&s, name);
-        let driver = if name.ends_with("_side") {
-            s.nodes[node].parent.unwrap()
-        } else {
-            node
-        };
-        for v in [-0.3f32, 0.0, 0.3] {
-            let mut pose = s.default_pose();
-            pose[driver] = if name == "safety_lever" {
-                v.abs() * 3.0
-            } else {
-                v
-            };
-            if name.ends_with("_side") {
-                pose[node] = v;
-            }
-            let swing = idx(&s, "swing");
-            let wall = s.interference(&pose, node, swing, None, 0.0);
-            assert!(
-                wall.is_empty(),
-                "{name} at {v} clips the cab: {:?}",
-                &wall[..wall.len().min(3)]
-            );
-            let hit = s.interference(&pose, node, interior, None, 0.0);
-            assert!(
-                hit.is_empty(),
-                "{name} at {v} clips the interior: {:?}",
-                &hit[..hit.len().min(3)]
-            );
-        }
-    }
-}
-
 #[test]
 fn builds_a_valid_jointed_machine() {
     let s = default_scene();
@@ -331,13 +286,13 @@ fn hoses_stay_attached_while_moving() {
 
 #[test]
 fn longer_boom_reaches_further() {
+    // Distance from the boom foot pin to the stick pin (joint ranges are
+    // fitted per machine, so measure the boom itself).
     let reach = |p: &Params| {
         let s = build(&mut PreviewKernel::new(), p).unwrap();
-        let mut pose = s.default_pose();
-        for j in ["boom", "stick", "bucket"] {
-            pose[idx(&s, j)] = 0.0;
-        }
-        s.bounds(&pose).unwrap().1.x
+        let w = s.world_transforms(&s.default_pose());
+        let o = |n: &str| w[idx(&s, n)].transform_point3(Vec3::ZERO);
+        o("stick").distance(o("boom"))
     };
     let mut p = Params::default();
     let base = reach(&p);
@@ -426,46 +381,13 @@ fn bucket_capacity_matches_its_rating() {
     );
 }
 
-/// Parts that move against each other must never pass through each other
-/// anywhere in their travel. The shared hinge pin (and the bosses round it)
-/// is allowed to sit in both parts.
-fn sweep_clearance(p: &Params) -> Vec<String> {
-    let s = build(&mut PreviewKernel::new(), p).unwrap();
-    let scale = (p.track_length / 4.45) as f32;
-    let mut problems = Vec::new();
-    let pairs = [
-        ("stick", "bucket", "bucket"),
-        ("boom", "stick", "stick"),
-        ("swing", "boom", "boom"),
-    ];
-    for (parent, child, joint) in pairs {
-        let (a, b, j) = (idx(&s, parent), idx(&s, child), idx(&s, joint));
-        let Joint::Revolute { min, max, .. } = s.nodes[j].joint else {
-            continue;
-        };
-        for k in 0..=24 {
-            let mut pose = s.default_pose();
-            pose[j] = min + (max - min) * k as f32 / 24.0;
-            let w = s.world_transforms(&pose);
-            let axis = (w[j].w_axis.truncate(), w[j].transform_vector3(Vec3::Y));
-            let zone = 0.14 * scale;
-            let n = s.interference(&pose, a, b, Some(axis), zone).len()
-                + s.interference(&pose, b, a, Some(axis), zone).len();
-            if n > 0 {
-                problems.push(format!(
-                    "{parent}/{child} at {joint} = {:.0} deg: {n} points inside",
-                    pose[j].to_degrees()
-                ));
-            }
-        }
-    }
-    problems
-}
-
+/// The hard build rules: no part passes through another at rest or at any
+/// joint limit, and every piece is attached to the machine.
 #[test]
-fn moving_parts_never_pass_through_each_other() {
+fn every_preset_passes_the_build_rules() {
     for name in PRESETS {
-        let problems = sweep_clearance(&preset(name).unwrap());
-        assert!(problems.is_empty(), "{name}:\n{}", problems.join("\n"));
+        let s = build(&mut PreviewKernel::new(), &preset(name).unwrap()).unwrap();
+        let v = vs_scene::rules::check(&s, &Default::default());
+        assert!(v.is_empty(), "{name}:\n{}", vs_scene::rules::report(&v));
     }
 }

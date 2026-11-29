@@ -27,6 +27,9 @@ fn excavator_on_opencascade() {
     );
     // Hero asset with a full interior; Unreal (Nanite) handles this easily.
     assert!(tris < 260_000, "{tris} triangles is over budget");
+    // The hard build rules hold on the real (filleted) geometry too.
+    let v = vs_scene::rules::check(&scene, &Default::default());
+    assert!(v.is_empty(), "{}", vs_scene::rules::report(&v));
 
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/renders");
     std::fs::create_dir_all(&dir).unwrap();

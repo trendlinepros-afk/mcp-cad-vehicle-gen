@@ -159,6 +159,7 @@ mod tests {
             hoses: vec![],
             condition: 0.35,
             textured: false,
+            contacts: vec![],
         }
     }
 

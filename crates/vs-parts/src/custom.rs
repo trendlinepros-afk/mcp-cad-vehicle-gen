@@ -114,6 +114,20 @@ pub struct CustomPart {
     /// Makes this part move: it turns about `axis` through its position.
     #[serde(default)]
     pub hinge: Option<Hinge>,
+    /// Real-life overlaps with other parts: the only overlaps the
+    /// no-clipping rule allows besides this part's own hinge. `pin`: a pin or
+    /// shaft through both at `point` (this part's frame) within `radius`;
+    /// `slides`: one telescopes inside the other; `meshes`: gears, chains.
+    #[serde(default)]
+    pub contacts: Vec<CustomContact>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CustomContact {
+    /// The other part's name.
+    pub with: String,
+    #[serde(flatten)]
+    pub kind: vs_scene::rules::ContactKind,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -293,6 +307,9 @@ pub fn build<K: Kernel>(k: &mut K, m: &CustomMachine) -> BuildResult<Scene> {
         nb.add(mat_index[p.material.as_str()], s);
         let idx = ctx.push(nb)?;
         node_of.insert(p.name.as_str(), idx);
+        for c in &p.contacts {
+            ctx.contact(&p.name, &c.with, c.kind.clone());
+        }
     }
     let materials = m
         .materials
@@ -311,6 +328,8 @@ pub fn build<K: Kernel>(k: &mut K, m: &CustomMachine) -> BuildResult<Scene> {
         .collect();
     let mut scene = ctx.finish(materials)?;
     scene.condition = m.condition.clamp(0.0, 1.0);
+    // Hinges stop where the part would meet another (real end stops).
+    vs_scene::rules::fit_joint_limits(&mut scene, &Default::default());
     Ok(scene)
 }
 

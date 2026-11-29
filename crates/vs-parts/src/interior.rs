@@ -9,6 +9,7 @@
 
 use glam::{Quat, Vec3};
 use vs_kernel::Kernel;
+use vs_scene::rules::ContactKind;
 use vs_scene::Joint;
 
 use crate::builder::{BuildResult, Ctx, NodeBuilder};
@@ -83,9 +84,9 @@ fn joystick(nb: &mut NodeBuilder, m: &InteriorMaterials, side: f32) {
     nb.add_mesh(
         m.rubber,
         place(
-            bellows(0.034, 0.0135, 0.082, 5, 0.0035),
+            bellows(0.034, 0.0135, 0.102, 6, 0.0035),
             Quat::IDENTITY,
-            Vec3::new(0.0, 0.0, 0.02),
+            Vec3::new(0.0, 0.0, -0.001),
         ),
     );
     let shaft = lathe(&[(0.0, 0.0), (0.008, 0.0), (0.008, 0.06), (0.0, 0.06)], 16);
@@ -186,7 +187,7 @@ pub fn operator_cab<K: Kernel>(
         [(l * 0.7) as f32, (w - 0.12) as f32, 0.016],
         Soft::round(0.007),
         id,
-        v([x0 + 0.06 + l * 0.35, sy, z0 + h - 0.152]),
+        v([x0 + 0.06 + l * 0.35, sy, z0 + h - 0.024]),
     );
 
     // ---- Seat ------------------------------------------------------------------
@@ -307,6 +308,15 @@ pub fn operator_cab<K: Kernel>(
             id,
             v([sx + 0.05, cy, z0 + 0.465]),
         );
+        // Pedestal down to the floor (consoles bolt to the floor plate).
+        soft(
+            &mut nb,
+            m.plastic,
+            [0.28, 0.1, 0.33],
+            Soft::round(0.02),
+            id,
+            v([sx + 0.05, cy, z0 + 0.16]),
+        );
         let pod = Quat::from_rotation_y(0.12);
         soft(
             &mut nb,
@@ -323,7 +333,7 @@ pub fn operator_cab<K: Kernel>(
             [0.3, 0.115, 0.06],
             0.008,
             id,
-            v([sx - 0.07, cy, console_top + 0.035]),
+            v([sx - 0.07, cy, z0 + 0.615 + 0.026]),
         );
         // Joystick bezel and switches.
         let px = sx + 0.24;
@@ -354,11 +364,7 @@ pub fn operator_cab<K: Kernel>(
                 place(
                     cap,
                     id,
-                    v([
-                        sx + 0.12 + i as f64 * 0.03,
-                        cy - side * 0.045,
-                        console_top + 0.012,
-                    ]),
+                    v([sx + 0.12 + i as f64 * 0.03, cy - side * 0.045, z0 + 0.614]),
                 ),
             );
         }
@@ -370,7 +376,8 @@ pub fn operator_cab<K: Kernel>(
     let dir = (mon.y - syf).atan2(mon.x - sxf);
     let turn = Quat::from_rotation_z(dir);
     let arm = [
-        v([x0 + l - 0.06, y0 + 0.06, z0 + 0.92]),
+        // Stalk up from the front of the right-hand console.
+        v([sx + 0.05 + 0.29, sy - 0.37, z0 + 0.6]),
         mon - Vec3::new(0.0, 0.0, 0.06),
     ];
     nb.add_mesh(m.metal, sweep(&arm, false, 0.012, 12));
@@ -410,7 +417,40 @@ pub fn operator_cab<K: Kernel>(
         turn,
         mon + facing * 0.004 - Vec3::new(0.0, 0.0, 0.105),
     );
+    // Floor brackets carrying the travel levers' pivots.
+    for side in [1.0f64, -1.0] {
+        soft(
+            &mut nb,
+            m.metal,
+            [0.09, 0.07, 0.15],
+            Soft::round(0.01),
+            id,
+            v([x0 + l - 0.3, sy + side * 0.1, z0 + 0.07]),
+        );
+    }
     ctx.push(nb)?;
+    // Real-life overlaps: joystick gimbals and lever pivots sit in their
+    // mounts.
+    for n in ["joystick_left_side", "joystick_right_side"] {
+        ctx.contact(
+            n,
+            "cab_interior",
+            ContactKind::Pin {
+                point: [0.0, 0.0, 0.0],
+                radius: 0.07,
+            },
+        );
+    }
+    for n in ["travel_lever_left", "travel_lever_right"] {
+        ctx.contact(
+            n,
+            "cab_interior",
+            ContactKind::Pin {
+                point: [0.0, 0.0, 0.0],
+                radius: 0.09,
+            },
+        );
+    }
 
     // ---- Moving controls ------------------------------------------------------------
     for (side, pivot) in pivots {
@@ -449,10 +489,11 @@ pub fn operator_cab<K: Kernel>(
             &format!("travel_lever_{name}"),
             Some(parent),
             [px, py, z0 + 0.12],
+            // Travel stops before the pedal reaches the floor.
             Joint::Revolute {
                 axis: [0.0, 1.0, 0.0],
-                min: -0.3,
-                max: 0.3,
+                min: -0.18,
+                max: 0.18,
                 default: 0.0,
             },
         );
@@ -478,10 +519,10 @@ pub fn operator_cab<K: Kernel>(
         soft(
             &mut lever,
             m.metal,
-            [0.06, 0.03, 0.03],
+            [0.09, 0.03, 0.03],
             Soft::round(0.008),
             id,
-            Vec3::new(0.06, 0.0, 0.0),
+            Vec3::new(0.035, 0.0, 0.0),
         );
         let pad = Quat::from_rotation_y(0.6);
         soft(
@@ -490,11 +531,12 @@ pub fn operator_cab<K: Kernel>(
             [0.2, 0.09, 0.016],
             Soft::round(0.006),
             pad,
-            Vec3::new(0.1, 0.0, 0.045),
+            // Resting on the hinge block.
+            Vec3::new(0.1, 0.0, -0.01),
         );
         for i in 0..5 {
             let t = -0.08 + i as f32 * 0.04;
-            let at = Vec3::new(0.1 + t * 0.6f32.cos(), 0.0, 0.055 - t * 0.6f32.sin());
+            let at = Vec3::new(0.1 + t * 0.6f32.cos(), 0.0, 0.0 - t * 0.6f32.sin());
             soft(
                 &mut lever,
                 m.rubber,

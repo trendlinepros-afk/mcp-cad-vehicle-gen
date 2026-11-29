@@ -383,8 +383,36 @@ pub fn build<K: Kernel>(k: &mut K, p: &Params) -> BuildResult<Scene> {
     undercarriage::build(&mut ctx, p, &l)?;
     let swing = upper::build(&mut ctx, p, &l)?;
     front::build(&mut ctx, p, &l, swing)?;
+    // Real-life contacts the no-clipping rule allows: the chain's links
+    // interlock and roll on the wheels; the sprocket bolts to the final
+    // drive hub; the upper turns on the swing bearing.
+    {
+        use vs_scene::rules::ContactKind::{Meshes, Pin};
+        for w in ["shoe", "roller", "carrier_roller", "idler", "sprocket"] {
+            ctx.contact("shoe", w, Meshes);
+        }
+        let r_p = p.track_height / 2.0 - 0.105 * l.s;
+        ctx.contact(
+            "sprocket",
+            "undercarriage",
+            Pin {
+                point: [0.0; 3],
+                radius: (r_p * 0.62) as f32,
+            },
+        );
+        ctx.contact(
+            "swing",
+            "undercarriage",
+            Pin {
+                point: [0.0; 3],
+                radius: (0.8 * l.s) as f32,
+            },
+        );
+    }
     let mut scene = ctx.finish(materials(p))?;
     scene.condition = p.condition;
+    // Joint travel stops before parts meet, as on the real machine.
+    vs_scene::rules::fit_joint_limits(&mut scene, &Default::default());
     Ok(scene)
 }
 
