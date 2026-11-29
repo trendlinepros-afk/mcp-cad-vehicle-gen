@@ -318,13 +318,17 @@ fn start_research(app: tauri::AppHandle, path: PathBuf) -> Result<ResearchJob, S
     let _ = vs_project::runs::start(&path, vs_project::runs::RunKind::Research, "spec research");
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
-        let result = research_spec(path.clone()).await;
+        // In its own task, so a panic ends the job as failed instead of
+        // leaving it "running" forever.
+        let inner = tauri::async_runtime::spawn(research_spec(path.clone()));
+        let result = match inner.await {
+            Ok(r) => r,
+            Err(e) => Err(format!("research stopped unexpectedly: {e}")),
+        };
         vs_project::runs::finish(&path, vs_project::runs::RunKind::Research);
         let state = handle.state::<AppState>();
         let done = {
-            let Ok(mut jobs) = state.research.lock() else {
-                return;
-            };
+            let mut jobs = state.research.lock().unwrap_or_else(|e| e.into_inner());
             let Some(j) = jobs.get_mut(&path) else { return };
             j.running = false;
             match result {
@@ -575,12 +579,29 @@ async fn run_chat(
             s.insert(path.clone());
         }
         let _ = app.emit("chat-status", json_status(&path, true));
-        let result = (|| {
-            let mut guard = state.tools.lock().map_err(|_| "chat is busy")?;
+        // Whatever happens (even a panic deep in the geometry), the run is
+        // marked ended and the chat told, so nothing stays "working".
+        struct Ended<'a>(&'a tauri::AppHandle, &'a PathBuf);
+        impl Drop for Ended<'_> {
+            fn drop(&mut self) {
+                let state = self.0.state::<AppState>();
+                let mut s = state.chat_running.lock().unwrap_or_else(|e| e.into_inner());
+                s.remove(self.1);
+                let _ = self.0.emit("chat-status", json_status(self.1, false));
+            }
+        }
+        let _ended = Ended(&app, &path);
+        let result = {
+            // A run that panicked earlier poisons the lock; the server is
+            // still usable, so carry on with it.
+            let mut guard = state.tools.lock().unwrap_or_else(|e| e.into_inner());
             let server = guard
                 .get_or_insert_with(|| vs_mcp::tools::Server::new(state.projects_root.clone()));
             let mut progress = |step: &str| {
-                let _ = app.emit("chat-progress", step.to_string());
+                let _ = app.emit(
+                    "chat-progress",
+                    serde_json::json!({ "path": &path, "step": step }),
+                );
             };
             vs_mcp::agent::respond(
                 &key,
@@ -589,11 +610,7 @@ async fn run_chat(
                 &path,
                 &mut progress,
             )
-        })();
-        if let Ok(mut s) = state.chat_running.lock() {
-            s.remove(&path);
-        }
-        let _ = app.emit("chat-status", json_status(&path, false));
+        };
         result
     })
     .await

@@ -17,6 +17,8 @@ const HIDDEN: &[&str] = &["list_projects", "create_project", "get_chat", "post_c
 const MAX_ROUNDS: usize = 40;
 /// Older screenshots are dropped from the request to keep it small.
 const KEEP_IMAGES: usize = 4;
+/// Screenshots the user pasted (newest first) kept in a request.
+const KEEP_SHOTS: usize = 8;
 
 fn pin_line(p: &Pin) -> String {
     format!(
@@ -201,9 +203,10 @@ fn to_api_content(blocks: Vec<Value>) -> Vec<Value> {
         .collect()
 }
 
-/// Replace all but the newest `KEEP_IMAGES` images with a note.
+/// Replace all but the newest `KEEP_IMAGES` renders (tool results) and
+/// `KEEP_SHOTS` pasted screenshots with a note.
 fn trim_images(messages: &mut [Value]) {
-    let mut seen = 0;
+    let (mut seen, mut shots) = (0, 0);
     for m in messages.iter_mut().rev() {
         // get_mut, never m["..."] on a mutable Value: indexing inserts a
         // null key, which the API rejects as an extra input.
@@ -211,10 +214,12 @@ fn trim_images(messages: &mut [Value]) {
             continue;
         };
         for b in blocks.iter_mut().rev() {
-            // Screenshots pasted into the chat sit at the top level.
+            // Screenshots pasted into the chat sit at the top level; they're
+            // counted apart from renders, so a run's renders never push out
+            // what the user pasted.
             if b["type"] == "image" {
-                seen += 1;
-                if seen > KEEP_IMAGES {
+                shots += 1;
+                if shots > KEEP_SHOTS {
                     *b = json!({ "type": "text", "text": "[older image omitted]" });
                 }
                 continue;
@@ -469,6 +474,21 @@ mod tests {
         let before = msgs.clone();
         trim_images(&mut msgs);
         assert_eq!(msgs, before);
+    }
+
+    #[test]
+    fn renders_never_push_out_pasted_screenshots() {
+        let img = json!({ "type": "image", "source": {} });
+        let mut msgs = vec![json!({ "role": "user", "content": vec![img.clone(); 10] })];
+        msgs.extend((0..6).map(|_| json!({ "role": "user", "content": [{ "type": "tool_result", "content": [img.clone()] }] })));
+        trim_images(&mut msgs);
+        let shots = msgs[0]["content"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|b| b["type"] == "image")
+            .count();
+        assert_eq!(shots, KEEP_SHOTS);
     }
 
     #[test]

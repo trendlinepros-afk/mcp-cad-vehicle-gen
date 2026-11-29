@@ -130,7 +130,9 @@ export function Chat({
       .filter((i) => i.kind === "file" && i.type.startsWith("image/"))
       .map((i) => i.getAsFile())
       .filter((f): f is File => !!f);
-    if (blobs.length) {
+    // Text copied from Excel or Word also carries a picture of it: paste
+    // the text then, and only take the image when there's no text.
+    if (blobs.length && !e.clipboardData.getData("text/plain").trim()) {
       e.preventDefault();
       addShots(blobs);
     }
@@ -215,11 +217,15 @@ export function Chat({
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
   }, [messages, busy, steps.length]);
   useEffect(() => {
-    const un = listen<string>("chat-progress", (e) => setBusy(STEP_LABEL[e.payload] ?? `Using ${e.payload}…`));
+    // Only this project's run (another project may be building too).
+    const un = listen<{ path: string; step: string }>("chat-progress", (e) => {
+      if (e.payload.path !== path) return;
+      setBusy(STEP_LABEL[e.payload.step] ?? `Using ${e.payload.step}…`);
+    });
     return () => {
       un.then((f) => f());
     };
-  }, []);
+  }, [path]);
 
   useEffect(() => {
     if (request) {
