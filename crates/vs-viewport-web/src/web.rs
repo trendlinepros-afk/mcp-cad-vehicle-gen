@@ -94,6 +94,44 @@ impl Viewport {
         Ok(())
     }
 
+    /// Upload baked maps (RGBA8 squares) under a texture key (hex).
+    pub fn upload_texture(
+        &mut self,
+        key: &str,
+        size: u32,
+        albedo: &[u8],
+        normal: &[u8],
+        orm: &[u8],
+    ) -> Result<(), JsError> {
+        let key = u64::from_str_radix(key, 16).map_err(err)?;
+        self.renderer
+            .upload_texture(
+                key,
+                &vs_render::SurfaceMaps {
+                    size,
+                    albedo,
+                    normal,
+                    orm,
+                },
+            )
+            .map_err(|e| JsError::new(&e))
+    }
+
+    pub fn has_texture(&self, key: &str) -> bool {
+        u64::from_str_radix(key, 16).is_ok_and(|k| self.renderer.has_texture(k))
+    }
+
+    /// Draw a node's surface with uploaded maps.
+    pub fn assign_texture(&mut self, node: usize, surface: usize, key: &str) {
+        if let Ok(k) = u64::from_str_radix(key, 16) {
+            self.renderer.assign_texture(node, surface, k);
+        }
+    }
+
+    pub fn clear_textures(&mut self) {
+        self.renderer.forget_textures();
+    }
+
     /// Movable joints as JSON: `[{node, name, min, max, default}]`.
     pub fn joints_json(&self) -> String {
         let joints = self

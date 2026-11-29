@@ -146,7 +146,7 @@ export function Chat({
               <button onClick={() => send("Run the texture step: study the photos and paint and weather the model to match them.")}>
                 Texture it
               </button>
-              <button onClick={() => send("Compare the model with the photos and drop pins on anything that differs.")}>Check against photos</button>
+              <button onClick={() => send("Match the model to the photos: for each reference photo use compare_photo, match the camera, then fix every difference in shape and detail (pin what you can't fix).")}>Match to photos</button>
             </div>
           </div>
         )}

@@ -33,6 +33,9 @@ pub struct Material {
     /// the texture step (1 = as the condition suggests).
     #[serde(default)]
     pub layers: Layers,
+    /// Light the surface gives off (screens, lit gauges), 0 = none.
+    #[serde(default)]
+    pub emissive: f32,
 }
 
 /// Weathering layer strengths for one material (0 none, 1 normal, up to 3).
@@ -75,6 +78,18 @@ pub enum Finish {
     Glass,
     Rubber,
     Chrome,
+    /// Seat leather / vinyl: pebble grain, stitched seams.
+    Leather,
+    /// Seat fabric: woven, stitched seams.
+    Fabric,
+    /// Moulded interior plastic: fine stipple.
+    Plastic,
+    /// Ribbed rubber floor mat: collects dirt and boot prints.
+    FloorMat,
+    /// Raised diamond-pattern steel (steps, walkways).
+    TreadPlate,
+    /// Display screen: glows, shows the machine's monitor.
+    Screen,
 }
 
 impl Finish {
@@ -86,6 +101,12 @@ impl Finish {
             Finish::Glass => 2.0,
             Finish::Rubber => 3.0,
             Finish::Chrome => 4.0,
+            Finish::Leather => 5.0,
+            Finish::Fabric => 6.0,
+            Finish::Plastic => 7.0,
+            Finish::FloorMat => 8.0,
+            Finish::TreadPlate => 9.0,
+            Finish::Screen => 10.0,
         }
     }
 }
@@ -99,6 +120,9 @@ pub struct MeshData {
     pub positions: Vec<[f32; 3]>,
     pub normals: Vec<[f32; 3]>,
     pub indices: Vec<u32>,
+    /// Texture coordinates (0..1 over the surface's texture), once unwrapped.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub uvs: Vec<[f32; 2]>,
 }
 
 impl MeshData {
@@ -230,6 +254,10 @@ pub struct Hose {
 pub struct Surface {
     pub material: usize,
     pub mesh: MeshData,
+    /// Side of this surface's square texture in pixels, chosen when it was
+    /// unwrapped (0 = not unwrapped).
+    #[serde(default)]
+    pub texture_size: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -710,6 +738,7 @@ mod tests {
             positions: vec![[1.0, 0.0, 0.0]],
             normals: vec![[0.0, 0.0, 1.0]],
             indices: vec![],
+            uvs: vec![],
         };
         Scene {
             paths: vec![],
@@ -725,6 +754,7 @@ mod tests {
                 opacity: 1.0,
                 finish: Finish::Paint,
                 layers: Layers::default(),
+                emissive: 0.0,
             }],
             nodes: vec![
                 Node {
@@ -747,6 +777,7 @@ mod tests {
                     surfaces: vec![Surface {
                         material: 0,
                         mesh: unit,
+                        texture_size: 0,
                     }],
                 },
             ],
@@ -896,6 +927,7 @@ mod tests {
             ],
             normals: vec![[1.0, 0.0, 0.0]; 4],
             indices: vec![0, 1, 2, 0, 2, 3],
+            uvs: vec![],
         };
         let mut pose = s.default_pose();
         pose[1] = std::f32::consts::FRAC_PI_2; // turn it to face +Y

@@ -119,7 +119,9 @@ export interface ChatMessage {
   at: string;
 }
 
-export type Finish = "paint" | "bare_steel" | "glass" | "rubber" | "chrome";
+export type Finish =
+  | "paint" | "bare_steel" | "glass" | "rubber" | "chrome"
+  | "leather" | "fabric" | "plastic" | "floor_mat" | "tread_plate" | "screen";
 
 export interface Layers {
   chips: number;
@@ -138,6 +140,31 @@ export interface MaterialTexture {
   finish?: Finish | null;
   wear?: number | null;
   layers?: Layers | null;
+  /** Scanned library texture, e.g. "ambientcg:Leather026" ("" = procedural only). */
+  library?: string | null;
+}
+
+export interface BakeIndexEntry {
+  node: number;
+  node_name: string;
+  surface: number;
+  key: string;
+  size: number;
+}
+
+export interface BakeIndex {
+  scene_hash: string;
+  entries: BakeIndexEntry[];
+  sources: [string, string][];
+  seconds: number;
+}
+
+export interface TextureCandidate {
+  spec: string;
+  name: string;
+  category: string;
+  tags: string[];
+  preview_url: string;
 }
 
 export interface TextureSet {
@@ -229,6 +256,8 @@ export interface BuildResult {
   scene: string;
   kernel: string;
   worker_problem: string | null;
+  textures: BakeIndex | null;
+  bake_stale: boolean;
 }
 
 export const api = {
@@ -284,6 +313,12 @@ export const api = {
   loadTexture: (path: string) => invoke<TextureSet | null>("load_texture", { path }),
   saveTexture: (path: string, texture: TextureSet) => invoke<void>("save_texture", { path, texture }),
   clearTexture: (path: string) => invoke<void>("clear_texture", { path }),
+  bakeTextures: (path: string) => invoke<BakeIndex>("bake_textures", { path }),
+  readTextureMap: (path: string, key: string, kind: "albedo" | "normal" | "orm") =>
+    invoke<ArrayBuffer>("read_texture_map", { path, key, kind }),
+  searchTextures: (query: string, source?: string) => invoke<TextureCandidate[]>("search_textures", { query, source }),
+  textureDefaults: () => invoke<[string, string | null][]>("texture_defaults"),
+  exportGlb: (path: string) => invoke<string>("export_glb", { path }),
   checkUpdate: () => invoke<UpdateInfo>("check_update"),
   installUpdate: (url: string) => invoke<void>("install_update", { url }),
 };

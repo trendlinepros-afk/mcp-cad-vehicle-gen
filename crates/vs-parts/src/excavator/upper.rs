@@ -7,7 +7,10 @@ use std::f64::consts::PI;
 use vs_kernel::Kernel;
 use vs_scene::Joint;
 
-use super::{Layout, Params, CHROME, DARK, FRAME, GLASS, LENS, MIRROR, PAINT, STEEL};
+use super::{
+    Layout, Params, CHROME, DARK, FLOOR, FRAME, GLASS, LENS, MIRROR, PAINT, SCREEN, SEAT, STEEL,
+    TREAD, TRIM,
+};
 use crate::builder::{
     arc, ball, block, block_at, pin_y, post_z, side_prism, soften, thick_path, top_prism, tube,
     BuildResult, Ctx, NodeBuilder,
@@ -281,7 +284,7 @@ pub(crate) fn build<K: Kernel>(ctx: &mut Ctx<K>, p: &Params, l: &Layout) -> Buil
     .enumerate()
     {
         let x = p.upper_front - 0.35 - 0.05 * i as f64;
-        step(k, &mut up, DARK, [x, step_y, *z], 0.3, 0.26)?;
+        step(k, &mut up, TREAD, [x, step_y, *z], 0.3, 0.26)?;
         up.add(
             DARK,
             block_at(k, [x, -hw - 0.07, z - 0.06], [0.05, 0.14, 0.12], 0.0)?,
@@ -424,58 +427,6 @@ pub(crate) fn build<K: Kernel>(ctx: &mut Ctx<K>, p: &Params, l: &Layout) -> Buil
         )?,
     );
     up.add(FRAME, block(k, [cx0, cy0, cz0], [0.03, cw_, 0.5 * ch])?);
-    // Interior: seat, armrest consoles with joysticks, monitor.
-    let (sx, sy) = (cx0 + cl * 0.42, cy0 + cw_ * 0.5);
-    up.add(
-        DARK,
-        block_at(k, [sx, sy, cz0 + 0.42], [0.5, 0.5, 0.12], 0.0)?,
-    );
-    let back = side_prism(
-        k,
-        &[
-            [sx - 0.3, cz0 + 0.45],
-            [sx - 0.18, cz0 + 0.45],
-            [sx - 0.24, cz0 + 1.1],
-            [sx - 0.36, cz0 + 1.1],
-        ],
-        sy - 0.24,
-        0.48,
-    )?;
-    up.add(DARK, back);
-    up.add(
-        DARK,
-        block_at(k, [sx, sy, cz0 + 0.22], [0.3, 0.3, 0.3], 0.0)?,
-    );
-    for side in [-1.0, 1.0] {
-        let cy = sy + side * 0.34;
-        up.add(
-            FRAME,
-            block_at(k, [sx + 0.05, cy, cz0 + 0.5], [0.55, 0.16, 0.22], 0.0)?,
-        );
-        up.add(
-            DARK,
-            tube(
-                k,
-                [sx + 0.22, cy, cz0 + 0.6],
-                [sx + 0.24, cy, cz0 + 0.78],
-                0.015,
-            )?,
-        );
-        up.add(DARK, ball(k, [sx + 0.24, cy, cz0 + 0.8], 0.035)?);
-    }
-    up.add(
-        DARK,
-        block_at(
-            k,
-            [cx0 + cl - 0.12, cy0 + 0.15, cz0 + 0.95],
-            [0.04, 0.22, 0.16],
-            -0.5,
-        )?,
-    );
-    up.add(
-        DARK,
-        block_at(k, [cx0 + cl - 0.2, sy, cz0 + 0.15], [0.3, 0.4, 0.06], 0.0)?,
-    );
     // Side windows (the door on the left), proud of the frame by 4 mm.
     let win = [
         [cx0 + 0.08, cz0 + 0.12 * ch],
@@ -628,5 +579,27 @@ pub(crate) fn build<K: Kernel>(ctx: &mut Ctx<K>, p: &Params, l: &Layout) -> Buil
         -0.35,
     )?;
     let _ = GLASS;
-    ctx.push(up)
+    let swing = ctx.push(up)?;
+    crate::interior::operator_cab(
+        ctx,
+        swing,
+        &crate::interior::CabFrame {
+            x0: cx0 + 0.03,
+            y0: cy0 + 0.03,
+            z0: cz0 + 0.08,
+            length: cl - 0.06,
+            width: cw_ - 0.06,
+            height: ch - 0.08,
+        },
+        &crate::interior::InteriorMaterials {
+            seat: SEAT,
+            plastic: TRIM,
+            floor: FLOOR,
+            screen: SCREEN,
+            metal: STEEL,
+            rubber: DARK,
+            chrome: CHROME,
+        },
+    )?;
+    Ok(swing)
 }

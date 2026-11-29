@@ -30,17 +30,23 @@ struct Object {
 @group(1) @binding(0) var<uniform> object: Object;
 @group(2) @binding(0) var shadow_map: texture_depth_2d;
 @group(2) @binding(1) var shadow_sampler: sampler_comparison;
+@group(3) @binding(0) var t_albedo: texture_2d<f32>;
+@group(3) @binding(1) var t_normal: texture_2d<f32>;
+@group(3) @binding(2) var t_orm: texture_2d<f32>;
+@group(3) @binding(3) var t_samp: sampler;
 
 struct VsOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) world_pos: vec3<f32>,
     @location(1) normal: vec3<f32>,
+    @location(2) uv: vec2<f32>,
 };
 
 @vertex
-fn vs_main(@location(0) pos: vec3<f32>, @location(1) normal: vec3<f32>) -> VsOut {
+fn vs_main(@location(0) pos: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) uv: vec2<f32>) -> VsOut {
     let world = object.model * vec4<f32>(pos, 1.0);
     var out: VsOut;
+    out.uv = uv;
     out.clip = globals.view_proj * world;
     out.world_pos = world.xyz;
     out.normal = (object.model * vec4<f32>(normal, 0.0)).xyz;
@@ -117,6 +123,20 @@ fn shadow(world_pos: vec3<f32>, n: vec3<f32>) -> f32 {
     return select(1.0, sum / 9.0, inside);
 }
 
+/// Tangent frame from screen-space derivatives (no stored tangents needed).
+fn cotangent_frame(n: vec3<f32>, p: vec3<f32>, uv: vec2<f32>) -> mat3x3<f32> {
+    let dp1 = dpdx(p);
+    let dp2 = dpdy(p);
+    let duv1 = dpdx(uv);
+    let duv2 = dpdy(uv);
+    let dp2perp = cross(dp2, n);
+    let dp1perp = cross(n, dp1);
+    let t = dp2perp * duv1.x + dp1perp * duv2.x;
+    let b = dp2perp * duv1.y + dp1perp * duv2.y;
+    let invmax = inverseSqrt(max(max(dot(t, t), dot(b, b)), 1e-20));
+    return mat3x3<f32>(t * invmax, b * invmax, n);
+}
+
 /// What a reflected ray sees: the floor (with the machine's shadow) below
 /// the horizon, sky above. Gives mirrors, chrome and glass real content.
 fn environment(p: vec3<f32>, r: vec3<f32>) -> vec3<f32> {
@@ -161,6 +181,22 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
     var rough = clamp(object.params.x, 0.04, 1.0);
     var metal = object.params.y;
 
+    // Baked maps from the texture step (sampled unconditionally: uniform flow).
+    let ta = textureSample(t_albedo, t_samp, in.uv);
+    let tn = textureSample(t_normal, t_samp, in.uv).xyz * 2.0 - 1.0;
+    let to = textureSample(t_orm, t_samp, in.uv);
+    let tbn = cotangent_frame(n, in.world_pos, in.uv);
+    let baked = object.extra.w > 0.5;
+    var baked_ao = 1.0;
+    let glow = 1.0;
+    if (baked) {
+        base = ta.rgb;
+        rough = clamp(to.g, 0.04, 1.0);
+        metal = to.b;
+        baked_ao = to.r;
+        n = normalize(tbn * vec3<f32>(tn.x, -tn.y, max(tn.z, 0.05)));
+    }
+
     // Weathering. `wear` says how much this material collects; `cond` is
     // the machine's age and use. Everything is in world space, scaled to the
     // machine, so it holds up close and doesn't swim as parts move far.
@@ -169,7 +205,7 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
     let finish = object.extra.y;
     // Untextured models show clean factory finish: weathering is the
     // texture step's job.
-    let amt = clamp(wear * (0.25 + 1.5 * cond), 0.0, 1.0) * object.extra.z;
+    let amt = clamp(wear * (0.25 + 1.5 * cond), 0.0, 1.0) * object.extra.z * select(1.0, 0.0, baked);
     let lay = object.layers;
     let lay2 = object.layers2;
     if (amt > 0.001) {
@@ -230,7 +266,7 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
         metal = metal * (1.0 - dust);
         // Mud and splash low down, heaviest at the tracks.
         let mud_n = fbm(p * vec3<f32>(10.0, 10.0, 4.0) * sc);
-        let mud = clamp(smoothstep(0.4, 0.8, low * 1.15 + mud_n * 0.5 - 0.3) * (0.35 + 0.9 * cond) * wear * lay.w * object.extra.z, 0.0, 0.92);
+        let mud = clamp(smoothstep(0.4, 0.8, low * 1.15 + mud_n * 0.5 - 0.3) * (0.35 + 0.9 * cond) * wear * lay.w * object.extra.z * select(1.0, 0.0, baked), 0.0, 0.92);
         base = mix(base, vec3<f32>(0.16, 0.12, 0.08), mud);
         rough = mix(rough, 1.0, mud);
         metal = metal * (1.0 - mud);
@@ -241,7 +277,7 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
     let f0 = mix(vec3<f32>(0.04), base, metal);
     let diffuse = base * (1.0 - metal);
 
-    let lit = shadow(in.world_pos, n);
+    let lit = shadow(in.world_pos, n) * mix(1.0, baked_ao, 0.5);
     var color = (diffuse / PI + ggx(n, v, key, rough, f0)) * max(dot(n, key), 0.0) * 3.4 * lit;
     // Fill (front-right, low) and rim (behind), unshadowed.
     let fill = normalize(vec3<f32>(0.5, -0.8, 0.35));
@@ -250,12 +286,15 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
     color += (diffuse / PI + ggx(n, v, rim, rough, f0)) * max(dot(n, rim), 0.0) * 1.3;
     // Sky/ground ambient with a cheap occlusion term toward the ground.
     let sky = mix(vec3<f32>(0.16, 0.15, 0.14), vec3<f32>(0.4, 0.44, 0.5), n.z * 0.5 + 0.5);
-    let ao = mix(0.45, 1.0, clamp(in.world_pos.z / (0.9 * scale) + 0.15, 0.0, 1.0));
+    let ao = mix(0.45, 1.0, clamp(in.world_pos.z / (0.9 * scale) + 0.15, 0.0, 1.0)) * baked_ao;
     // Reflected sky for metals and glass.
     let r = reflect(-v, n);
     let env = environment(in.world_pos, r);
     let fres = f0 + (1.0 - f0) * pow(1.0 - max(dot(n, v), 0.0), 5.0);
     color += diffuse * sky * ao + env * fres * (1.0 - rough) * ao;
+
+    // Screens and lit gauges.
+    color += base * object.layers2.z * glow * 2.5;
 
     // Glass: let the interior show through, but keep reflections strong.
     let alpha = clamp(object.base_color.a + (1.0 - object.base_color.a) * fres.x * 2.0, 0.0, 1.0);

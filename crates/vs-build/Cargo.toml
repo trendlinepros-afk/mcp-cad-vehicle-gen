@@ -11,3 +11,7 @@ serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 vs-kernel.workspace = true
 vs-parts.workspace = true
+vs-scene.workspace = true
+vs-project.workspace = true
+vs-texture.workspace = true
+vs-export.workspace = true

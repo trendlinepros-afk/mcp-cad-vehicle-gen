@@ -113,11 +113,37 @@ pub fn list() -> Vec<Value> {
                         "roughness": { "type": "number" }, "metallic": { "type": "number" },
                         "finish": { "type": "string", "enum": ["paint", "bare_steel", "glass", "rubber", "chrome"] },
                         "wear": { "type": "number" },
+                        "library": { "type": "string", "description": "Scanned texture from search_textures, e.g. \"ambientcg:Leather026\" (empty string: procedural only)." },
                         "layers": { "type": "object", "properties": {
                             "chips": { "type": "number" }, "rust": { "type": "number" }, "dust": { "type": "number" },
                             "mud": { "type": "number" }, "fade": { "type": "number" }, "streaks": { "type": "number" } } }
                     }, "required": ["name"] } } }),
             &["project"],
+        ),
+        tool(
+            "search_textures",
+            "Search the free CC0 texture libraries (ambientCG ~2,000 and Poly Haven ~700 scanned PBR materials) for a surface's real texture: leather, seat fabric, rubber mat, diamond plate, painted metal, rust... Use the spec in set_texture's `library`; it is downloaded automatically when baking.",
+            json!({ "query": { "type": "string" }, "source": { "type": "string", "enum": ["ambientcg", "polyhaven"] }, "limit": { "type": "integer" } }),
+            &["query"],
+        ),
+        tool(
+            "bake_textures",
+            "Finish the texture step: unwrap every part and bake real texture maps (colour, normal, occlusion/roughness/metal) from the library textures and the weathering settings, including edge wear, rust, dirt in crevices, mud, stitched seams and boot prints. Takes from seconds to a few minutes. Rebake after changing the model or texture settings.",
+            json!({ "project": p }),
+            &["project"],
+        ),
+        tool(
+            "export_model",
+            "Export the machine as a glTF binary (.glb) with its node hierarchy, joint limits and baked texture maps, ready to import into Unreal Engine. Returns the file path.",
+            json!({ "project": p }),
+            &["project"],
+        ),
+        tool(
+            "compare_photo",
+            "Put a reference photo beside a render of the model from the given angle (and a blend of both). Match the camera first (yaw_deg, pitch_deg, zoom), then list and fix every difference.",
+            json!({ "project": p, "photo": { "type": "string", "description": "Photo name from list_photos." },
+                    "yaw_deg": { "type": "number" }, "pitch_deg": { "type": "number" }, "zoom": { "type": "number" }, "pose": { "type": "object" } }),
+            &["project", "photo"],
         ),
         tool(
             "get_chat",
@@ -241,14 +267,16 @@ impl Server {
     }
 
     /// Build and apply the project's texture step, if it has run.
-    fn build_scene(&mut self, p: &Project) -> Result<(vs_scene::Scene, String), String> {
+    /// Build, apply the texture step and unwrap; with the bake index when
+    /// the project's baked maps match.
+    fn build_scene(&mut self, p: &Project) -> Result<vs_build::project::Prepared, String> {
         let m = self.machine(p)?;
-        let (json, kernel) = self.build(&m)?;
-        let mut scene: vs_scene::Scene = serde_json::from_str(&json).map_err(|e| e.to_string())?;
-        if let Ok(t) = vs_project::read_json::<TextureSet>(&p.path.join(TEXTURE_FILE)) {
-            t.apply(&mut scene);
-        }
-        Ok((scene, kernel))
+        let w = self.worker.get_or_insert_with(vs_build::Worker::default);
+        vs_build::project::prepare(w, &p.path, &m)
+    }
+
+    fn library(&self) -> vs_texture::library::Library {
+        vs_texture::library::Library::new(vs_texture::library::default_cache_dir())
     }
 
     /// Validate by building, then save; the app picks the change up live.
@@ -405,7 +433,12 @@ impl Server {
                 })).collect();
                 let current: Option<TextureSet> =
                     vs_project::read_json(&p.path.join(TEXTURE_FILE)).ok();
+                let defaults: Vec<Value> = scene.materials.iter().map(|m| json!({
+                    "material": m.name, "default_library_texture": vs_texture::library::default_for(m.finish),
+                })).collect();
                 Ok(text(pretty(&json!({
+                    "library_defaults": defaults,
+                    "baked": vs_texture::bake::load_index(&vs_build::project::textures_dir(&p.path)).map(|i| json!({ "seconds": i.seconds, "sources": i.sources })),
                     "textured": current.is_some(),
                     "texture": current,
                     "model_materials": slots,
@@ -607,6 +640,42 @@ impl Server {
                 ))
             }
             "render_view" => self.render(args),
+            "compare_photo" => self.compare_photo(args),
+            "search_textures" => {
+                let lib = self.library();
+                let hits = lib.search(
+                    s(args, "query")?,
+                    args["source"].as_str(),
+                    args["limit"].as_u64().unwrap_or(12) as usize,
+                )?;
+                if hits.is_empty() {
+                    return Ok(text("No textures found; try a simpler word (leather, rubber, rust, painted metal, fabric, diamond plate)."));
+                }
+                Ok(text(pretty(&hits)))
+            }
+            "bake_textures" => {
+                let p = self.project(args)?;
+                self.machine(&p)?;
+                let lib = self.library();
+                let w = self.worker.get_or_insert_with(vs_build::Worker::default);
+                let index = vs_build::project::bake(w, &p.path, &lib, &|_, _| {})?;
+                Ok(text(format!(
+                    "Baked {} texture sets in {:.0}s. Library textures used: {}. The app shows them now; render_view to check.",
+                    index.entries.iter().map(|e| &e.key).collect::<std::collections::BTreeSet<_>>().len(),
+                    index.seconds,
+                    index.sources.iter().map(|(m, s)| format!("{m}={s}")).collect::<Vec<_>>().join(", ")
+                )))
+            }
+            "export_model" => {
+                let p = self.project(args)?;
+                let w = self.worker.get_or_insert_with(vs_build::Worker::default);
+                let path =
+                    vs_build::project::export_glb(w, &p.path, &vs_project::slugify(&p.meta.name))?;
+                Ok(text(format!(
+                    "Exported {} (glTF binary: Unreal imports it with File > Import).",
+                    path.display()
+                )))
+            }
             "list_pins" => {
                 let p = self.project(args)?;
                 let pins = vs_project::pins::load(&p.path).pins;
@@ -820,7 +889,35 @@ impl Server {
         focus: Option<(String, glam::Vec3, f32, f32, f32)>,
         args: &Value,
     ) -> Result<Vec<Value>, String> {
-        let (scene, kernel) = self.build_scene(p)?;
+        let (rgba, info) = self.render_rgba(p, w, h, focus, args)?;
+        let mut png = Vec::new();
+        image::write_buffer_with_format(
+            &mut std::io::Cursor::new(&mut png),
+            &rgba,
+            w,
+            h,
+            image::ExtendedColorType::Rgba8,
+            image::ImageFormat::Png,
+        )
+        .map_err(|e| e.to_string())?;
+        let data = base64::engine::general_purpose::STANDARD.encode(&png);
+        Ok(vec![
+            json!({ "type": "image", "data": data, "mimeType": "image/png" }),
+            json!({ "type": "text", "text": info }),
+        ])
+    }
+
+    /// Render to RGBA8 with pins as markers and baked maps when current.
+    fn render_rgba(
+        &mut self,
+        p: &Project,
+        w: u32,
+        h: u32,
+        focus: Option<(String, glam::Vec3, f32, f32, f32)>,
+        args: &Value,
+    ) -> Result<(Vec<u8>, String), String> {
+        let prepared = self.build_scene(p)?;
+        let (scene, kernel, baked) = (prepared.scene, prepared.kernel, prepared.baked);
         let mut pose = scene.default_pose();
         if let Some(obj) = args["pose"].as_object() {
             for j in scene.joints() {
@@ -889,26 +986,89 @@ impl Server {
         };
         r.set_scene(scene);
         r.set_markers(markers);
+        // Baked maps (uploaded once per texture key).
+        let textured = baked.is_some();
+        if let Some(index) = &baked {
+            for e in &index.entries {
+                let Ok(key) = u64::from_str_radix(&e.key, 16) else {
+                    continue;
+                };
+                if !r.has_texture(key) {
+                    let load = |kind: &str| -> Option<Vec<u8>> {
+                        let png = vs_build::project::read_map(&p.path, &e.key, kind).ok()?;
+                        Some(image::load_from_memory(&png).ok()?.to_rgba8().into_raw())
+                    };
+                    if let (Some(a), Some(n), Some(o)) =
+                        (load("albedo"), load("normal"), load("orm"))
+                    {
+                        let _ = r.upload_texture(
+                            key,
+                            &vs_render::SurfaceMaps {
+                                size: e.size,
+                                albedo: &a,
+                                normal: &n,
+                                orm: &o,
+                            },
+                        );
+                    }
+                }
+                r.assign_texture(e.node, e.surface, key);
+            }
+        }
         let rgba = r
             .render_rgba(w, h, &camera, &pose)
             .map_err(|e| e.to_string())?;
-        let mut png = Vec::new();
-        image::write_buffer_with_format(
-            &mut std::io::Cursor::new(&mut png),
-            &rgba,
-            w,
-            h,
-            image::ExtendedColorType::Rgba8,
-            image::ImageFormat::Png,
-        )
-        .map_err(|e| e.to_string())?;
-        let data = base64::engine::general_purpose::STANDARD.encode(&png);
         let mut names = part_names;
         names.sort();
         names.dedup();
+        Ok((
+            rgba,
+            format!(
+                "{w}x{h}, built on {kernel}, {tris} triangles, {}. Parts: {}",
+                if textured {
+                    "with baked textures"
+                } else {
+                    "not baked (run bake_textures after the texture step)"
+                },
+                names.join(", ")
+            ),
+        ))
+    }
+
+    /// The photo beside a render from the same angle, and the two blended,
+    /// so differences jump out.
+    fn compare_photo(&mut self, args: &Value) -> Result<Vec<Value>, String> {
+        let p = self.project(args)?;
+        let name = s(args, "photo")?;
+        let bytes = vs_project::photos::read(&p.path, name).map_err(|e| e.to_string())?;
+        let photo = image::load_from_memory(&bytes)
+            .map_err(|e| e.to_string())?
+            .to_rgba8();
+        // Each panel at most 760 px wide; keep the photo's aspect.
+        let pw = 760u32.min(photo.width());
+        let ph =
+            ((photo.height() as f32 * pw as f32 / photo.width() as f32).round() as u32).max(64);
+        let photo = image::imageops::resize(&photo, pw, ph, image::imageops::FilterType::Triangle);
+        let (rgba, info) = self.render_rgba(&p, pw, ph, None, args)?;
+        let render = image::RgbaImage::from_raw(pw, ph, rgba).ok_or("render size mismatch")?;
+        let mut out = image::RgbaImage::new(pw * 3, ph);
+        image::imageops::overlay(&mut out, &photo, 0, 0);
+        image::imageops::overlay(&mut out, &render, pw as i64, 0);
+        for y in 0..ph {
+            for x in 0..pw {
+                let a = photo.get_pixel(x, y).0;
+                let b = render.get_pixel(x, y).0;
+                let px = [0, 1, 2].map(|c| ((a[c] as u16 + b[c] as u16) / 2) as u8);
+                out.put_pixel(pw * 2 + x, y, image::Rgba([px[0], px[1], px[2], 255]));
+            }
+        }
+        let mut jpg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpg, 85)
+            .encode_image(&image::DynamicImage::ImageRgba8(out).to_rgb8())
+            .map_err(|e| e.to_string())?;
         Ok(vec![
-            json!({ "type": "image", "data": data, "mimeType": "image/png" }),
-            json!({ "type": "text", "text": format!("{w}x{h}, built on {kernel}, {tris} triangles. Parts: {}", names.join(", ")) }),
+            json!({ "type": "image", "data": base64::engine::general_purpose::STANDARD.encode(&jpg), "mimeType": "image/jpeg" }),
+            json!({ "type": "text", "text": format!("Left: photo {name}. Middle: the model from yaw {}°, pitch {}°. Right: both blended. Adjust yaw_deg, pitch_deg and zoom until the camera matches, then list every difference in shape, proportion and detail and fix them (or pin them). {info}", args["yaw_deg"].as_f64().unwrap_or(40.0), args["pitch_deg"].as_f64().unwrap_or(16.0)) }),
         ])
     }
 }

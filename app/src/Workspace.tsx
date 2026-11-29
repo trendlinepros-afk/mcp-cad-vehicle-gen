@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { api, type Field, type MachineDoc, type Pin, type PickHit, type PinView, type Project } from "./api";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { api, type BakeIndex, type Field, type MachineDoc, type Pin, type PickHit, type PinView, type Project } from "./api";
 import { Chat } from "./Chat";
 import { Photos, addImages, clipboardImages } from "./Photos";
 import { Pins } from "./Pins";
@@ -33,6 +33,15 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
   const [request, setRequest] = useState<{ text: string; key: number } | null>(null);
   const [hasKey, setHasKey] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [bake, setBake] = useState<BakeIndex | null>(null);
+  const [bakeStale, setBakeStale] = useState(false);
+  const textures = useMemo(
+    () =>
+      bake
+        ? { index: bake, load: (key: string, kind: "albedo" | "normal" | "orm") => api.readTextureMap(project.path, key, kind) }
+        : null,
+    [bake?.scene_hash, project.path],
+  );
 
   const ask = (text: string) => setRequest({ text, key: Date.now() });
   const changed = async () => {
@@ -115,6 +124,8 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
       .then((r) => {
         if (seq !== buildSeq.current) return;
         setSceneJson(r.scene);
+        setBake(r.textures);
+        setBakeStale(r.bake_stale);
         setKernel({ name: r.kernel, problem: r.worker_problem });
         setProblem(null);
       })
@@ -149,7 +160,7 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
   const stages: { tab: Tab; label: string; done: boolean; detail: string }[] = [
     { tab: "photos", label: "1 Reference", done: photoCount > 0, detail: `${photoCount} photo${photoCount === 1 ? "" : "s"}` },
     { tab: "model", label: "2 Model", done: !!machine, detail: machine ? "built" : "not built" },
-    { tab: "texture", label: "3 Texture", done: textured, detail: textured ? "done" : machine ? "to do" : "after model" },
+    { tab: "texture", label: "3 Texture", done: !!bake, detail: bake ? "baked" : bakeStale ? "rebake" : textured ? "bake" : machine ? "to do" : "after model" },
   ];
 
   const pastePhotos = async () => {
@@ -187,7 +198,7 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
       </header>
       <div className="ws-body">
         <div className="ws-center">
-          <Viewport sceneJson={sceneJson} pins={pins} focus={focus} onDropPin={dropPin} onSelectPin={focusPin}>
+          <Viewport sceneJson={sceneJson} pins={pins} focus={focus} onDropPin={dropPin} onSelectPin={focusPin} textures={textures}>
             {machine === null && (
               <div className="vp-empty">
                 <h3>No model yet</h3>
@@ -283,6 +294,12 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
                   setTexVersion((v) => v + 1);
                 }}
                 onAsk={ask}
+                bake={bake}
+                bakeStale={bakeStale}
+                onBaked={async () => {
+                  lastStamp.current = await api.projectStamp(project.path);
+                  setTexVersion((v) => v + 1);
+                }}
               />
             )}
             {tab === "model" && (

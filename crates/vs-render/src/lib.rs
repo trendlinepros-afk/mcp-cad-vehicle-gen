@@ -2,6 +2,8 @@
 //! web view, via `vs-viewport-web`) and headless renders (golden-render
 //! tests now, `render.view` and compare scoring later).
 
+use std::collections::HashMap;
+
 use glam::{Mat4, Vec3};
 use vs_scene::Scene;
 use wgpu::util::DeviceExt;
@@ -194,8 +196,21 @@ pub struct Marker {
     pub radius: f32,
 }
 
+/// Baked maps for one surface: RGBA8, `size` square, row 0 at the top.
+pub struct SurfaceMaps<'a> {
+    pub size: u32,
+    /// sRGB colour.
+    pub albedo: &'a [u8],
+    /// Tangent-space normal, OpenGL (+Y up).
+    pub normal: &'a [u8],
+    /// Occlusion, roughness, metal, glow.
+    pub orm: &'a [u8],
+}
+
 struct GpuSurface {
     node: usize,
+    /// Index of the surface within its node.
+    surface: usize,
     material: usize,
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
@@ -230,13 +245,88 @@ pub struct Renderer {
     scene: Option<Scene>,
     targets: Option<Targets>,
     pub clear_color: wgpu::Color,
+    tex_layout: wgpu::BindGroupLayout,
+    tex_sampler: wgpu::Sampler,
+    default_tex: wgpu::BindGroup,
+    /// Uploaded baked maps by texture key, and which surface uses which.
+    textures: HashMap<u64, wgpu::BindGroup>,
+    assigned: HashMap<(usize, usize), u64>,
 }
 
-fn vertex_data(positions: &[[f32; 3]], normals: &[[f32; 3]]) -> Vec<[f32; 6]> {
+/// Mip chain of an RGBA8 square image (box filter; colour averaged in
+/// linear light when `srgb`).
+fn mip_chain(data: &[u8], size: u32, srgb: bool) -> (Vec<u8>, u32) {
+    let to_lin: Vec<f32> = (0..256)
+        .map(|i| {
+            let c = i as f32 / 255.0;
+            if srgb {
+                if c <= 0.04045 {
+                    c / 12.92
+                } else {
+                    ((c + 0.055) / 1.055).powf(2.4)
+                }
+            } else {
+                c
+            }
+        })
+        .collect();
+    let from_lin = |v: f32| -> u8 {
+        let c = if srgb {
+            if v <= 0.0031308 {
+                v * 12.92
+            } else {
+                1.055 * v.powf(1.0 / 2.4) - 0.055
+            }
+        } else {
+            v
+        };
+        (c.clamp(0.0, 1.0) * 255.0 + 0.5) as u8
+    };
+    let mut all = data.to_vec();
+    let mut level = data.to_vec();
+    let (mut s, mut count) = (size, 1);
+    while s > 1 {
+        let n = (s / 2).max(1);
+        let mut next = vec![0u8; (n * n * 4) as usize];
+        for y in 0..n {
+            for x in 0..n {
+                for c in 0..4 {
+                    let mut acc = 0.0;
+                    for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                        let (sx, sy) = ((x * 2 + dx).min(s - 1), (y * 2 + dy).min(s - 1));
+                        let v = level[((sy * s + sx) * 4 + c) as usize];
+                        acc += if c < 3 {
+                            to_lin[v as usize]
+                        } else {
+                            v as f32 / 255.0
+                        };
+                    }
+                    let avg = acc / 4.0;
+                    next[((y * n + x) * 4 + c) as usize] = if c < 3 {
+                        from_lin(avg)
+                    } else {
+                        (avg * 255.0 + 0.5) as u8
+                    };
+                }
+            }
+        }
+        all.extend_from_slice(&next);
+        level = next;
+        s = n;
+        count += 1;
+    }
+    (all, count)
+}
+
+fn vertex_data(positions: &[[f32; 3]], normals: &[[f32; 3]], uvs: &[[f32; 2]]) -> Vec<[f32; 8]> {
     positions
         .iter()
         .zip(normals)
-        .map(|(p, n)| [p[0], p[1], p[2], n[0], n[1], n[2]])
+        .enumerate()
+        .map(|(i, (p, n))| {
+            let uv = uvs.get(i).copied().unwrap_or([0.0, 0.0]);
+            [p[0], p[1], p[2], n[0], n[1], n[2], uv[0], uv[1]]
+        })
         .collect()
 }
 
@@ -244,10 +334,11 @@ fn vertex_buffer(
     device: &wgpu::Device,
     positions: &[[f32; 3]],
     normals: &[[f32; 3]],
+    uvs: &[[f32; 2]],
 ) -> wgpu::Buffer {
     device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("vertices"),
-        contents: bytemuck::cast_slice(&vertex_data(positions, normals)),
+        contents: bytemuck::cast_slice(&vertex_data(positions, normals, uvs)),
         usage: wgpu::BufferUsages::VERTEX,
     })
 }
@@ -261,9 +352,9 @@ fn index_buffer(device: &wgpu::Device, indices: &[u32]) -> wgpu::Buffer {
 }
 
 const VERTEX_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
-    array_stride: 24,
+    array_stride: 32,
     step_mode: wgpu::VertexStepMode::Vertex,
-    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3],
+    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2],
 };
 
 impl Renderer {
@@ -315,12 +406,46 @@ impl Renderer {
                 },
             ],
         });
+        let tex_entry = |binding: u32, ty: wgpu::BindingType| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty,
+            count: None,
+        };
+        let tex2d = wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        };
+        let tex_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("surface maps"),
+            entries: &[
+                tex_entry(0, tex2d),
+                tex_entry(1, tex2d),
+                tex_entry(2, tex2d),
+                tex_entry(
+                    3,
+                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                ),
+            ],
+        });
+        let tex_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("surface maps"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            anisotropy_clamp: 8,
+            ..Default::default()
+        });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("studio"),
             bind_group_layouts: &[
                 Some(&globals_layout),
                 Some(&object_layout),
                 Some(&shadow_layout),
+                Some(&tex_layout),
             ],
             immediate_size: 0,
         });
@@ -496,8 +621,9 @@ impl Renderer {
         let indices: Vec<u32> = (1..=n as u32).flat_map(|i| [0, i, i + 1]).collect();
         let ground = GpuSurface {
             node: usize::MAX,
+            surface: 0,
             material: usize::MAX,
-            vertices: vertex_buffer(&device, &positions, &normals),
+            vertices: vertex_buffer(&device, &positions, &normals, &[]),
             indices: index_buffer(&device, &indices),
             index_count: indices.len() as u32,
         };
@@ -521,12 +647,25 @@ impl Renderer {
         }
         let marker_mesh = GpuSurface {
             node: usize::MAX,
+            surface: 0,
             material: usize::MAX,
-            vertices: vertex_buffer(&device, &mp, &mn),
+            vertices: vertex_buffer(&device, &mp, &mn, &[]),
             indices: index_buffer(&device, &mi),
             index_count: mi.len() as u32,
         };
         let (objects, objects_bind) = Self::make_objects(&device, &object_layout, 64);
+        let default_tex = Self::make_maps(
+            &device,
+            &queue,
+            &tex_layout,
+            &tex_sampler,
+            &SurfaceMaps {
+                size: 1,
+                albedo: &[255, 255, 255, 255],
+                normal: &[128, 128, 255, 255],
+                orm: &[255, 128, 0, 0],
+            },
+        );
         Self {
             device,
             queue,
@@ -554,7 +693,123 @@ impl Renderer {
                 b: 0.075,
                 a: 1.0,
             },
+            tex_layout,
+            tex_sampler,
+            default_tex,
+            textures: HashMap::new(),
+            assigned: HashMap::new(),
         }
+    }
+
+    fn make_maps(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        layout: &wgpu::BindGroupLayout,
+        sampler: &wgpu::Sampler,
+        maps: &SurfaceMaps,
+    ) -> wgpu::BindGroup {
+        let make = |data: &[u8], srgb: bool, label: &str| {
+            let (chain, levels) = mip_chain(data, maps.size, srgb);
+            device
+                .create_texture_with_data(
+                    queue,
+                    &wgpu::TextureDescriptor {
+                        label: Some(label),
+                        size: wgpu::Extent3d {
+                            width: maps.size,
+                            height: maps.size,
+                            depth_or_array_layers: 1,
+                        },
+                        mip_level_count: levels,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format: if srgb {
+                            wgpu::TextureFormat::Rgba8UnormSrgb
+                        } else {
+                            wgpu::TextureFormat::Rgba8Unorm
+                        },
+                        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                        view_formats: &[],
+                    },
+                    wgpu::util::TextureDataOrder::LayerMajor,
+                    &chain,
+                )
+                .create_view(&Default::default())
+        };
+        let (a, n, o) = (
+            make(maps.albedo, true, "albedo"),
+            make(maps.normal, false, "normal"),
+            make(maps.orm, false, "orm"),
+        );
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("surface maps"),
+            layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&a),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&n),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&o),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::Sampler(sampler),
+                },
+            ],
+        })
+    }
+
+    /// Upload baked maps under `key` (kept across scene changes).
+    pub fn upload_texture(&mut self, key: u64, maps: &SurfaceMaps) -> Result<(), String> {
+        let n = (maps.size as usize).pow(2) * 4;
+        if maps.size == 0 || maps.albedo.len() != n || maps.normal.len() != n || maps.orm.len() != n
+        {
+            return Err("texture maps have the wrong size".into());
+        }
+        let bind = Self::make_maps(
+            &self.device,
+            &self.queue,
+            &self.tex_layout,
+            &self.tex_sampler,
+            maps,
+        );
+        self.textures.insert(key, bind);
+        Ok(())
+    }
+
+    pub fn has_texture(&self, key: u64) -> bool {
+        self.textures.contains_key(&key)
+    }
+
+    /// Draw `node`'s surface number `surface` with the maps under `key`.
+    pub fn assign_texture(&mut self, node: usize, surface: usize, key: u64) {
+        self.assigned.insert((node, surface), key);
+    }
+
+    /// Back to untextured drawing (maps stay uploaded).
+    pub fn clear_assignments(&mut self) {
+        self.assigned.clear();
+    }
+
+    /// Drop all uploaded maps.
+    pub fn forget_textures(&mut self) {
+        self.assigned.clear();
+        self.textures.clear();
+    }
+
+    fn maps_for(&self, s: &GpuSurface) -> Option<&wgpu::BindGroup> {
+        if s.node == usize::MAX {
+            return None;
+        }
+        self.assigned
+            .get(&(s.node, s.surface))
+            .and_then(|k| self.textures.get(k))
     }
 
     fn make_objects(
@@ -604,16 +859,23 @@ impl Renderer {
     /// Upload a scene's meshes. Posing it later only updates transforms
     /// (and rebuilds the hose tubes, which bend with the pose).
     pub fn set_scene(&mut self, scene: Scene) {
+        self.assigned.clear();
         self.surfaces = scene
             .nodes
             .iter()
             .enumerate()
-            .flat_map(|(i, n)| n.surfaces.iter().map(move |s| (i, s)))
-            .filter(|(_, s)| !s.mesh.indices.is_empty())
-            .map(|(node, s)| GpuSurface {
+            .flat_map(|(i, n)| n.surfaces.iter().enumerate().map(move |(si, s)| (i, si, s)))
+            .filter(|(_, _, s)| !s.mesh.indices.is_empty())
+            .map(|(node, surface, s)| GpuSurface {
                 node,
+                surface,
                 material: s.material,
-                vertices: vertex_buffer(&self.device, &s.mesh.positions, &s.mesh.normals),
+                vertices: vertex_buffer(
+                    &self.device,
+                    &s.mesh.positions,
+                    &s.mesh.normals,
+                    &s.mesh.uvs,
+                ),
                 indices: index_buffer(&self.device, &s.mesh.indices),
                 index_count: s.mesh.indices.len() as u32,
             })
@@ -689,8 +951,9 @@ impl Renderer {
                 .into_iter()
                 .map(|(material, m)| GpuSurface {
                     node: usize::MAX,
+                    surface: 0,
                     material,
-                    vertices: vertex_buffer(&self.device, &m.positions, &m.normals),
+                    vertices: vertex_buffer(&self.device, &m.positions, &m.normals, &[]),
                     indices: index_buffer(&self.device, &m.indices),
                     index_count: m.indices.len() as u32,
                 })
@@ -752,10 +1015,10 @@ impl Renderer {
                         scene.condition,
                         m.finish.code(),
                         if scene.textured { 1.0 } else { 0.0 },
-                        0.0,
+                        if self.maps_for(s).is_some() { 1.0 } else { 0.0 },
                     ],
                     layers: [m.layers.chips, m.layers.rust, m.layers.dust, m.layers.mud],
-                    layers2: [m.layers.fade, m.layers.streaks, 0.0, 0.0],
+                    layers2: [m.layers.fade, m.layers.streaks, m.emissive, 0.0],
                     _pad: [0.0; 28],
                 });
             }
@@ -796,21 +1059,25 @@ impl Renderer {
             None => Vec::new(),
         };
         // Draw only opaque (`true`) or only see-through (`false`) surfaces.
-        let draw_machine = |pass: &mut wgpu::RenderPass, surfaces: &[&GpuSurface], opaque: bool| {
-            for (i, s) in surfaces.iter().enumerate() {
-                if (opacity[i] >= 0.999) != opaque {
-                    continue;
+        let draw_machine =
+            |pass: &mut wgpu::RenderPass, surfaces: &[&GpuSurface], opaque: bool, maps: bool| {
+                for (i, s) in surfaces.iter().enumerate() {
+                    if (opacity[i] >= 0.999) != opaque {
+                        continue;
+                    }
+                    if maps {
+                        pass.set_bind_group(3, self.maps_for(s).unwrap_or(&self.default_tex), &[]);
+                    }
+                    pass.set_bind_group(
+                        1,
+                        &self.objects_bind,
+                        &[((i + 1) as u64 * OBJECT_STRIDE) as u32],
+                    );
+                    pass.set_vertex_buffer(0, s.vertices.slice(..));
+                    pass.set_index_buffer(s.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(0..s.index_count, 0, 0..1);
                 }
-                pass.set_bind_group(
-                    1,
-                    &self.objects_bind,
-                    &[((i + 1) as u64 * OBJECT_STRIDE) as u32],
-                );
-                pass.set_vertex_buffer(0, s.vertices.slice(..));
-                pass.set_index_buffer(s.indices.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..s.index_count, 0, 0..1);
-            }
-        };
+            };
         let all: Vec<&GpuSurface> = self.surfaces.iter().chain(&hoses).collect();
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -830,7 +1097,7 @@ impl Renderer {
             });
             pass.set_pipeline(&self.shadow_pipeline);
             pass.set_bind_group(0, &self.globals_bind, &[]);
-            draw_machine(&mut pass, &all, true);
+            draw_machine(&mut pass, &all, true, false);
         }
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -860,7 +1127,8 @@ impl Renderer {
             pass.set_bind_group(0, &self.globals_bind, &[]);
             pass.set_bind_group(2, &self.shadow_bind, &[]);
             // Opaque machine, then the fading ground, then glass on top.
-            draw_machine(&mut pass, &all, true);
+            draw_machine(&mut pass, &all, true, true);
+            pass.set_bind_group(3, &self.default_tex, &[]);
             pass.set_bind_group(1, &self.objects_bind, &[0]);
             pass.set_vertex_buffer(0, self.ground.vertices.slice(..));
             pass.set_index_buffer(self.ground.indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -879,7 +1147,7 @@ impl Renderer {
                 pass.draw_indexed(0..self.marker_mesh.index_count, 0, 0..1);
             }
             pass.set_pipeline(&self.transparent_pipeline);
-            draw_machine(&mut pass, &all, false);
+            draw_machine(&mut pass, &all, false, true);
         }
         self.queue.submit([encoder.finish()]);
     }

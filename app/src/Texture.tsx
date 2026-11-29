@@ -1,5 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, type Finish, type Layers, type MaterialTexture, type Rgb, type SceneMaterial, type TextureSet } from "./api";
+import { listen } from "@tauri-apps/api/event";
+import {
+  api,
+  type BakeIndex,
+  type Finish,
+  type Layers,
+  type MaterialTexture,
+  type Rgb,
+  type SceneMaterial,
+  type TextureCandidate,
+  type TextureSet,
+} from "./api";
 
 const toSrgb = (c: number) => (c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055);
 const toHex = (c: Rgb) => "#" + c.map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, "0")).join("");
@@ -13,7 +24,75 @@ const LAYERS: { key: keyof Layers; label: string }[] = [
   { key: "fade", label: "Sun fade" },
   { key: "streaks", label: "Streaks, scratches" },
 ];
-const FINISHES: Finish[] = ["paint", "bare_steel", "glass", "rubber", "chrome"];
+const FINISHES: Finish[] = [
+  "paint", "bare_steel", "chrome", "rubber", "glass", "leather", "fabric", "plastic", "floor_mat", "tread_plate", "screen",
+];
+const SEARCH_HINT: Partial<Record<Finish, string>> = {
+  paint: "painted metal",
+  bare_steel: "metal",
+  chrome: "metal polished",
+  rubber: "rubber",
+  leather: "leather",
+  fabric: "fabric",
+  plastic: "plastic",
+  floor_mat: "rubber",
+  tread_plate: "diamond plate",
+};
+
+/** Search the online CC0 libraries and pick a scanned texture. */
+function TexturePicker({ finish, onPick, onClose }: { finish: Finish; onPick: (spec: string) => void; onClose: () => void }) {
+  const [q, setQ] = useState(SEARCH_HINT[finish] ?? "");
+  const [hits, setHits] = useState<TextureCandidate[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const search = async (query: string) => {
+    if (!query.trim()) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      setHits(await api.searchTextures(query));
+    } catch (e) {
+      setErr(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  useEffect(() => {
+    search(q);
+  }, []);
+  return (
+    <div className="lightbox" onClick={onClose}>
+      <div className="picker" onClick={(e) => e.stopPropagation()}>
+        <div className="row">
+          <input
+            autoFocus
+            value={q}
+            placeholder="leather, worn yellow paint, rubber mat…"
+            onChange={(e) => setQ(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && search(q)}
+          />
+          <button className="primary" onClick={() => search(q)} disabled={busy}>
+            {busy ? "Searching…" : "Search"}
+          </button>
+          <button onClick={() => onPick("")} title="Use only the built-in procedural material">Procedural</button>
+          <button onClick={onClose}>Close</button>
+        </div>
+        <p className="muted small">Free CC0 scanned textures from ambientCG and Poly Haven. Downloaded automatically when you bake.</p>
+        {err && <p className="error-text small">{err}</p>}
+        <div className="picker-grid">
+          {hits.map((h) => (
+            <button key={h.spec} className="pick-tex" onClick={() => onPick(h.spec)} title={h.tags.join(", ")}>
+              <img src={h.preview_url} alt={h.name} loading="lazy" />
+              <span className="small">{h.name}</span>
+              <span className="muted small">{h.spec.split(":")[0] === "ambientcg" ? "ambientCG" : "Poly Haven"}</span>
+            </button>
+          ))}
+          {!busy && hits.length === 0 && !err && <p className="muted small">No results.</p>}
+        </div>
+      </div>
+    </div>
+  );
+}
 const DEFAULT_LAYERS: Layers = { chips: 1, rust: 1, dust: 1, mud: 1, fade: 1, streaks: 1 };
 
 /** The texture step: comes after the model. Claude can do it from the
@@ -24,16 +103,55 @@ export function Texture({
   version,
   onChanged,
   onAsk,
+  bake,
+  bakeStale,
+  onBaked,
 }: {
   path: string;
   sceneJson: string | null;
   version: number;
   onChanged: () => void;
   onAsk: (text: string) => void;
+  bake: BakeIndex | null;
+  bakeStale: boolean;
+  onBaked: () => void;
 }) {
   const [tex, setTex] = useState<TextureSet | null>(null);
   const [sel, setSel] = useState<string>("");
   const dirty = useRef(false);
+  const [baking, setBaking] = useState<{ fraction: number; message: string } | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [defaults, setDefaults] = useState<Record<string, string | null>>({});
+  useEffect(() => {
+    api.textureDefaults().then((d) => setDefaults(Object.fromEntries(d)));
+    const un = listen<{ fraction: number; message: string }>("bake-progress", (e) => setBaking(e.payload));
+    return () => {
+      un.then((f) => f());
+    };
+  }, []);
+  const runBake = async () => {
+    setBaking({ fraction: 0, message: "Starting" });
+    setMsg(null);
+    try {
+      const i = await api.bakeTextures(path);
+      const sets = new Set(i.entries.map((e) => e.key)).size;
+      setMsg(`Baked ${sets} texture sets in ${Math.round(i.seconds)} s.`);
+      onBaked();
+    } catch (e) {
+      setMsg(`Bake failed: ${e}`);
+    } finally {
+      setBaking(null);
+    }
+  };
+  const runExport = async () => {
+    setMsg("Exporting…");
+    try {
+      setMsg(`Exported for Unreal: ${await api.exportGlb(path)}`);
+    } catch (e) {
+      setMsg(`Export failed: ${e}`);
+    }
+  };
 
   // Material slots as built (before texture overrides would be ideal, but the
   // applied values are what the user sees, so start from those).
@@ -100,13 +218,29 @@ export function Texture({
     <div className="texture">
       <div className="step-card">
         <p className="small">
-          {tex
-            ? "Textured. The model shows paint, wear and dirt as set below."
-            : "Not textured yet: the model shows clean factory finish."}
+          {bake
+            ? `Baked: ${new Set(bake.entries.map((e) => e.key)).size} texture sets from real scanned textures, weathered to the settings below.`
+            : bakeStale
+              ? "Settings or model changed since the last bake: bake again to update the textures."
+              : tex
+                ? "Settings ready. Bake to make the real texture maps."
+                : "Not textured yet: the model shows clean factory finish."}
         </p>
+        {baking && (
+          <div className="progress">
+            <div style={{ width: `${Math.round(baking.fraction * 100)}%` }} />
+            <span className="small muted">{baking.message}</span>
+          </div>
+        )}
         <div className="row">
-          <button className="primary" onClick={() => onAsk("Run the texture step: study the photos (including the cab interior) and paint and weather every material to match them. Then render to check.")}>
+          <button className="primary" onClick={() => onAsk("Run the texture step: study the photos (including the cab interior), set each material's colour, finish, scanned library texture and weathering to match them, then bake_textures and render to check.")}>
             Texture from photos with Claude
+          </button>
+          <button className={bake ? "" : "primary"} onClick={runBake} disabled={!!baking}>
+            {baking ? "Baking…" : bake ? "Bake again" : "Bake textures"}
+          </button>
+          <button onClick={runExport} disabled={!!baking} title="glTF binary with hierarchy, joints and baked maps">
+            Export for Unreal
           </button>
           {!tex && <button onClick={start}>Set by hand</button>}
           {tex && (
@@ -122,6 +256,7 @@ export function Texture({
           )}
         </div>
         {tex?.notes && <p className="muted small">{tex.notes}</p>}
+        {msg && <p className="small">{msg}</p>}
       </div>
       {tex && (
         <>
@@ -157,6 +292,22 @@ export function Texture({
                 <span>Colour</span>
                 <input type="color" value={toHex(color)} onChange={(e) => update({ color: fromHex(e.target.value) })} />
               </label>
+              <label className="prop two">
+                <span>Texture</span>
+                <button className="tex-choice" onClick={() => setPicking(true)} title="Search the texture libraries">
+                  {(entry?.library ?? defaults[entry?.finish ?? slot.finish] ?? "") || "procedural"} · Change…
+                </button>
+              </label>
+              {picking && (
+                <TexturePicker
+                  finish={entry?.finish ?? slot.finish}
+                  onClose={() => setPicking(false)}
+                  onPick={(spec) => {
+                    update({ library: spec });
+                    setPicking(false);
+                  }}
+                />
+              )}
               <label className="prop two">
                 <span>Finish</span>
                 <select value={entry?.finish ?? slot.finish} onChange={(e) => update({ finish: e.target.value as Finish })}>

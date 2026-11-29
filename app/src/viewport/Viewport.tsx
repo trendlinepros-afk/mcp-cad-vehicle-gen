@@ -1,7 +1,7 @@
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
 import init, { Viewport as WasmViewport } from "./pkg/vs_viewport_web.js";
-import type { PickHit, Pin, PinStatus, PinView } from "../api";
+import type { BakeIndex, PickHit, Pin, PinStatus, PinView } from "../api";
 
 interface Joint {
   node: number;
@@ -44,10 +44,28 @@ export interface ViewportProps {
   onSelectPin?: (pin: Pin) => void;
   /** Overlays drawn over the 3D view (chat, empty state). */
   children?: React.ReactNode;
+  /** Baked maps for this scene, and how to fetch one PNG. */
+  textures?: { index: BakeIndex; load: (key: string, kind: "albedo" | "normal" | "orm") => Promise<ArrayBuffer> } | null;
+}
+
+/** Decode a PNG to raw RGBA without colour management (normal and ORM
+ * maps are data, not colours). */
+async function decodePng(buf: ArrayBuffer): Promise<{ size: number; data: Uint8Array }> {
+  const bmp = await createImageBitmap(new Blob([buf], { type: "image/png" }), {
+    colorSpaceConversion: "none",
+    premultiplyAlpha: "none",
+  });
+  const size = bmp.width;
+  const c = new OffscreenCanvas(bmp.width, bmp.height);
+  const ctx = c.getContext("2d", { willReadFrequently: true }) as OffscreenCanvasRenderingContext2D;
+  ctx.drawImage(bmp, 0, 0);
+  const d = ctx.getImageData(0, 0, bmp.width, bmp.height).data;
+  bmp.close();
+  return { size, data: new Uint8Array(d.buffer, d.byteOffset, d.byteLength) };
 }
 
 /** The 3D workspace: orbit, pan, zoom, pose joints, click a spot, drop pins. */
-export function Viewport({ sceneJson, pins = [], focus, onDropPin, onSelectPin, children }: ViewportProps) {
+export function Viewport({ sceneJson, pins = [], focus, onDropPin, onSelectPin, children, textures }: ViewportProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const vpRef = useRef<WasmViewport | null>(null);
   const dirty = useRef(true);
@@ -131,6 +149,7 @@ export function Viewport({ sceneJson, pins = [], focus, onDropPin, onSelectPin, 
           return true;
         }
         const js: Joint[] = JSON.parse(vp.joints_json());
+        setTexSeq((n) => n + 1);
         setJoints(js);
         setPose(Object.fromEntries(js.map((j) => [j.node, vp.joint_value(j.node)])));
         setInfo((i) => ({ ...i, triangles: vp.triangle_count() }));
@@ -142,6 +161,49 @@ export function Viewport({ sceneJson, pins = [], focus, onDropPin, onSelectPin, 
     const timer = setInterval(() => load() && clearInterval(timer), 50);
     return () => clearInterval(timer);
   }, [sceneJson]);
+
+  // Baked maps: upload each texture set once, assign after every scene load.
+  const [texSeq, setTexSeq] = useState(0);
+  const [texState, setTexState] = useState<string | null>(null);
+  const loading = useRef<Map<string, Promise<void>>>(new Map());
+  useEffect(() => {
+    const vp = vpRef.current;
+    if (!vp || !textures) return;
+    let live = true;
+    const keys = [...new Set(textures.index.entries.map((e) => e.key))];
+    let done = 0;
+    const one = (key: string) => {
+      if (vp.has_texture(key)) return Promise.resolve();
+      let p = loading.current.get(key);
+      if (!p) {
+        p = (async () => {
+          const [a, n, o] = await Promise.all(
+            (["albedo", "normal", "orm"] as const).map(async (k) => decodePng(await textures.load(key, k))),
+          );
+          vp.upload_texture(key, a.size, a.data, n.data, o.data);
+        })().finally(() => loading.current.delete(key));
+        loading.current.set(key, p);
+      }
+      return p;
+    };
+    (async () => {
+      for (const key of keys) {
+        if (!live) return;
+        try {
+          await one(key);
+        } catch (e) {
+          console.warn("texture", key, e);
+        }
+        done++;
+        if (live) setTexState(done < keys.length ? `Loading textures ${done}/${keys.length}` : null);
+        for (const e of textures.index.entries) if (e.key === key) vp.assign_texture(e.node, e.surface, key);
+        dirty.current = true;
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [texSeq, textures]);
 
   // Keep pin labels and the selection marker glued to their spots.
   const placeOverlays = () => {
@@ -344,7 +406,7 @@ export function Viewport({ sceneJson, pins = [], focus, onDropPin, onSelectPin, 
       )}
       <div className="vp-status muted small">
         {info.backend && `${info.backend === "Gl" ? "WebGL2" : "WebGPU"} · `}
-        {info.triangles.toLocaleString()} triangles · drag: orbit · right-drag or Shift-drag: pan · wheel: zoom · click: select a
+        {info.triangles.toLocaleString()} triangles{texState ? ` · ${texState}` : ""} · drag: orbit · right-drag or Shift-drag: pan · wheel: zoom · click: select a
         spot · double-click: fit
       </div>
       {error && <div className="vp-error">{error}</div>}

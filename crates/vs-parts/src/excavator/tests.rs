@@ -14,6 +14,44 @@ fn idx(s: &Scene, name: &str) -> usize {
         .unwrap_or_else(|| panic!("no node {name}"))
 }
 
+/// The cab controls move without touching the console, seat or each other.
+#[test]
+fn cab_controls_move_freely() {
+    let s = default_scene();
+    let interior = idx(&s, "cab_interior");
+    for name in [
+        "joystick_left_side",
+        "joystick_right_side",
+        "travel_lever_left",
+        "travel_lever_right",
+        "safety_lever",
+    ] {
+        let node = idx(&s, name);
+        let driver = if name.ends_with("_side") {
+            s.nodes[node].parent.unwrap()
+        } else {
+            node
+        };
+        for v in [-0.3f32, 0.0, 0.3] {
+            let mut pose = s.default_pose();
+            pose[driver] = if name == "safety_lever" {
+                v.abs() * 3.0
+            } else {
+                v
+            };
+            if name.ends_with("_side") {
+                pose[node] = v;
+            }
+            let hit = s.interference(&pose, node, interior, None, 0.0);
+            assert!(
+                hit.is_empty(),
+                "{name} at {v} clips the interior: {:?}",
+                &hit[..hit.len().min(3)]
+            );
+        }
+    }
+}
+
 #[test]
 fn builds_a_valid_jointed_machine() {
     let s = default_scene();
@@ -22,7 +60,21 @@ fn builds_a_valid_jointed_machine() {
     names.sort();
     assert_eq!(
         names,
-        ["boom", "bucket", "stick", "swing", "track_l", "track_r"]
+        [
+            "boom",
+            "bucket",
+            "joystick_left",
+            "joystick_left_side",
+            "joystick_right",
+            "joystick_right_side",
+            "safety_lever",
+            "stick",
+            "swing",
+            "track_l",
+            "track_r",
+            "travel_lever_left",
+            "travel_lever_right"
+        ]
     );
     assert_eq!(
         s.nodes.iter().filter(|n| n.name.ends_with("_rod")).count(),

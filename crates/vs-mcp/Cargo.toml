@@ -24,6 +24,7 @@ vs-research.workspace = true
 vs-build.workspace = true
 vs-scene.workspace = true
 vs-render.workspace = true
+vs-texture.workspace = true
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }
 reqwest = { version = "0.13", default-features = false, features = ["native-tls", "json", "http2", "blocking"] }
 chrono.workspace = true
