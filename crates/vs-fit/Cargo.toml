@@ -1,0 +1,12 @@
+[package]
+name = "vs-fit"
+version = "0.1.0"
+description = "Photo matching: camera solve from key points, machine masks, silhouette and key-point scores, overlays."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+glam.workspace = true
+nalgebra = "0.35"
+serde.workspace = true

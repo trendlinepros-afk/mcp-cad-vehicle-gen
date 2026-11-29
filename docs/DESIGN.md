@@ -42,6 +42,7 @@ A Windows desktop app for building game-ready vehicle and machine models from ph
 - **Renderer:** wgpu PBR viewport for interaction, with studio lighting matching our catalog photos; a GPU path-traced pass for compare views and catalog renders.
 - **Vision:** Claude vision for spec extraction and comparison, plus local models in Rust via ONNX Runtime (`ort`): a SAM-class segmentation model for silhouettes, a key-point camera solver, linear-space colour sampling.
 - **AI chat:** default model Claude Opus 5.5 (`claude-opus-5-5`), adaptive thinking, streaming, tool use against the same MCP tools. Under the chat box sits a model dropdown listing every Claude model available to the API key, filled live from the Anthropic Models API (so new models appear automatically) with Opus 5.5 pre-selected and remembered per project. The owner's API key lives in the Windows credential store.
+- **Machinery knowledge base:** built into the app (`knowledge/` articles plus `crates/vs-knowledge`). It covers how heavy equipment really works and what its parts look like: hydraulics (pumps, valves, cylinders, motors, hoses), joints and linkages (closed loops, which joints are driven and which are passive), engines and aftertreatment, drivetrains, tracks, tyres, cabs, access and safety parts, fabrication, wear and weathering, branding removal, and every machine type. It also holds machine-class data (kinematic chains, required assemblies, typical proportions by operating weight) and engineering calculators (cylinder force and speed, hydraulic power, engine torque, ground pressure, travel speed). Claude reads it in the chat and over MCP. Generators and checks use the data and calculators, so models obey real mechanics: cylinder strokes must fit, forces must match spec sheets, and every moving joint gets hoses.
 - **MCP server:** built into the app in Rust (stdio and local HTTP with a per-install token), so Claude Code or Claude Desktop drives it exactly like the built-in chat.
 - **Storage:** a project folder per machine: spec JSON, parameter tree, photos, versions (git-friendly text with content-hashed binary caches), exports. Autosave every change, crash recovery, and full undo history kept on disk.
 
@@ -56,6 +57,7 @@ All actions the UI can do are MCP tools, so an outside agent and the built-in ch
 - `motion.set(joint, value)`, `checks.run(['clearance','budget','branding','mirrors','pivots'])`
 - `material.set(part, base_color, roughness, wear_rule)`
 - `history.undo` / `redo` / `list`, `export.unreal(target_dir)`, `export.catalog_photos`
+- `knowledge.search(query)`, `knowledge.article(id)`, `knowledge.class(id)` (kinematic chain, required assemblies), `knowledge.typical(class, weight)`, `calc.*` (cylinder, hydraulic power, torque, ground pressure, travel speed)
 
 Every tool returns structured JSON plus, where useful, an image, so Claude can see and measure each step.
 

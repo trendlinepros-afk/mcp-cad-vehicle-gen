@@ -82,5 +82,16 @@ export const api = {
   machinePresets: () => invoke<{ name: string; machine: MachineDoc }[]>("machine_presets"),
   loadMachine: (path: string) => invoke<MachineDoc | null>("load_machine", { path }),
   saveMachine: (path: string, machine: MachineDoc) => invoke<void>("save_machine", { path, machine }),
+  knowledgeIndex: () => invoke<{ id: string; title: string; summary: string }[]>("knowledge_index"),
+  knowledgeSearch: (query: string) =>
+    invoke<{ id: string; title: string; summary: string; score: number; excerpt: string }[]>("knowledge_search", { query }),
+  knowledgeArticle: (id: string) => invoke<{ id: string; title: string; summary: string; body: string; tags: string[] }>("knowledge_article", { id }),
+  calcCylinder: (boreMm: number, rodMm: number, pressureMpa: number, flowLpm: number) =>
+    invoke<{ push_kn: number; pull_kn: number; extend_m_s: number; retract_m_s: number; hydraulic_kw: number }>("calc_cylinder", {
+      boreMm,
+      rodMm,
+      pressureMpa,
+      flowLpm,
+    }),
   buildScene: (machine: MachineDoc) => invoke<BuildResult>("build_scene", { machine }),
 };

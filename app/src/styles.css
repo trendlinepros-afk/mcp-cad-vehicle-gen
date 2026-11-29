@@ -83,3 +83,16 @@ button:disabled { opacity: 0.5; cursor: default; }
 .prop.check { grid-template-columns: 1fr 20px; }
 .prop.preset { grid-template-columns: 1fr 1.4fr; margin-bottom: 10px; }
 .vp-joints label { grid-template-columns: 56px 130px 44px !important; }
+
+/* Knowledge base */
+.main:has(.knowledge) { padding: 0; overflow: hidden; }
+.knowledge { display: grid; grid-template-columns: 320px 1fr; height: 100%; }
+.kb-nav { overflow-y: auto; padding: 14px; border-right: 1px solid #262f3d; display: flex; flex-direction: column; gap: 4px; }
+.kb-nav h4 { margin: 12px 0 4px; text-transform: capitalize; font-size: 12px; }
+.kb-nav input { margin-bottom: 8px; }
+.kb-article { overflow-y: auto; padding: 24px 40px; max-width: 900px; line-height: 1.55; }
+.md table { border-collapse: collapse; margin: 10px 0; font-size: 13px; }
+.md th, .md td { border: 1px solid #36404f; padding: 4px 8px; text-align: left; }
+.md h3 { margin-top: 22px; color: var(--accent); }
+.calc { margin-top: 16px; border: 1px solid #2c3544; border-radius: 6px; padding: 6px 10px 10px; }
+.calc .prop { grid-template-columns: 1fr 90px 40px; }

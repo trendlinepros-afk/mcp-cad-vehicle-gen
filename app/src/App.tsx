@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, MACHINE_CLASSES, type AppInfo, type Field, type MachineClass, type Project, type ProjectList } from "./api";
 import { UpdateBanner } from "./Updater";
 import { Workspace } from "./Workspace";
+import { Knowledge } from "./Knowledge";
 
 function classLabel(c: MachineClass) {
   return MACHINE_CLASSES.find((m) => m.value === c)?.label ?? c;
@@ -11,6 +12,7 @@ export default function App() {
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [list, setList] = useState<ProjectList>({ projects: [], broken: [] });
   const [selected, setSelected] = useState<string | null>(null);
+  const [showKnowledge, setShowKnowledge] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [machineClass, setMachineClass] = useState<MachineClass>("excavator");
@@ -80,7 +82,10 @@ export default function App() {
             <button
               key={p.path}
               className={p.path === selected ? "project active" : "project"}
-              onClick={() => setSelected(p.path)}
+              onClick={() => {
+                setSelected(p.path);
+                setShowKnowledge(false);
+              }}
             >
               <span>{p.meta.name}</span>
               <span className="muted">{classLabel(p.meta.machine_class)}</span>
@@ -94,6 +99,10 @@ export default function App() {
           ))}
         </nav>
 
+        <button className={showKnowledge ? "project active" : "project"} onClick={() => setShowKnowledge(true)}>
+          <span>Knowledge base</span>
+          <span className="muted">machines · hydraulics · engines</span>
+        </button>
         {info && <footer className="muted small">Projects folder: {info.projects_root}</footer>}
       </aside>
 
@@ -103,7 +112,9 @@ export default function App() {
             {error}
           </div>
         )}
-        {current ? (
+        {showKnowledge ? (
+          <Knowledge />
+        ) : current ? (
           <Workspace key={current.path} project={current} fields={fields} />
         ) : (
           <div className="empty">
