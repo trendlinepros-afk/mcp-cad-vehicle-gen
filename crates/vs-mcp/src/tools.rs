@@ -86,7 +86,7 @@ pub fn list() -> Vec<Value> {
         tool("use_preset", "Excavators: start from a class preset (see machine_fields).", json!({ "project": p, "preset": { "type": "string" } }), &["project", "preset"]),
         tool(
             "set_custom_machine",
-            "Any equipment: replace the project's machine with a custom assembly of CAD parts. Parts: box{size}, cylinder{radius,length,axis}, sphere{radius}, extrude{points,thickness,axis}, tube{from,to,radius}; each with position, rotation_deg, material, fillet (edge radius), optional parent (listed earlier) and optional hinge{axis,min_deg,max_deg,default_deg} for moving parts. Materials: name, color (sRGB 0-1), roughness, metallic, opacity, wear. Metres, X forward, Y left, Z up.",
+            "Any equipment: replace the project's machine with a custom assembly of CAD parts. Parts: box{size}, cylinder{radius,length,axis}, sphere{radius}, extrude{points,thickness,axis}, tube{from,to,radius}; each with position, rotation_deg, material, fillet (edge radius), optional parent (listed earlier), optional hinge{axis,min_deg,max_deg,default_deg} for moving parts, and contacts[{with, kind: pin{point,radius} | slides | meshes}] for real-life overlaps only. HARD RULES checked on every save: no part may pass through another at rest or at any hinge limit (hinge ranges are stopped where parts would meet), and every piece must touch the machine the way the real part is fastened (brackets, bolts, welds, hinge pins reaching the frame); a model that breaks them is refused. Materials: name, color (sRGB 0-1), roughness, metallic, opacity, wear. Metres, X forward, Y left, Z up.",
             json!({ "project": p, "machine": { "type": "object", "properties": { "materials": { "type": "array" }, "parts": { "type": "array" } }, "required": ["materials", "parts"] } }),
             &["project", "machine"],
         ),
@@ -118,6 +118,12 @@ pub fn list() -> Vec<Value> {
                             "chips": { "type": "number" }, "rust": { "type": "number" }, "dust": { "type": "number" },
                             "mud": { "type": "number" }, "fade": { "type": "number" }, "streaks": { "type": "number" } } }
                     }, "required": ["name"] } } }),
+            &["project"],
+        ),
+        tool(
+            "check_rules",
+            "Check the hard build rules on the current model: no part passes through another (at rest or at any joint limit) and every piece is attached to the machine like the real part. Every save already enforces them; use this to see where the model stands.",
+            json!({ "project": p }),
             &["project"],
         ),
         tool(
@@ -280,16 +286,39 @@ impl Server {
     }
 
     /// Validate by building, then save; the app picks the change up live.
+    /// Validate by building and checking the hard build rules, then save;
+    /// the app picks the change up live. A model that breaks a rule (parts
+    /// clipping, pieces not attached) is refused with what to fix.
     fn save_machine(&mut self, p: &mut Project, m: &Machine) -> Result<String, String> {
         let (scene, kernel) = self.build(m)?;
+        let scene: vs_scene::Scene = serde_json::from_str(&scene).map_err(|e| e.to_string())?;
+        let v = vs_scene::rules::check(&scene, &Default::default());
+        if !v.is_empty() {
+            return Err(format!(
+                "Not saved: the model breaks the hard build rules.\n{}\nFix every one, then save again: move or resize parts so nothing passes through anything else, attach every piece the way the real part is fastened (bracket, bolt, weld, hinge pin reaching the frame), and declare only real-life overlaps as contacts (a pin through a lug, a rod in its barrel, meshing links).",
+                vs_scene::rules::report(&v)
+            ));
+        }
         vs_project::write_json(&p.path.join(MACHINE_FILE), m).map_err(|e| e.to_string())?;
         p.touch().map_err(|e| e.to_string())?;
-        let scene: vs_scene::Scene = serde_json::from_str(&scene).map_err(|e| e.to_string())?;
+        let limits: Vec<String> = scene
+            .joints()
+            .iter()
+            .map(|j| {
+                format!(
+                    "{} {:.0}..{:.0}",
+                    j.name,
+                    j.min.to_degrees(),
+                    j.max.to_degrees()
+                )
+            })
+            .collect();
         Ok(format!(
-            "Saved. Built on {kernel}: {} parts, {} triangles, {} moving joints.",
+            "Saved. Passes the build rules (no clipping, everything attached). Built on {kernel}: {} parts, {} triangles, {} moving joints. Joint ranges (stopped before parts meet): {}.",
             scene.nodes.len(),
             scene.triangle_count(),
-            scene.joints().len()
+            scene.joints().len(),
+            limits.join(", ")
         ))
     }
 
@@ -641,6 +670,12 @@ impl Server {
             }
             "render_view" => self.render(args),
             "compare_photo" => self.compare_photo(args),
+            "check_rules" => {
+                let p = self.project(args)?;
+                let prepared = self.build_scene(&p)?;
+                let v = vs_scene::rules::check(&prepared.scene, &Default::default());
+                Ok(text(vs_scene::rules::report(&v)))
+            }
             "search_textures" => {
                 let lib = self.library();
                 let hits = lib.search(

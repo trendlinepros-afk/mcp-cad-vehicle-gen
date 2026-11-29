@@ -253,3 +253,16 @@ button:disabled { opacity: 0.5; cursor: default; }
 .progress { position: relative; height: 18px; background: #0e1013; border-radius: 4px; overflow: hidden; margin-bottom: 8px; }
 .progress > div { position: absolute; inset: 0 auto 0 0; background: #3e7a45; transition: width 0.3s; }
 .progress > span { position: relative; padding-left: 8px; line-height: 18px; }
+
+/* Hard build rules */
+.rules-badge { padding: 3px 10px; font-size: 12px; border-radius: 999px; }
+.rules-badge.ok { background: #1f3a22; border-color: #3e7a45; color: #b8e6bd; }
+.rules-badge.bad { background: #4a1f1d; border-color: var(--danger); color: #ffd2cf; font-weight: 600; }
+.rules-panel { border: 1px solid var(--danger); background: #2a1615; border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.rules-panel ul { margin: 0; padding-left: 4px; list-style: none; display: flex; flex-direction: column; gap: 3px; max-height: 160px; overflow-y: auto; }
+.rules-panel .tag.no_clipping { background: #5a1f1c; color: #fff; }
+.rules-panel .tag.must_attach { background: #5a3e0a; color: #fff; }
+.rules-panel button { align-self: flex-start; }
+
+/* Credit usage (top right) */
+.credits { font-variant-numeric: tabular-nums; font-weight: 600; padding: 3px 10px; border: 1px solid #36404f; border-radius: 999px; background: var(--panel-2); cursor: help; white-space: nowrap; }

@@ -9,6 +9,8 @@
 use glam::{Mat4, Quat, Vec3};
 use serde::{Deserialize, Serialize};
 
+pub mod bvh;
+pub mod rules;
 pub mod texture;
 
 /// Physically based material, linear-space colour.
@@ -287,6 +289,10 @@ pub struct Scene {
     /// factory finish, with no weathering.
     #[serde(default)]
     pub textured: bool,
+    /// Real-life overlaps between parts (pins, rods in barrels, meshing
+    /// links): the only overlaps the no-clipping rule allows besides joints.
+    #[serde(default)]
+    pub contacts: Vec<rules::Contact>,
 }
 
 fn working() -> f32 {
@@ -745,6 +751,7 @@ mod tests {
             hoses: vec![],
             condition: 0.35,
             textured: false,
+            contacts: vec![],
             materials: vec![Material {
                 name: "paint".into(),
                 base_color: [1.0, 0.5, 0.0],

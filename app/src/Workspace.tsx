@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, type BakeIndex, type Field, type MachineDoc, type Pin, type PickHit, type PinView, type Project } from "./api";
+import { api, type BakeIndex, type UsageSummary, type Violation, type Field, type MachineDoc, type Pin, type PickHit, type PinView, type Project } from "./api";
 import { Chat } from "./Chat";
 import { Photos, addImages, clipboardImages } from "./Photos";
 import { Pins } from "./Pins";
@@ -35,6 +35,9 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
   const [notice, setNotice] = useState<string | null>(null);
   const [bake, setBake] = useState<BakeIndex | null>(null);
   const [bakeStale, setBakeStale] = useState(false);
+  const [violations, setViolations] = useState<Violation[]>([]);
+  const [usage, setUsage] = useState<UsageSummary | null>(null);
+  const [showRules, setShowRules] = useState(false);
   const textures = useMemo(
     () =>
       bake
@@ -56,6 +59,7 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
     api.listPhotos(project.path).then((p) => setPhotoCount(p.length));
     api.loadTexture(project.path).then((t) => setTextured(!!t));
     api.apiKeyStatus().then(setHasKey);
+    api.projectUsage(project.path).then(setUsage).catch(() => {});
   }, [project.path, version, texVersion]);
 
   const dropPin = async (hit: PickHit, note: string, view: PinView) => {
@@ -126,6 +130,7 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
         setSceneJson(r.scene);
         setBake(r.textures);
         setBakeStale(r.bake_stale);
+        setViolations(r.violations ?? []);
         setKernel({ name: r.kernel, problem: r.worker_problem });
         setProblem(null);
       })
@@ -188,9 +193,34 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
             </button>
           ))}
         </nav>
+        {machine && sceneJson && (
+          <button
+            className={`rules-badge ${violations.length ? "bad" : "ok"}`}
+            onClick={() => setShowRules((v) => !v)}
+            title="Hard build rules: no clipping, every part attached like the real machine"
+          >
+            {violations.length ? `${violations.length} rule violation${violations.length === 1 ? "" : "s"}` : "Rules pass"}
+          </button>
+        )}
         <span className="kernel muted small" title={kernel.problem ?? ""}>
           {kernel.name && (kernel.name === "preview" ? "Preview geometry" : `CAD: ${kernel.name}`)}
           {kernel.problem && " ⚠"}
+        </span>
+        <span
+          className="credits"
+          title={
+            usage
+              ? "Claude API usage for this machine (list prices)\n" +
+                Object.entries(usage.by_source)
+                  .map(([k, v]) => k + ": $" + v.toFixed(2))
+                  .join("\n") +
+                "\n" + usage.requests + " requests, " + Math.round(usage.input_tokens / 1000) + "k tokens in, " +
+                Math.round(usage.output_tokens / 1000) + "k out, " + usage.web_searches + " web searches" +
+                "\nWork done by Claude over MCP (Claude Desktop / Claude Code) is on your Claude plan and isn't counted here."
+              : "Claude API usage for this machine"
+          }
+        >
+          <span className="muted small">Credits</span> ${(usage?.total_usd ?? 0).toFixed(2)}
         </span>
         <span className={`save ${saveState}`}>
           {{ saved: "Saved", saving: "Saving…", unsaved: "Editing…", error: "Not saved" }[saveState]}
@@ -249,6 +279,32 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
             />
           </Viewport>
           {problem && <div className="error" onClick={() => setProblem(null)}>{problem}</div>}
+          {showRules && violations.length > 0 && (
+            <div className="rules-panel">
+              <div className="row">
+                <strong>Build rules broken</strong>
+                <span className="muted small">No part may pass through another; every piece must attach like the real machine. Baking and export stay locked until these are fixed.</span>
+              </div>
+              <ul>
+                {violations.slice(0, 12).map((v, i) => (
+                  <li key={i} className="small">
+                    <span className={`tag ${v.rule}`}>{v.rule === "no_clipping" ? "clipping" : "floating"}</span> {v.message}
+                  </li>
+                ))}
+                {violations.length > 12 && <li className="muted small">…and {violations.length - 12} more</li>}
+              </ul>
+              <button
+                className="primary"
+                onClick={() =>
+                  ask(
+                    "The model breaks the hard build rules. Run check_rules, then fix every violation the way the real machine is built (move or resize parts so nothing passes through anything else; attach every piece with its real bracket, bolt, weld or hinge pin; declare only real-life overlaps as contacts). Save, and check again until all rules pass.",
+                  )
+                }
+              >
+                Have Claude fix these
+              </button>
+            </div>
+          )}
           {notice && <div className="notice" onClick={() => setNotice(null)}>{notice}</div>}
         </div>
         <aside className="ws-side">
@@ -296,6 +352,7 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
                 onAsk={ask}
                 bake={bake}
                 bakeStale={bakeStale}
+                blocked={violations.length > 0}
                 onBaked={async () => {
                   lastStamp.current = await api.projectStamp(project.path);
                   setTexVersion((v) => v + 1);

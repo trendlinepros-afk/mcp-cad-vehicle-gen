@@ -19,6 +19,7 @@
 pub mod chat;
 pub mod photos;
 pub mod pins;
+pub mod usage;
 
 use std::fs;
 use std::io::Write;

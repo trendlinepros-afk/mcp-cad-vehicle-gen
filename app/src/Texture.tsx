@@ -106,6 +106,7 @@ export function Texture({
   bake,
   bakeStale,
   onBaked,
+  blocked,
 }: {
   path: string;
   sceneJson: string | null;
@@ -115,6 +116,8 @@ export function Texture({
   bake: BakeIndex | null;
   bakeStale: boolean;
   onBaked: () => void;
+  /** Build rules broken: baking and export are locked. */
+  blocked: boolean;
 }) {
   const [tex, setTex] = useState<TextureSet | null>(null);
   const [sel, setSel] = useState<string>("");
@@ -236,10 +239,10 @@ export function Texture({
           <button className="primary" onClick={() => onAsk("Run the texture step: study the photos (including the cab interior), set each material's colour, finish, scanned library texture and weathering to match them, then bake_textures and render to check.")}>
             Texture from photos with Claude
           </button>
-          <button className={bake ? "" : "primary"} onClick={runBake} disabled={!!baking}>
+          <button className={bake ? "" : "primary"} onClick={runBake} disabled={!!baking || blocked} title={blocked ? "Fix the build rule violations first" : ""}>
             {baking ? "Baking…" : bake ? "Bake again" : "Bake textures"}
           </button>
-          <button onClick={runExport} disabled={!!baking} title="glTF binary with hierarchy, joints and baked maps">
+          <button onClick={runExport} disabled={!!baking || blocked} title={blocked ? "Fix the build rule violations first" : "glTF binary with hierarchy, joints and baked maps"}>
             Export for Unreal
           </button>
           {!tex && <button onClick={start}>Set by hand</button>}

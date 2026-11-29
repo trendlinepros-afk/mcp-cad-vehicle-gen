@@ -17,7 +17,11 @@ pub fn handrail<K: Kernel>(
 ) -> BuildResult<()> {
     const R: f64 = 0.021;
     for p in points {
-        nb.add(material, tube(k, *p, [p[0], p[1], p[2] + 1.0], R)?);
+        // Posts are welded into the deck: they start a little inside it.
+        nb.add(
+            material,
+            tube(k, [p[0], p[1], p[2] - 0.1], [p[0], p[1], p[2] + 1.0], R)?,
+        );
         nb.add(material, ball(k, [p[0], p[1], p[2] + 1.0], R * 1.15)?);
     }
     for w in points.windows(2) {
@@ -428,7 +432,11 @@ pub fn hydraulic_cylinder<K: Kernel>(
     // Barrel reaches almost to the rod eye when fully retracted; the rod
     // covers the rest of the longest stroke plus its overlap inside.
     let barrel_len = (d_min - rr * 2.2).max(r * 4.0);
-    let rod_len = (d_max - barrel_len + r * 1.5).clamp(r * 3.0, barrel_len);
+    // Fully retracted, the rod's inner end stays inside the barrel (never
+    // out through the base cap).
+    let rod_len = (d_max - barrel_len + r * 1.5)
+        .clamp(r * 3.0, barrel_len)
+        .min(d_min - r * 1.6);
     let to_f32 = |v: [f64; 3]| v.map(|x| x as f32);
     let k = &mut *ctx.k;
 
@@ -446,7 +454,8 @@ pub fn hydraulic_cylinder<K: Kernel>(
     barrel.add(bm, pin_y(k, 0.0, 0.0, -r * 0.85, r * 1.7, r * 1.05)?);
     barrel.add(
         spec.fitting_material,
-        pin_y(k, 0.0, 0.0, -r * 1.05, r * 2.1, r * 0.42)?,
+        // Base pin long enough to pass through both mounting lugs.
+        pin_y(k, 0.0, 0.0, -r * 1.62, r * 3.24, r * 0.42)?,
     );
     barrel.add(bm, rod_x(k, r * 0.6, 0.0, r * 0.9, r * 1.08)?);
     barrel.add(bm, rod_x(k, r * 1.4, 0.0, barrel_len - r * 1.4, r)?);
@@ -525,6 +534,33 @@ pub fn hydraulic_cylinder<K: Kernel>(
         point: to_f32(port(x)),
         dir: [0.0, 0.0, 1.0],
     };
+    // Each end's eye and cap sit in their mounting lugs on the pin.
+    let (a_name, b_name) = (
+        ctx.nodes[spec.a.0].name.clone(),
+        ctx.nodes[spec.b.0].name.clone(),
+    );
+    ctx.contact(
+        &format!("{}_barrel", spec.name),
+        &a_name,
+        vs_scene::rules::ContactKind::Pin {
+            point: [0.0; 3],
+            radius: (r * 2.4) as f32,
+        },
+    );
+    ctx.contact(
+        &format!("{}_rod", spec.name),
+        &b_name,
+        vs_scene::rules::ContactKind::Pin {
+            point: [0.0; 3],
+            radius: (rr * 2.4) as f32,
+        },
+    );
+    // The rod slides in the barrel: their overlap is real.
+    ctx.contact(
+        &format!("{}_barrel", spec.name),
+        &format!("{}_rod", spec.name),
+        vs_scene::rules::ContactKind::Slides,
+    );
     Ok(CylinderNodes {
         barrel,
         rod,
