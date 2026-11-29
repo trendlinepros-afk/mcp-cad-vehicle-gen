@@ -15,6 +15,21 @@ struct AppState {
     dll_dir: Option<PathBuf>,
     /// The tool layer the chat assistant drives (same tools as MCP).
     tools: Mutex<Option<vs_mcp::tools::Server>>,
+    /// Spec research per project: runs in the background, whatever page
+    /// the user is on.
+    research: Mutex<std::collections::HashMap<PathBuf, ResearchJob>>,
+}
+
+/// A project's spec research: running, or how the last run ended.
+#[derive(Clone, Serialize)]
+struct ResearchJob {
+    path: PathBuf,
+    running: bool,
+    /// Seconds since the Unix epoch.
+    started: u64,
+    /// Result summary or error, once finished.
+    message: Option<String>,
+    failed: bool,
 }
 
 #[derive(Serialize)]
@@ -226,7 +241,73 @@ struct ResearchResult {
     photos_skipped: usize,
 }
 
+/// Start researching the project's make and model in the background (or
+/// report the run already going). Emits `research-status` when it starts
+/// and when it ends; switching pages doesn't stop it.
 #[tauri::command]
+fn start_research(app: tauri::AppHandle, path: PathBuf) -> Result<ResearchJob, String> {
+    use tauri::Emitter;
+    let state = app.state::<AppState>();
+    let job = {
+        let mut jobs = state
+            .research
+            .lock()
+            .map_err(|_| "research state poisoned")?;
+        if let Some(j) = jobs.get(&path).filter(|j| j.running) {
+            return Ok(j.clone());
+        }
+        let job = ResearchJob {
+            path: path.clone(),
+            running: true,
+            started: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0),
+            message: None,
+            failed: false,
+        };
+        jobs.insert(path.clone(), job.clone());
+        job
+    };
+    let _ = app.emit("research-status", job.clone());
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let result = research_spec(path.clone()).await;
+        let state = handle.state::<AppState>();
+        let done = {
+            let Ok(mut jobs) = state.research.lock() else {
+                return;
+            };
+            let Some(j) = jobs.get_mut(&path) else { return };
+            j.running = false;
+            match result {
+                Ok(r) => {
+                    let n = r.photos_saved.len();
+                    j.message = Some(format!(
+                        "Found {} values and {n} reference photo{}{}. Claude uses it when designing the model.",
+                        r.spec.values.len(),
+                        if n == 1 { "" } else { "s" },
+                        if n < 5 { " (fewer than 5 usable: paste or browse more in Photos)" } else { "" },
+                    ));
+                }
+                Err(e) => {
+                    j.failed = true;
+                    j.message = Some(e);
+                }
+            }
+            j.clone()
+        };
+        let _ = handle.emit("research-status", done);
+    });
+    Ok(job)
+}
+
+/// The project's research run, if one was started this session.
+#[tauri::command]
+fn research_status(state: tauri::State<'_, AppState>, path: PathBuf) -> Option<ResearchJob> {
+    state.research.lock().ok()?.get(&path).cloned()
+}
+
 async fn research_spec(path: PathBuf) -> Result<ResearchResult, String> {
     let project = Project::open(&path).map_err(|e| e.to_string())?;
     let (Some(make), Some(model)) = (project.meta.make.clone(), project.meta.model.clone()) else {
@@ -832,6 +913,7 @@ pub fn run() {
                 worker: Mutex::new(vs_build::Worker::new(dll_dir.clone())),
                 dll_dir,
                 tools: Mutex::new(None),
+                research: Mutex::new(Default::default()),
             });
             Ok(())
         })
@@ -843,7 +925,8 @@ pub fn run() {
             set_identity,
             api_key_status,
             set_api_key,
-            research_spec,
+            start_research,
+            research_status,
             load_spec,
             project_stamp,
             mcp_info,

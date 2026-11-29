@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, type BakeIndex, type UsageSummary, type Violation, type Field, type MachineDoc, type Pin, type PickHit, type PinView, type Project } from "./api";
+import { listen } from "@tauri-apps/api/event";
+import { api, type BakeIndex, type ResearchJob, type UsageSummary, type Violation, type Field, type MachineDoc, type Pin, type PickHit, type PinView, type Project } from "./api";
 import { Chat } from "./Chat";
 import { Photos, addImages, clipboardImages } from "./Photos";
 import { Pins } from "./Pins";
@@ -47,6 +48,23 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
   );
 
   const ask = (text: string) => setRequest({ text, key: Date.now() });
+  // Spec research runs in the background: track it here so it survives
+  // switching pages, and pick up its photos and spec when it ends.
+  const [research, setResearch] = useState<ResearchJob | null>(null);
+  useEffect(() => {
+    api.researchStatus(project.path).then(setResearch).catch(() => {});
+    const un = listen<ResearchJob>("research-status", (e) => {
+      if (e.payload.path !== project.path) return;
+      setResearch(e.payload);
+      if (!e.payload.running) {
+        changed();
+        api.listPhotos(project.path).then((p) => setPhotoCount(p.length));
+      }
+    });
+    return () => {
+      un.then((f) => f());
+    };
+  }, [project.path]);
   const changed = async () => {
     lastStamp.current = await api.projectStamp(project.path);
     setVersion((v) => v + 1);
@@ -208,6 +226,11 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
           {kernel.name && (kernel.name === "preview" ? "Preview geometry" : `CAD: ${kernel.name}`)}
           {kernel.problem && " ⚠"}
         </span>
+        {research?.running && (
+          <button className="researching" onClick={() => setTab("model")} title="Spec research is running in the background">
+            Researching…
+          </button>
+        )}
         <span
           className="credits"
           title={
@@ -363,7 +386,7 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
             )}
             {tab === "model" && (
               <>
-                <Research project={project} onChanged={changed} specVersion={version} />
+                <Research project={project} specVersion={version} job={research} onStarted={setResearch} />
                 {machine?.family === "excavator" && (
                   <Properties
                     fields={fields[machine.family] ?? []}
