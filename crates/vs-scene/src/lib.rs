@@ -52,6 +52,102 @@ pub enum Joint {
         target: usize,
         point: [f32; 3],
     },
+    /// A user/game input with no motion of its own, such as track travel in
+    /// metres. Other joints (`Spin`, `OnPath`) follow its value.
+    Drive {
+        min: f32,
+        max: f32,
+        default: f32,
+    },
+    /// Spins about `axis` by `ratio` radians per unit of the `drive` node's
+    /// value: sprockets, idlers and rollers turning with the track.
+    Spin {
+        drive: usize,
+        axis: [f32; 3],
+        ratio: f32,
+    },
+    /// Rides along closed path `path` (in the parent frame) at arc length
+    /// `offset` + the `drive` value: track shoes. +X follows the path and +Z
+    /// points away from the loop.
+    OnPath {
+        path: usize,
+        drive: usize,
+        offset: f32,
+    },
+    /// Closes a two-bar linkage: turns about the parent's Y axis so that the
+    /// point (`length`, 0, 0) lies `reach` away from `point` in node
+    /// `target`'s frame (the bucket side links meeting the H-link).
+    /// `flip` picks which of the two solutions to use.
+    Reach {
+        target: usize,
+        point: [f32; 3],
+        length: f32,
+        reach: f32,
+        flip: bool,
+    },
+}
+
+/// A closed loop in a parent frame's XZ plane, at fixed Y (a track's pitch line).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TrackPath {
+    /// Loop points (x, z), in travel order.
+    pub points: Vec<[f32; 2]>,
+    pub y: f32,
+}
+
+impl TrackPath {
+    pub fn length(&self) -> f32 {
+        let n = self.points.len();
+        (0..n)
+            .map(|i| {
+                let (a, b) = (self.points[i], self.points[(i + 1) % n]);
+                ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt()
+            })
+            .sum()
+    }
+
+    /// Position (x, z) and unit tangent at arc length `s` (wraps around).
+    pub fn sample(&self, s: f32) -> ([f32; 2], [f32; 2]) {
+        let n = self.points.len();
+        let total = self.length().max(1e-6);
+        let mut s = s.rem_euclid(total);
+        for i in 0..n {
+            let (a, b) = (self.points[i], self.points[(i + 1) % n]);
+            let d = [b[0] - a[0], b[1] - a[1]];
+            let l = (d[0] * d[0] + d[1] * d[1]).sqrt();
+            if s <= l || i == n - 1 {
+                let t = if l > 0.0 { (s / l).min(1.0) } else { 0.0 };
+                let tangent = if l > 0.0 {
+                    [d[0] / l, d[1] / l]
+                } else {
+                    [1.0, 0.0]
+                };
+                return ([a[0] + d[0] * t, a[1] + d[1] * t], tangent);
+            }
+            s -= l;
+        }
+        (self.points[0], [1.0, 0.0])
+    }
+}
+
+/// One end of a hose: a point on a node, and the direction the hose leaves in.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Anchor {
+    pub node: usize,
+    pub point: [f32; 3],
+    pub dir: [f32; 3],
+}
+
+/// A flexible hydraulic hose between two moving parts. Its shape is
+/// recomputed for every pose (a smooth curve leaving each end along `dir`),
+/// so it bends with the machine; export writes it as a spline.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Hose {
+    pub name: String,
+    pub a: Anchor,
+    pub b: Anchor,
+    pub radius: f32,
+    pub material: usize,
 }
 
 /// A mesh drawn with one material, in its node's frame.
@@ -76,6 +172,19 @@ pub struct Node {
 pub struct Scene {
     pub nodes: Vec<Node>,
     pub materials: Vec<Material>,
+    #[serde(default)]
+    pub paths: Vec<TrackPath>,
+    #[serde(default)]
+    pub hoses: Vec<Hose>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JointKind {
+    /// Radians.
+    Angle,
+    /// Metres (track travel).
+    Distance,
 }
 
 /// One movable joint, as listed for sliders and the `motion.set` tool.
@@ -83,6 +192,7 @@ pub struct Scene {
 pub struct JointInfo {
     pub node: usize,
     pub name: String,
+    pub kind: JointKind,
     pub min: f32,
     pub max: f32,
     pub default: f32,
@@ -93,17 +203,22 @@ impl Scene {
         self.nodes
             .iter()
             .enumerate()
-            .filter_map(|(i, n)| match n.joint {
-                Joint::Revolute {
-                    min, max, default, ..
-                } => Some(JointInfo {
+            .filter_map(|(i, n)| {
+                let (kind, min, max, default) = match n.joint {
+                    Joint::Revolute {
+                        min, max, default, ..
+                    } => (JointKind::Angle, min, max, default),
+                    Joint::Drive { min, max, default } => (JointKind::Distance, min, max, default),
+                    _ => return None,
+                };
+                Some(JointInfo {
                     node: i,
                     name: n.name.clone(),
+                    kind,
                     min,
                     max,
                     default,
-                }),
-                Joint::Fixed | Joint::AimY { .. } => None,
+                })
             })
             .collect()
     }
@@ -113,8 +228,8 @@ impl Scene {
         self.nodes
             .iter()
             .map(|n| match n.joint {
-                Joint::Revolute { default, .. } => default,
-                Joint::Fixed | Joint::AimY { .. } => 0.0,
+                Joint::Revolute { default, .. } | Joint::Drive { default, .. } => default,
+                _ => 0.0,
             })
             .collect()
     }
@@ -124,8 +239,50 @@ impl Scene {
     pub fn world_transforms(&self, pose: &[f32]) -> Vec<Mat4> {
         let mut out: Vec<Mat4> = Vec::with_capacity(self.nodes.len());
         for (i, n) in self.nodes.iter().enumerate() {
+            let value = |node: usize| pose.get(node).copied().unwrap_or(0.0);
             let local = match n.joint {
-                Joint::Fixed => Mat4::from_translation(Vec3::from(n.origin)),
+                Joint::Fixed | Joint::Drive { .. } => Mat4::from_translation(Vec3::from(n.origin)),
+                Joint::Spin { drive, axis, ratio } => Mat4::from_rotation_translation(
+                    Quat::from_axis_angle(Vec3::from(axis).normalize(), value(drive) * ratio),
+                    Vec3::from(n.origin),
+                ),
+                Joint::OnPath {
+                    path,
+                    drive,
+                    offset,
+                } => {
+                    let p = &self.paths[path];
+                    let ([x, z], [tx, tz]) = p.sample(offset + value(drive));
+                    Mat4::from_rotation_translation(
+                        Quat::from_rotation_y((-tz).atan2(tx)),
+                        Vec3::new(x, p.y, z) + Vec3::from(n.origin),
+                    )
+                }
+                Joint::Reach {
+                    target,
+                    point,
+                    length,
+                    reach,
+                    flip,
+                } => {
+                    let parent = n.parent.map(|p| out[p]).unwrap_or(Mat4::IDENTITY);
+                    let t = out[target].transform_point3(Vec3::from(point));
+                    let d = parent.inverse().transform_point3(t) - Vec3::from(n.origin);
+                    let dist = (d.x * d.x + d.z * d.z).sqrt().max(1e-6);
+                    let base = (-d.z).atan2(d.x);
+                    let cos = ((length * length + dist * dist - reach * reach)
+                        / (2.0 * length * dist))
+                        .clamp(-1.0, 1.0);
+                    let angle = if flip {
+                        base - cos.acos()
+                    } else {
+                        base + cos.acos()
+                    };
+                    Mat4::from_rotation_translation(
+                        Quat::from_rotation_y(angle),
+                        Vec3::from(n.origin),
+                    )
+                }
                 Joint::Revolute {
                     axis,
                     min,
@@ -213,7 +370,87 @@ impl Scene {
                 }
             }
         }
+        for h in &self.hoses {
+            if h.a.node >= self.nodes.len() || h.b.node >= self.nodes.len() {
+                return Err(format!("hose `{}`: node out of range", h.name));
+            }
+            if h.material >= self.materials.len() {
+                return Err(format!("hose `{}`: material missing", h.name));
+            }
+        }
         Ok(())
+    }
+
+    /// Centre line of a hose in world space for the given node transforms.
+    pub fn hose_curve(&self, hose: &Hose, world: &[Mat4], segments: usize) -> Vec<Vec3> {
+        let end = |a: &Anchor| {
+            let m = world[a.node];
+            (
+                m.transform_point3(Vec3::from(a.point)),
+                m.transform_vector3(Vec3::from(a.dir)).normalize_or_zero(),
+            )
+        };
+        let (p0, d0) = end(&hose.a);
+        let (p3, d3) = end(&hose.b);
+        // Hoses leave their fittings straight, then curve: a cubic whose
+        // handles grow with the gap so long runs sag smoothly.
+        let k = (p3 - p0).length() * 0.4 + 0.05;
+        let (p1, p2) = (p0 + d0 * k, p3 + d3 * k);
+        (0..=segments)
+            .map(|i| {
+                let t = i as f32 / segments as f32;
+                let u = 1.0 - t;
+                p0 * (u * u * u)
+                    + p1 * (3.0 * u * u * t)
+                    + p2 * (3.0 * u * t * t)
+                    + p3 * (t * t * t)
+            })
+            .collect()
+    }
+
+    /// Tube meshes (world space) for every hose at the given transforms.
+    pub fn hose_meshes(&self, world: &[Mat4]) -> Vec<(usize, MeshData)> {
+        const SIDES: usize = 8;
+        self.hoses
+            .iter()
+            .map(|h| {
+                let pts = self.hose_curve(h, world, 24);
+                let mut m = MeshData::default();
+                let mut prev_n = Vec3::Z;
+                for (i, &p) in pts.iter().enumerate() {
+                    let t = if i + 1 < pts.len() {
+                        pts[i + 1] - p
+                    } else {
+                        p - pts[i - 1]
+                    }
+                    .normalize_or_zero();
+                    // Parallel-transport the frame so the tube doesn't twist.
+                    let mut n = (prev_n - t * prev_n.dot(t)).normalize_or_zero();
+                    if n == Vec3::ZERO {
+                        n = t.any_orthonormal_vector();
+                    }
+                    prev_n = n;
+                    let b = t.cross(n);
+                    for k in 0..SIDES {
+                        let a = std::f32::consts::TAU * k as f32 / SIDES as f32;
+                        let dir = n * a.cos() + b * a.sin();
+                        m.positions.push((p + dir * h.radius).to_array());
+                        m.normals.push(dir.to_array());
+                    }
+                }
+                for i in 0..pts.len() as u32 - 1 {
+                    for k in 0..SIDES as u32 {
+                        let (a, b) = (
+                            i * SIDES as u32 + k,
+                            i * SIDES as u32 + (k + 1) % SIDES as u32,
+                        );
+                        let (c, d) = (a + SIDES as u32, b + SIDES as u32);
+                        m.indices.extend([a, c, b, b, c, d]);
+                    }
+                }
+                (h.material, m)
+            })
+            .collect()
     }
 }
 
@@ -228,6 +465,8 @@ mod tests {
             indices: vec![],
         };
         Scene {
+            paths: vec![],
+            hoses: vec![],
             materials: vec![Material {
                 name: "paint".into(),
                 base_color: [1.0, 0.5, 0.0],
@@ -291,6 +530,104 @@ mod tests {
         let x_axis = w[2].transform_vector3(Vec3::X);
         let want = (Vec3::new(0.0, 0.0, 1.0) - Vec3::new(2.0, 0.0, 0.0)).normalize();
         assert!((x_axis - want).length() < 1e-5, "{x_axis:?}");
+    }
+
+    #[test]
+    fn shoes_ride_the_path_and_face_outward() {
+        let mut s = arm();
+        // A 4 x 1 rectangle loop: bottom run going -X, top run going +X.
+        s.paths.push(TrackPath {
+            points: vec![[2.0, 0.0], [-2.0, 0.0], [-2.0, 1.0], [2.0, 1.0]],
+            y: 0.5,
+        });
+        let drive = s.nodes.len();
+        s.nodes.push(Node {
+            name: "track".into(),
+            parent: Some(0),
+            origin: [0.0; 3],
+            joint: Joint::Drive {
+                min: -100.0,
+                max: 100.0,
+                default: 0.0,
+            },
+            surfaces: vec![],
+        });
+        s.nodes.push(Node {
+            name: "shoe".into(),
+            parent: Some(0),
+            origin: [0.0; 3],
+            joint: Joint::OnPath {
+                path: 0,
+                drive,
+                offset: 1.0,
+            },
+            surfaces: vec![],
+        });
+        s.validate().unwrap();
+        let mut pose = s.default_pose();
+        let w = s.world_transforms(&pose);
+        let pos = w[3].w_axis.truncate();
+        assert!((pos - Vec3::new(1.0, 0.5, 0.0)).length() < 1e-5, "{pos:?}");
+        assert!((w[3].transform_vector3(Vec3::Z) - Vec3::NEG_Z).length() < 1e-5);
+        // Drive 4 m: 3 m to the rear corner, then 1 m up the rear side.
+        pose[drive] = 4.0;
+        let pos = s.world_transforms(&pose)[3].w_axis.truncate();
+        assert!((pos - Vec3::new(-2.0, 0.5, 1.0)).length() < 1e-5, "{pos:?}");
+        // On the top run, +Z faces up.
+        pose[drive] = 6.0;
+        let w = s.world_transforms(&pose);
+        assert!((w[3].transform_vector3(Vec3::Z) - Vec3::Z).length() < 1e-5);
+    }
+
+    #[test]
+    fn reach_closes_the_linkage() {
+        let mut s = arm();
+        // Target point fixed at (2, 0, 1) on the base; link of length 1.5 must
+        // end exactly 1.0 from it.
+        s.nodes.push(Node {
+            name: "link".into(),
+            parent: Some(0),
+            origin: [0.0; 3],
+            joint: Joint::Reach {
+                target: 0,
+                point: [2.0, 0.0, 1.0],
+                length: 1.5,
+                reach: 1.0,
+                flip: false,
+            },
+            surfaces: vec![],
+        });
+        s.validate().unwrap();
+        let w = s.world_transforms(&s.default_pose());
+        let tip = w[2].transform_point3(Vec3::new(1.5, 0.0, 0.0));
+        assert!((tip.distance(Vec3::new(2.0, 0.0, 1.0)) - 1.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn hoses_follow_their_anchors() {
+        let mut s = arm();
+        s.hoses.push(Hose {
+            name: "h".into(),
+            a: Anchor {
+                node: 0,
+                point: [0.0, 0.0, 0.0],
+                dir: [1.0, 0.0, 0.0],
+            },
+            b: Anchor {
+                node: 1,
+                point: [1.0, 0.0, 0.0],
+                dir: [-1.0, 0.0, 0.0],
+            },
+            radius: 0.02,
+            material: 0,
+        });
+        s.validate().unwrap();
+        let w = s.world_transforms(&s.default_pose());
+        let c = s.hose_curve(&s.hoses[0], &w, 10);
+        assert!(c[0].length() < 1e-6);
+        assert!((c[10] - Vec3::new(1.0, 0.0, 1.0)).length() < 1e-5);
+        let meshes = s.hose_meshes(&w);
+        assert_eq!(meshes[0].1.triangle_count(), 24 * 8 * 2);
     }
 
     #[test]

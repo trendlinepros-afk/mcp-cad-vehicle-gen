@@ -42,6 +42,7 @@ mod ffi {
         fn occt_version() -> String;
         fn make_box(dx: f64, dy: f64, dz: f64) -> Result<UniquePtr<Shape>>;
         fn make_cylinder(radius: f64, height: f64) -> Result<UniquePtr<Shape>>;
+        fn make_sphere(radius: f64) -> Result<UniquePtr<Shape>>;
         fn extrude_polygon(xy: &[f64], height: f64) -> Result<UniquePtr<Shape>>;
         fn transformed(s: &Shape, qt: &[f64]) -> Result<UniquePtr<Shape>>;
         fn boolean_op(a: &Shape, b: &Shape, op: u8) -> Result<UniquePtr<Shape>>;
@@ -190,6 +191,12 @@ impl Kernel for OcctKernel {
         check_positive("radius", radius)?;
         check_positive("height", height)?;
         let s = ffi::make_cylinder(radius, height).map_err(failed)?;
+        Ok(self.insert(s))
+    }
+
+    fn make_sphere(&mut self, radius: f64) -> KernelResult<ShapeId> {
+        check_positive("radius", radius)?;
+        let s = ffi::make_sphere(radius).map_err(failed)?;
         Ok(self.insert(s))
     }
 

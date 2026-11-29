@@ -19,6 +19,7 @@
 #include <BRepMesh_IncrementalMesh.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
+#include <BRepPrimAPI_MakeSphere.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
 #include <BRep_Tool.hxx>
 #include <BRepAdaptor_Curve.hxx>
@@ -78,6 +79,10 @@ std::unique_ptr<Shape> make_box(double dx, double dy, double dz) {
 std::unique_ptr<Shape> make_cylinder(double radius, double height) {
   return guarded("cylinder",
                  [&] { return wrap(BRepPrimAPI_MakeCylinder(radius, height).Shape(), "cylinder"); });
+}
+
+std::unique_ptr<Shape> make_sphere(double radius) {
+  return guarded("sphere", [&] { return wrap(BRepPrimAPI_MakeSphere(radius).Shape(), "sphere"); });
 }
 
 std::unique_ptr<Shape> extrude_polygon(rust::Slice<const double> xy, double height) {

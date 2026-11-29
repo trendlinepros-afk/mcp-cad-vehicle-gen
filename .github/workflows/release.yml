@@ -48,15 +48,19 @@ jobs:
         with:
           path: C:\occt
           key: occt-7.8.1-win64-core-exceptions-v1
+      # If anything in the OpenCascade chain fails, still ship the release
+      # (the app falls back to the preview kernel) so updates never stall.
       - name: Build OpenCascade
+        id: occt-build
         if: steps.occt-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
         shell: pwsh
         run: |
           curl.exe -sSfL -o occt.tar.gz https://github.com/Open-Cascade-SAS/OCCT/archive/refs/tags/V7_8_1.tar.gz
           tar -xzf occt.tar.gz
           $src = (Get-ChildItem -Directory -Filter "OCCT-*" | Select-Object -First 1).FullName
           cmake -S $src -B occt-build -G "Visual Studio 17 2022" -A x64 `
-            -DINSTALL_DIR=C:/occt -DBUILD_LIBRARY_TYPE=Shared `
+            -DINSTALL_DIR=C:/occt -DBUILD_LIBRARY_TYPE=Shared -DCMAKE_POLICY_VERSION_MINIMUM=3.5 `
             -DBUILD_RELEASE_DISABLE_EXCEPTIONS=OFF `
             -DBUILD_MODULE_ApplicationFramework=OFF -DBUILD_MODULE_DataExchange=OFF `
             -DBUILD_MODULE_DETools=OFF -DBUILD_MODULE_Draw=OFF -DBUILD_MODULE_Visualization=OFF `
@@ -65,6 +69,9 @@ jobs:
           cmake --build occt-build --config Release --target INSTALL --parallel
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Locate OpenCascade
+        id: occt-locate
+        if: steps.occt-build.outcome != 'failure'
+        continue-on-error: true
         shell: pwsh
         run: |
           $find = { param($f) (Get-ChildItem C:\occt -Recurse -Filter $f | Select-Object -First 1).DirectoryName }
@@ -72,6 +79,9 @@ jobs:
           "OCCT_LIB_DIR=$(& $find TKernel.lib)" >> $env:GITHUB_ENV
           "OCCT_BIN_DIR=$(& $find TKernel.dll)" >> $env:GITHUB_ENV
       - name: Build and stage the geometry worker
+        id: worker
+        if: steps.occt-locate.outcome == 'success'
+        continue-on-error: true
         shell: pwsh
         run: |
           cargo build --release -p vs-worker
@@ -82,6 +92,9 @@ jobs:
           # MSVC runtime, app-local, so machines without the VC++ redistributable work.
           Copy-Item C:\Windows\System32\msvcp140.dll, C:\Windows\System32\vcruntime140.dll, C:\Windows\System32\vcruntime140_1.dll app/src-tauri/occt/
       - name: Smoke-test the worker with only the bundled DLLs
+        id: smoke
+        if: steps.worker.outcome == 'success'
+        continue-on-error: true
         shell: pwsh
         run: |
           $env:PATH = "$PWD\app\src-tauri\occt;C:\Windows\System32"
@@ -92,7 +105,7 @@ jobs:
           if ($build -notmatch '"scene"') { throw "worker build failed: $build" }
       - name: Stamp version and updater config
         env:
-          BUNDLE_OCCT: "true"
+          BUNDLE_OCCT: ${{ steps.smoke.outcome == 'success' }}
           HAS_SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
           UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
         run: node scripts/set-release-config.mjs
