@@ -162,7 +162,7 @@ pub fn list() -> Vec<Value> {
         ),
         tool(
             "get_chat",
-            "The conversation in the app's chat box, with details of any pins the messages refer to. Messages after your last reply are waiting for you: answer them with post_chat.",
+            "The conversation in the app's chat box, with details of any pins the messages refer to and the newest screenshots the user pasted (as images). Messages after your last reply are waiting for you: answer them with post_chat.",
             json!({ "project": p, "limit": { "type": "integer" } }),
             &["project"],
         ),
@@ -525,11 +525,27 @@ impl Server {
                     .iter()
                     .filter(|x| referenced.contains(&x.number))
                     .collect();
-                Ok(text(pretty(&json!({
+                let mut out = text(pretty(&json!({
                     "messages": &chat.messages[start..],
                     "waiting_for_reply": chat.unanswered().len(),
                     "referenced_pins": pin_info,
-                }))))
+                })));
+                // The newest pasted screenshots, as images (each follows a
+                // line naming it, so it can be matched to its message).
+                let shots: Vec<&String> = chat.messages[start..]
+                    .iter()
+                    .flat_map(|m| m.images.iter())
+                    .rev()
+                    .take(4)
+                    .collect();
+                for name in shots.into_iter().rev() {
+                    if let Ok((bytes, mime)) = vs_project::chat::read_image(&p.path, name) {
+                        out.push(json!({ "type": "text", "text": format!("Screenshot {name}:") }));
+                        out.push(json!({ "type": "image", "mimeType": mime,
+                            "data": base64::engine::general_purpose::STANDARD.encode(&bytes) }));
+                    }
+                }
+                Ok(out)
             }
             "post_chat" => {
                 let p = self.project(args)?;
@@ -1314,11 +1330,18 @@ fillet (edge radius), shape?, shapes?: [{shape, position (offset in the part), r
 hinge?: {axis, min_deg, max_deg, default_deg}, spins_with?: {track, axis (default Y), radius}, \
 contacts?: [{with, kind: pin{point,radius} | slides | meshes}] (real-life overlaps only)}. \
 Shapes: box{size}; rounded_box{size, radius, crown, bulge} (smooth panels, hoods, roofs, cushions, counterweights); \
-cylinder{radius, length, axis}; sphere{radius}; extrude{points (closed outline), thickness, axis} (side plates, booms, brackets); \
+cylinder{radius, length, axis}; sphere{radius}; \
+extrude{points (closed outline), thickness, axis, smooth, holes [[...]], edge_radius} (side plates, booms, brackets, ears with \
+pin bores; smooth: true makes the outline a smooth curve through the points, give a point twice for a sharp corner); \
+plate{path (open curve), thickness, width, axis, smooth (default true), edge_radius} (bent plate: bucket wrappers, fenders, \
+hoods, curved panels, chutes); loft{sections [{at, points}], axis, smooth} (solids that taper or change shape along their \
+length: booms, flared bucket sides, tanks, cab shells; same point count per section); \
 tube{from, to, radius}; sweep{path [[x,y,z]...], radius, closed} (bent pipes, hoses, handrails, welts); \
 lathe{profile [[radius, height]...], axis} (wheels, tyres, hubs, idlers, rollers, lenses, knobs, tanks, exhaust tips); \
 bellows{bottom_radius, top_radius, height, folds, depth, axis} (joystick boots, gaiters). Use many shapes per part: \
-real parts have plates, gussets, bosses, bolts, seams, lips and fillets; nothing may look blocky. \
+real parts have plates, gussets, bosses, bolts, seams, lips and fillets; nothing may look blocky. Copy the photos' \
+curves exactly: anything curved in the photos (bucket shells, fenders, hoods, cab glass, counterweights) must be curved in \
+the model (plate, smooth extrude, loft, lathe, rounded_box), never facets or boxes. \
 tracks: [{name, parent, rear [x,z], front [x,z], rear_radius, front_radius (pitch line), y, shoe_width, shoe_pitch, \
 grouser_height?, material}]: a chain of shoes round the sprocket and idler that runs with a drive input named after the \
 track; sprockets, idlers and rollers you model with spins_with that track. \

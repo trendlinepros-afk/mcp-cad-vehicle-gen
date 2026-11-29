@@ -116,6 +116,8 @@ export interface ChatMessage {
   role: "user" | "assistant";
   text: string;
   pins: number[];
+  /** Screenshots pasted with the message (file names in the project). */
+  images?: string[];
   author: string;
   at: string;
 }
@@ -325,7 +327,10 @@ export const api = {
   deletePhoto: (path: string, name: string) => invoke<void>("delete_photo", { path, name }),
   readPhoto: (path: string, name: string, max?: number) => invoke<string>("read_photo", { path, name, max }),
   loadChat: (path: string) => invoke<ChatMessage[]>("load_chat", { path }),
-  postChat: (path: string, text: string, pins: number[]) => invoke<ChatMessage>("post_chat", { path, text, pins }),
+  postChat: (path: string, text: string, pins: number[], images: string[] = []) =>
+    invoke<ChatMessage>("post_chat", { path, text, pins, images }),
+  saveChatImage: (path: string, data: string) => invoke<string>("save_chat_image", { path, data }),
+  chatImage: (path: string, name: string) => invoke<string>("chat_image", { path, name }),
   clearChat: (path: string) => invoke<void>("clear_chat", { path }),
   runChat: (path: string) => invoke<ChatMessage>("run_chat", { path }),
   loadTexture: (path: string) => invoke<TextureSet | null>("load_texture", { path }),

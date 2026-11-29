@@ -49,11 +49,45 @@ pub enum Shape {
     },
     /// Closed 2-D outline extruded symmetrically: the outline lies in the
     /// plane normal to `axis` (for axis Y: points are (x, z), a side profile).
+    /// `smooth`: the outline is a smooth curve through the points (give a
+    /// point twice to keep a sharp corner there); `holes`: outlines cut
+    /// through (pin bores); `edge_radius`: truly rounded edges.
     Extrude {
         points: Vec<[f64; 2]>,
         thickness: f64,
         #[serde(default)]
         axis: Axis,
+        #[serde(default)]
+        smooth: bool,
+        #[serde(default)]
+        holes: Vec<Vec<[f64; 2]>>,
+        #[serde(default)]
+        edge_radius: f64,
+    },
+    /// A bent plate: an open curve through `path` (smooth unless
+    /// `smooth: false`; repeat a point for a sharp bend), thickened to
+    /// `thickness` and run across `width` along `axis` (bucket wrappers,
+    /// fenders, hoods, curved panels, chutes).
+    Plate {
+        path: Vec<[f64; 2]>,
+        thickness: f64,
+        width: f64,
+        #[serde(default)]
+        axis: Axis,
+        #[serde(default = "yes")]
+        smooth: bool,
+        #[serde(default)]
+        edge_radius: f64,
+    },
+    /// A solid through outlines at stations along `axis` (tapered booms,
+    /// flared bucket sides, fuel tanks, cab shells). Every section has the
+    /// same number of points, in matching order.
+    Loft {
+        sections: Vec<LoftSection>,
+        #[serde(default)]
+        axis: Axis,
+        #[serde(default = "yes")]
+        smooth: bool,
     },
     /// Pipe from `from` to `to` (relative to the part position).
     Tube {
@@ -98,6 +132,17 @@ pub enum Shape {
         #[serde(default)]
         axis: Axis,
     },
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LoftSection {
+    /// Position along the loft's axis.
+    pub at: f64,
+    pub points: Vec<[f64; 2]>,
 }
 
 fn folds() -> usize {
@@ -472,9 +517,29 @@ fn check_shape(part: &str, s: &Shape) -> BuildResult<()> {
             bad("radius must be positive")
         }
         Shape::Extrude {
-            points, thickness, ..
-        } if points.len() < 3 || *thickness <= 0.0 => {
-            bad("an extrusion needs 3+ outline points and a thickness")
+            points,
+            thickness,
+            holes,
+            ..
+        } if points.len() < 3 || *thickness <= 0.0 || holes.iter().any(|h| h.len() < 3) => {
+            bad("an extrusion needs 3+ outline points (and 3+ per hole) and a thickness")
+        }
+        Shape::Plate {
+            path,
+            thickness,
+            width,
+            ..
+        } if path.len() < 2 || *thickness <= 0.0 || *width <= 0.0 => {
+            bad("a plate needs 2+ path points, a thickness and a width")
+        }
+        Shape::Loft { sections, .. }
+            if sections.len() < 2
+                || sections
+                    .iter()
+                    .any(|s| s.points.len() < 3 || s.points.len() != sections[0].points.len())
+                || sections.windows(2).any(|w| w[1].at <= w[0].at) =>
+        {
+            bad("a loft needs 2+ sections at increasing `at`, each with the same number (3+) of points")
         }
         Shape::Sweep { path, .. } if path.len() < 2 => bad("a sweep needs 2+ path points"),
         Shape::Lathe { profile, .. } if profile.len() < 2 || profile.iter().any(|p| p[0] < 0.0) => {
@@ -505,6 +570,19 @@ fn axis_quat(axis: Axis) -> glam::Quat {
         Axis::Z => glam::Quat::IDENTITY,
         Axis::X => glam::Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),
         Axis::Y => glam::Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2),
+    }
+}
+
+/// The (u, v, w) profile frame turned onto `axis`, as the kernel's
+/// extrusions are: for Y, outline (x, z) with thickness across Y; for X,
+/// outline (y, z).
+fn profile_quat(axis: Axis) -> glam::Quat {
+    match axis {
+        Axis::Z => glam::Quat::IDENTITY,
+        Axis::Y => glam::Quat::from_rotation_x(std::f32::consts::FRAC_PI_2),
+        Axis::X => {
+            glam::Quat::from_axis_angle(glam::Vec3::ONE.normalize(), std::f32::consts::TAU / 3.0)
+        }
     }
 }
 
@@ -546,6 +624,110 @@ fn build_shape<K: Kernel>(k: &mut K, shape: &Shape, fillet: f64) -> BuildResult<
             points,
             thickness,
             axis,
+            smooth,
+            holes,
+            edge_radius,
+        } if *smooth || !holes.is_empty() || *edge_radius > 0.0 || fillet > 0.0 => {
+            use crate::profile;
+            let curve = |pts: &[[f64; 2]]| -> Vec<glam::Vec2> {
+                let pts: Vec<glam::Vec2> = pts
+                    .iter()
+                    .map(|p| glam::Vec2::new(p[0] as f32, p[1] as f32))
+                    .collect();
+                if *smooth {
+                    profile::spline(&pts, true, 0.015)
+                } else {
+                    pts
+                }
+            };
+            let holes: Vec<Vec<glam::Vec2>> = holes.iter().map(|h| curve(h)).collect();
+            let r = if *edge_radius > 0.0 {
+                *edge_radius
+            } else {
+                fillet
+            };
+            let m = profile::prism(&curve(points), &holes, *thickness as f32, r as f32);
+            return Ok(Built::Mesh(smooth::place(
+                m,
+                profile_quat(*axis),
+                glam::Vec3::ZERO,
+            )));
+        }
+        Shape::Plate {
+            path,
+            thickness,
+            width,
+            axis,
+            smooth: smooth_path,
+            edge_radius,
+        } => {
+            use crate::profile;
+            let pts: Vec<glam::Vec2> = path
+                .iter()
+                .map(|p| glam::Vec2::new(p[0] as f32, p[1] as f32))
+                .collect();
+            let pts = if *smooth_path {
+                profile::spline(&pts, false, 0.015)
+            } else {
+                pts
+            };
+            let r = if *edge_radius > 0.0 {
+                *edge_radius
+            } else {
+                fillet
+            };
+            let m = profile::plate(&pts, *thickness as f32, *width as f32, r as f32);
+            return Ok(Built::Mesh(smooth::place(
+                m,
+                profile_quat(*axis),
+                glam::Vec3::ZERO,
+            )));
+        }
+        Shape::Loft {
+            sections,
+            axis,
+            smooth: smooth_sections,
+        } => {
+            use crate::profile;
+            let curves: Vec<Vec<glam::Vec2>> = sections
+                .iter()
+                .map(|s| {
+                    let pts: Vec<glam::Vec2> = s
+                        .points
+                        .iter()
+                        .map(|p| glam::Vec2::new(p[0] as f32, p[1] as f32))
+                        .collect();
+                    if *smooth_sections {
+                        profile::spline(&pts, true, 0.015)
+                    } else {
+                        pts
+                    }
+                })
+                .collect();
+            // The same number of samples on every section, in step.
+            let count = curves
+                .iter()
+                .map(|c| c.len())
+                .max()
+                .unwrap_or(3)
+                .clamp(3, 400);
+            let secs: Vec<(f32, Vec<glam::Vec2>)> = sections
+                .iter()
+                .zip(&curves)
+                .map(|(s, c)| (s.at as f32, profile::resample(c, count)))
+                .collect();
+            let m = profile::loft(&secs);
+            return Ok(Built::Mesh(smooth::place(
+                m,
+                profile_quat(*axis),
+                glam::Vec3::ZERO,
+            )));
+        }
+        Shape::Extrude {
+            points,
+            thickness,
+            axis,
+            ..
         } => {
             let e = k.extrude(
                 &Profile {

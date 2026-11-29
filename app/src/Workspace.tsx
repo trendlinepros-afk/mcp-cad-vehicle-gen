@@ -89,6 +89,8 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
     const onPaste = async (e: ClipboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === "TEXTAREA" || target.tagName === "INPUT")) return;
+      // Screenshots pasted into the chat belong to the chat, not the photos.
+      if (e.defaultPrevented || target?.closest(".chat")) return;
       const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith("image/"));
       if (files.length === 0) return;
       e.preventDefault();
