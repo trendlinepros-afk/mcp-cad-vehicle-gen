@@ -39,10 +39,15 @@ export interface AppInfo {
   kernel: string;
 }
 
+export type Rgb = [number, number, number];
+
 export interface ExcavatorParams {
-  [key: string]: number | [number, number, number];
-  paint: [number, number, number];
-  undercarriage: [number, number, number];
+  [key: string]: number | boolean | Rgb;
+  paint: Rgb;
+  undercarriage: Rgb;
+  cylinder_paint: Rgb;
+  bucket_paint: Rgb;
+  front_guard: boolean;
 }
 
 export type MachineDoc = { family: "excavator"; params: ExcavatorParams };
@@ -74,6 +79,7 @@ export const api = {
   renameProject: (path: string, name: string) =>
     invoke<Project>("rename_project", { path, name }),
   machineFields: () => invoke<FamilyInfo[]>("machine_fields"),
+  machinePresets: () => invoke<{ name: string; machine: MachineDoc }[]>("machine_presets"),
   loadMachine: (path: string) => invoke<MachineDoc | null>("load_machine", { path }),
   saveMachine: (path: string, machine: MachineDoc) => invoke<void>("save_machine", { path, machine }),
   buildScene: (machine: MachineDoc) => invoke<BuildResult>("build_scene", { machine }),

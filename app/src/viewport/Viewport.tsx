@@ -4,6 +4,7 @@ import init, { Viewport as WasmViewport } from "./pkg/vs_viewport_web.js";
 interface Joint {
   node: number;
   name: string;
+  kind: "angle" | "distance";
   min: number;
   max: number;
   default: number;
@@ -19,6 +20,10 @@ const VIEWS = [
 ];
 
 const deg = (r: number) => Math.round((r * 180) / Math.PI);
+const LABELS: Record<string, string> = { track_l: "track L", track_r: "track R" };
+// Track travel is unbounded in the game; the slider shows a few metres.
+const range = (j: Joint) => (j.kind === "distance" ? [-5, 5] : [j.min, j.max]);
+const show = (j: Joint, v: number) => (j.kind === "distance" ? `${v.toFixed(1)} m` : `${deg(v)}°`);
 
 /** The 3D viewport: renders `sceneJson` with orbit/pan/zoom and joint sliders. */
 export function Viewport({ sceneJson }: { sceneJson: string | null }) {
@@ -155,16 +160,16 @@ export function Viewport({ sceneJson }: { sceneJson: string | null }) {
         <div className="vp-joints">
           {joints.map((j) => (
             <label key={j.node}>
-              <span>{j.name}</span>
+              <span>{LABELS[j.name] ?? j.name}</span>
               <input
                 type="range"
-                min={j.min}
-                max={j.max}
-                step={0.005}
+                min={range(j)[0]}
+                max={range(j)[1]}
+                step={j.kind === "distance" ? 0.01 : 0.005}
                 value={pose[j.node] ?? j.default}
                 onChange={(e) => setJoint(j.node, Number(e.target.value))}
               />
-              <span className="muted">{deg(pose[j.node] ?? j.default)}°</span>
+              <span className="muted">{show(j, pose[j.node] ?? j.default)}</span>
             </label>
           ))}
           <button

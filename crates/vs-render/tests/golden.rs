@@ -41,7 +41,7 @@ fn excavator_renders() {
             .count();
         let share = paint as f64 / (w * h) as f64;
         assert!(
-            share > 0.03,
+            share > 0.015,
             "{name}: only {:.1}% paint pixels ({})",
             share * 100.0,
             path.display()

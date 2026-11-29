@@ -107,6 +107,29 @@ pub fn perspective_rh(fov_y: f32, aspect: f32, near: f32, far: f32) -> Mat4 {
     ])
 }
 
+/// Right-handed orthographic projection with depth in 0..1.
+pub fn ortho_rh(half_w: f32, half_h: f32, near: f32, far: f32) -> Mat4 {
+    let r = 1.0 / (near - far);
+    Mat4::from_cols_array(&[
+        1.0 / half_w,
+        0.0,
+        0.0,
+        0.0, //
+        0.0,
+        1.0 / half_h,
+        0.0,
+        0.0, //
+        0.0,
+        0.0,
+        r,
+        0.0, //
+        0.0,
+        0.0,
+        near * r,
+        1.0,
+    ])
+}
+
 /// Right-handed view matrix looking from `eye` at `target`.
 pub fn look_at_rh(eye: Vec3, target: Vec3, up: Vec3) -> Mat4 {
     let f = (target - eye).normalize();
@@ -136,7 +159,9 @@ pub fn look_at_rh(eye: Vec3, target: Vec3, up: Vec3) -> Mat4 {
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Globals {
     view_proj: [[f32; 4]; 4],
+    light_view_proj: [[f32; 4]; 4],
     camera_pos: [f32; 4],
+    key_dir: [f32; 4],
     options: [f32; 4],
 }
 
@@ -148,6 +173,10 @@ struct Object {
     params: [f32; 4],
     _pad: [f32; 40], // to OBJECT_STRIDE bytes
 }
+
+/// Direction toward the key light (front-left, high), as in the catalog photos.
+pub const KEY_DIR: Vec3 = Vec3::new(0.55, 0.62, 0.9);
+const SHADOW_SIZE: u32 = 2048;
 
 struct GpuSurface {
     node: usize,
@@ -168,6 +197,10 @@ pub struct Renderer {
     pub queue: wgpu::Queue,
     color_format: wgpu::TextureFormat,
     pipeline: wgpu::RenderPipeline,
+    transparent_pipeline: wgpu::RenderPipeline,
+    shadow_pipeline: wgpu::RenderPipeline,
+    shadow_view: wgpu::TextureView,
+    shadow_bind: wgpu::BindGroup,
     globals: wgpu::Buffer,
     globals_bind: wgpu::BindGroup,
     object_layout: wgpu::BindGroupLayout,
@@ -181,19 +214,22 @@ pub struct Renderer {
     pub clear_color: wgpu::Color,
 }
 
+fn vertex_data(positions: &[[f32; 3]], normals: &[[f32; 3]]) -> Vec<[f32; 6]> {
+    positions
+        .iter()
+        .zip(normals)
+        .map(|(p, n)| [p[0], p[1], p[2], n[0], n[1], n[2]])
+        .collect()
+}
+
 fn vertex_buffer(
     device: &wgpu::Device,
     positions: &[[f32; 3]],
     normals: &[[f32; 3]],
 ) -> wgpu::Buffer {
-    let data: Vec<[f32; 6]> = positions
-        .iter()
-        .zip(normals)
-        .map(|(p, n)| [p[0], p[1], p[2], n[0], n[1], n[2]])
-        .collect();
     device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("vertices"),
-        contents: bytemuck::cast_slice(&data),
+        contents: bytemuck::cast_slice(&vertex_data(positions, normals)),
         usage: wgpu::BufferUsages::VERTEX,
     })
 }
@@ -205,6 +241,12 @@ fn index_buffer(device: &wgpu::Device, indices: &[u32]) -> wgpu::Buffer {
         usage: wgpu::BufferUsages::INDEX,
     })
 }
+
+const VERTEX_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+    array_stride: 24,
+    step_mode: wgpu::VertexStepMode::Vertex,
+    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3],
+};
 
 impl Renderer {
     pub fn new(
@@ -234,11 +276,42 @@ impl Renderer {
             label: Some("object"),
             entries: &[uniform_entry(true, 96)],
         });
+        let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("shadow"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
+                    count: None,
+                },
+            ],
+        });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("studio"),
-            bind_group_layouts: &[Some(&globals_layout), Some(&object_layout)],
+            bind_group_layouts: &[
+                Some(&globals_layout),
+                Some(&object_layout),
+                Some(&shadow_layout),
+            ],
             immediate_size: 0,
         });
+        let shadow_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("shadow"),
+                bind_group_layouts: &[Some(&globals_layout), Some(&object_layout)],
+                immediate_size: 0,
+            });
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("studio"),
             layout: Some(&layout),
@@ -246,11 +319,7 @@ impl Renderer {
                 module: &shader,
                 entry_point: Some("vs_main"),
                 compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: 24,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3],
-                })],
+                buffers: &[Some(VERTEX_LAYOUT)],
             },
             primitive: wgpu::PrimitiveState {
                 cull_mode: None,
@@ -279,6 +348,110 @@ impl Renderer {
             }),
             multiview_mask: None,
             cache: None,
+        });
+        let transparent_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("studio-transparent"),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_main"),
+                compilation_options: Default::default(),
+                buffers: &[Some(VERTEX_LAYOUT)],
+            },
+            primitive: wgpu::PrimitiveState {
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: wgpu::MultisampleState {
+                count: SAMPLES,
+                ..Default::default()
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_main"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: color_format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let shadow_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("shadow"),
+            layout: Some(&shadow_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_shadow"),
+                compilation_options: Default::default(),
+                buffers: &[Some(VERTEX_LAYOUT)],
+            },
+            primitive: wgpu::PrimitiveState {
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: Default::default(),
+                bias: wgpu::DepthBiasState {
+                    constant: 2,
+                    slope_scale: 2.0,
+                    clamp: 0.0,
+                },
+            }),
+            multisample: Default::default(),
+            fragment: None,
+            multiview_mask: None,
+            cache: None,
+        });
+        let shadow_view = device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("shadow map"),
+                size: wgpu::Extent3d {
+                    width: SHADOW_SIZE,
+                    height: SHADOW_SIZE,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: DEPTH,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+            .create_view(&Default::default());
+        let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("shadow"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            compare: Some(wgpu::CompareFunction::LessEqual),
+            ..Default::default()
+        });
+        let shadow_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("shadow"),
+            layout: &shadow_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&shadow_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&shadow_sampler),
+                },
+            ],
         });
         let globals = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("globals"),
@@ -316,6 +489,10 @@ impl Renderer {
             queue,
             color_format,
             pipeline,
+            transparent_pipeline,
+            shadow_pipeline,
+            shadow_view,
+            shadow_bind,
             globals,
             globals_bind,
             object_layout,
@@ -361,11 +538,21 @@ impl Renderer {
         (buffer, bind)
     }
 
+    fn ensure_objects(&mut self, needed: u64) {
+        if needed > self.object_capacity {
+            let capacity = needed.next_power_of_two();
+            (self.objects, self.objects_bind) =
+                Self::make_objects(&self.device, &self.object_layout, capacity);
+            self.object_capacity = capacity;
+        }
+    }
+
     pub fn scene(&self) -> Option<&Scene> {
         self.scene.as_ref()
     }
 
-    /// Upload a scene's meshes. Posing it later only updates transforms.
+    /// Upload a scene's meshes. Posing it later only updates transforms
+    /// (and rebuilds the hose tubes, which bend with the pose).
     pub fn set_scene(&mut self, scene: Scene) {
         self.surfaces = scene
             .nodes
@@ -381,13 +568,7 @@ impl Renderer {
                 index_count: s.mesh.indices.len() as u32,
             })
             .collect();
-        let needed = self.surfaces.len() as u64 + 1;
-        if needed > self.object_capacity {
-            let capacity = needed.next_power_of_two();
-            (self.objects, self.objects_bind) =
-                Self::make_objects(&self.device, &self.object_layout, capacity);
-            self.object_capacity = capacity;
-        }
+        self.ensure_objects(self.surfaces.len() as u64 + scene.materials.len() as u64 + 1);
         self.scene = Some(scene);
     }
 
@@ -431,45 +612,94 @@ impl Renderer {
     ) {
         let size = (size.0.max(1), size.1.max(1));
         let aspect = size.0 as f32 / size.1 as f32;
-        let (world, ground_radius) = match &self.scene {
-            Some(s) => {
-                let world = s.world_transforms(pose);
-                let r = s
-                    .bounds(pose)
-                    .map(|(min, max)| (max.truncate() - min.truncate()).length().max(4.0) * 1.6)
-                    .unwrap_or(10.0);
-                (world, r)
+        let mut world = Vec::new();
+        let mut bounds = (Vec3::splat(-3.0), Vec3::splat(3.0));
+        let mut hoses: Vec<GpuSurface> = Vec::new();
+        if let Some(s) = &self.scene {
+            world = s.world_transforms(pose);
+            if let Some(b) = s.bounds(pose) {
+                bounds = b;
             }
-            None => (Vec::new(), 10.0),
-        };
+            // Hoses bend with the pose: one merged buffer per material, in world space.
+            let mut merged: Vec<(usize, vs_scene::MeshData)> = Vec::new();
+            for (mat, m) in s.hose_meshes(&world) {
+                let entry = match merged.iter_mut().find(|(k, _)| *k == mat) {
+                    Some(e) => e,
+                    None => {
+                        merged.push((mat, Default::default()));
+                        merged.last_mut().unwrap()
+                    }
+                };
+                let base = entry.1.positions.len() as u32;
+                entry.1.positions.extend(m.positions);
+                entry.1.normals.extend(m.normals);
+                entry.1.indices.extend(m.indices.iter().map(|i| i + base));
+            }
+            hoses = merged
+                .into_iter()
+                .map(|(material, m)| GpuSurface {
+                    node: usize::MAX,
+                    material,
+                    vertices: vertex_buffer(&self.device, &m.positions, &m.normals),
+                    indices: index_buffer(&self.device, &m.indices),
+                    index_count: m.indices.len() as u32,
+                })
+                .collect();
+        }
+        let extent = (bounds.1.truncate() - bounds.0.truncate())
+            .length()
+            .max(4.0);
+        let ground_radius = extent * 1.6;
+        let scale = (extent / 12.0).max(0.3);
+
+        // Key-light shadow camera: orthographic, fitted round the machine.
+        let center = (bounds.0 + bounds.1) * 0.5;
+        let radius = ((bounds.1 - bounds.0).length() * 0.5).max(1.0) * 1.15;
+        let key = KEY_DIR.normalize();
+        let light_view_proj = ortho_rh(radius, radius, 0.1, radius * 4.0)
+            * look_at_rh(center + key * radius * 2.0, center, Vec3::Z);
+
         let srgb_target = self.color_format.is_srgb();
         let globals = Globals {
             view_proj: camera.view_proj(aspect).to_cols_array_2d(),
+            light_view_proj: light_view_proj.to_cols_array_2d(),
             camera_pos: camera.eye().extend(1.0).to_array(),
-            options: [if srgb_target { 0.0 } else { 1.0 }, 1.0, ground_radius, 0.0],
+            key_dir: key.extend(0.0).to_array(),
+            options: [
+                if srgb_target { 0.0 } else { 1.0 },
+                1.0,
+                ground_radius,
+                scale,
+            ],
         };
         self.queue
             .write_buffer(&self.globals, 0, bytemuck::bytes_of(&globals));
 
-        let mut objects = Vec::with_capacity(self.surfaces.len() + 1);
+        let mut objects = Vec::with_capacity(self.surfaces.len() + hoses.len() + 1);
         objects.push(Object {
             model: Mat4::from_scale(Vec3::new(ground_radius, ground_radius, 1.0))
                 .to_cols_array_2d(),
-            base_color: [0.32, 0.33, 0.35, 1.0],
+            base_color: [0.3, 0.3, 0.31, 1.0],
             params: [1.0, 0.0, 1.0, 0.0],
             _pad: [0.0; 40],
         });
         if let Some(scene) = &self.scene {
-            for s in &self.surfaces {
+            for s in self.surfaces.iter().chain(&hoses) {
                 let m = &scene.materials[s.material];
+                let model = if s.node == usize::MAX {
+                    Mat4::IDENTITY
+                } else {
+                    world[s.node]
+                };
                 objects.push(Object {
-                    model: world[s.node].to_cols_array_2d(),
-                    base_color: [m.base_color[0], m.base_color[1], m.base_color[2], 1.0],
-                    params: [m.roughness, m.metallic, 0.0, 0.0],
+                    model: model.to_cols_array_2d(),
+                    base_color: [m.base_color[0], m.base_color[1], m.base_color[2], m.opacity],
+                    params: [m.roughness, m.metallic, 0.0, m.wear],
                     _pad: [0.0; 40],
                 });
             }
         }
+        self.ensure_objects(objects.len() as u64);
         self.queue
             .write_buffer(&self.objects, 0, bytemuck::cast_slice(&objects));
 
@@ -481,6 +711,52 @@ impl Renderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("frame"),
             });
+        let opacity: Vec<f32> = match &self.scene {
+            Some(sc) => self
+                .surfaces
+                .iter()
+                .chain(&hoses)
+                .map(|s| sc.materials[s.material].opacity)
+                .collect(),
+            None => Vec::new(),
+        };
+        // Draw only opaque (`true`) or only see-through (`false`) surfaces.
+        let draw_machine = |pass: &mut wgpu::RenderPass, surfaces: &[&GpuSurface], opaque: bool| {
+            for (i, s) in surfaces.iter().enumerate() {
+                if (opacity[i] >= 0.999) != opaque {
+                    continue;
+                }
+                pass.set_bind_group(
+                    1,
+                    &self.objects_bind,
+                    &[((i + 1) as u64 * OBJECT_STRIDE) as u32],
+                );
+                pass.set_vertex_buffer(0, s.vertices.slice(..));
+                pass.set_index_buffer(s.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..s.index_count, 0, 0..1);
+            }
+        };
+        let all: Vec<&GpuSurface> = self.surfaces.iter().chain(&hoses).collect();
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("shadow"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &self.shadow_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.shadow_pipeline);
+            pass.set_bind_group(0, &self.globals_bind, &[]);
+            draw_machine(&mut pass, &all, true);
+        }
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("studio"),
@@ -507,21 +783,15 @@ impl Renderer {
             });
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &self.globals_bind, &[]);
-            // Machine first, then the translucent ground on top of the depth buffer.
-            for (i, s) in self.surfaces.iter().enumerate() {
-                pass.set_bind_group(
-                    1,
-                    &self.objects_bind,
-                    &[((i + 1) as u64 * OBJECT_STRIDE) as u32],
-                );
-                pass.set_vertex_buffer(0, s.vertices.slice(..));
-                pass.set_index_buffer(s.indices.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..s.index_count, 0, 0..1);
-            }
+            pass.set_bind_group(2, &self.shadow_bind, &[]);
+            // Opaque machine, then the fading ground, then glass on top.
+            draw_machine(&mut pass, &all, true);
             pass.set_bind_group(1, &self.objects_bind, &[0]);
             pass.set_vertex_buffer(0, self.ground.vertices.slice(..));
             pass.set_index_buffer(self.ground.indices.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..self.ground.index_count, 0, 0..1);
+            pass.set_pipeline(&self.transparent_pipeline);
+            draw_machine(&mut pass, &all, false);
         }
         self.queue.submit([encoder.finish()]);
     }
