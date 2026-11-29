@@ -469,7 +469,7 @@ fn depth_below_surface(scene: &Scene, world: &[Mat4], node: usize, p: Vec3) -> f
 }
 
 /// Closest distance from `p` to triangle (a, b, c).
-fn point_triangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> f32 {
+pub(crate) fn point_triangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> f32 {
     let ab = b - a;
     let ac = c - a;
     let ap = p - a;
@@ -850,10 +850,442 @@ pub fn check_attachment(scene: &Scene, opts: &Options) -> Vec<Violation> {
     out
 }
 
-/// Both rules.
+/// Rule 1 inside one part: the pieces welded or bolted into a part may be
+/// seated into each other (a post into a deck, a boss into a plate), but no
+/// piece may pass *through* another (enter one face and come out another,
+/// like a pipe through a lug), except short round pins, bolts and shafts,
+/// whose bores are implied. Faces of different materials lying in the same
+/// plane (they flicker) are caught too.
+#[allow(clippy::needless_range_loop)]
+pub fn check_within_parts(scene: &Scene, opts: &Options) -> Vec<Violation> {
+    struct Piece {
+        verts: Vec<Vec3>,
+        tris: Vec<[usize; 3]>,
+        material: usize,
+        lo: Vec3,
+        hi: Vec3,
+    }
+    let pose = scene.default_pose();
+    let world = scene.world_transforms(&pose);
+    let mut out = Vec::new();
+    for (ni, node) in scene.nodes.iter().enumerate() {
+        // Pieces: connected parts of the node's mesh (welded by position).
+        let mut pos: Vec<Vec3> = Vec::new();
+        let mut tri_mat: Vec<([usize; 3], usize)> = Vec::new();
+        let mut weld: HashMap<[i64; 3], usize> = HashMap::new();
+        for s in &node.surfaces {
+            if scene
+                .materials
+                .get(s.material)
+                .is_some_and(|m| m.opacity < 0.9)
+            {
+                continue;
+            }
+            let ids: Vec<usize> = s
+                .mesh
+                .positions
+                .iter()
+                .map(|p| {
+                    let k = p.map(|v| (v as f64 * 2e4).round() as i64);
+                    *weld.entry(k).or_insert_with(|| {
+                        pos.push(Vec3::from(*p));
+                        pos.len() - 1
+                    })
+                })
+                .collect();
+            for t in s.mesh.indices.chunks_exact(3) {
+                tri_mat.push((
+                    [ids[t[0] as usize], ids[t[1] as usize], ids[t[2] as usize]],
+                    s.material,
+                ));
+            }
+        }
+        if tri_mat.len() < 2 {
+            continue;
+        }
+        // Pieces are closed shells: triangles joined through edges that
+        // exactly two triangles share. Boxes that only touch along an edge or
+        // at a corner (four triangles on the edge) stay separate shells.
+        let mut edge_tris: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
+        for (ti, (t, _)) in tri_mat.iter().enumerate() {
+            for k in 0..3 {
+                let (u, v) = (t[k], t[(k + 1) % 3]);
+                if u != v {
+                    edge_tris.entry((u.min(v), u.max(v))).or_default().push(ti);
+                }
+            }
+        }
+        let mut uf: Vec<usize> = (0..tri_mat.len()).collect();
+        for tris in edge_tris.values() {
+            if let [x, y] = tris[..] {
+                let (r1, r2) = (find(&mut uf, x), find(&mut uf, y));
+                if r1 != r2 {
+                    uf[r1] = r2;
+                }
+            }
+        }
+        let mut groups: HashMap<usize, (Vec<[usize; 3]>, usize)> = HashMap::new();
+        for (ti, (t, m)) in tri_mat.iter().enumerate() {
+            let r = find(&mut uf, ti);
+            let g = groups.entry(r).or_insert((Vec::new(), *m));
+            g.0.push(*t);
+        }
+        let mut pieces: Vec<Piece> = groups
+            .into_values()
+            .map(|(tris, material)| {
+                let mut map: HashMap<usize, usize> = HashMap::new();
+                let mut verts = Vec::new();
+                let tris: Vec<[usize; 3]> = tris
+                    .iter()
+                    .map(|t| {
+                        t.map(|v| {
+                            *map.entry(v).or_insert_with(|| {
+                                verts.push(pos[v]);
+                                verts.len() - 1
+                            })
+                        })
+                    })
+                    .collect();
+                let lo = verts.iter().fold(Vec3::splat(f32::MAX), |a, b| a.min(*b));
+                let hi = verts.iter().fold(Vec3::splat(f32::MIN), |a, b| a.max(*b));
+                Piece {
+                    verts,
+                    tris,
+                    material,
+                    lo,
+                    hi,
+                }
+            })
+            .collect();
+        if pieces.len() < 2 {
+            continue;
+        }
+        pieces.sort_by(|a, b| a.lo.x.total_cmp(&b.lo.x));
+        let bvhs: Vec<std::cell::OnceCell<crate::bvh::Bvh>> = (0..pieces.len())
+            .map(|_| std::cell::OnceCell::new())
+            .collect();
+        let bvh_of = |i: usize| -> &crate::bvh::Bvh {
+            bvhs[i].get_or_init(|| {
+                let p = &pieces[i];
+                crate::bvh::Bvh::new(p.tris.iter().map(|t| t.map(|v| p.verts[v])).collect())
+            })
+        };
+        let volume = |p: &Piece| (p.hi - p.lo).max(Vec3::splat(1e-4)).element_product();
+        let (mut reported, mut reported_flush) = (0, 0);
+        for i in 0..pieces.len() {
+            for j in i + 1..pieces.len() {
+                if pieces[j].lo.x > pieces[i].hi.x {
+                    break;
+                }
+                if !overlaps(
+                    (pieces[i].lo, pieces[i].hi),
+                    (pieces[j].lo, pieces[j].hi),
+                    -0.0005,
+                ) {
+                    continue;
+                }
+                // Does the smaller pass through the larger?
+                let (ai, bi) = if volume(&pieces[i]) <= volume(&pieces[j]) {
+                    (i, j)
+                } else {
+                    (j, i)
+                };
+                let (a, b) = (&pieces[ai], &pieces[bi]);
+                let bb = bvh_of(bi);
+                // Sample a's whole surface on a grid over each triangle (about
+                // every 2 cm), samples linked to their grid neighbours and
+                // shared between triangles, so regions connect across faces.
+                let mut nodes: Vec<Vec3> = Vec::new();
+                let mut links: Vec<(usize, usize)> = Vec::new();
+                let mut ids: HashMap<[i64; 3], usize> = HashMap::new();
+                let mut id_of = |p: Vec3, nodes: &mut Vec<Vec3>| -> usize {
+                    let k = p.to_array().map(|v| (v as f64 * 1e4).round() as i64);
+                    *ids.entry(k).or_insert_with(|| {
+                        nodes.push(p);
+                        nodes.len() - 1
+                    })
+                };
+                for t in &a.tris {
+                    let [p0, p1, p2] = t.map(|v| a.verts[v]);
+                    let longest = p0.distance(p1).max(p1.distance(p2)).max(p2.distance(p0));
+                    let n = ((longest / 0.02).ceil() as usize).clamp(1, 40);
+                    let mut row_prev: Vec<usize> = Vec::new();
+                    for i in 0..=n {
+                        let mut row = Vec::with_capacity(n - i + 1);
+                        for j in 0..=n - i {
+                            let (u, v) = (i as f32 / n as f32, j as f32 / n as f32);
+                            row.push(id_of(p0 + (p1 - p0) * u + (p2 - p0) * v, &mut nodes));
+                        }
+                        for j in 0..row.len() {
+                            if j + 1 < row.len() {
+                                links.push((row[j], row[j + 1]));
+                            }
+                            if !row_prev.is_empty() {
+                                links.push((row[j], row_prev[j]));
+                                links.push((row[j], row_prev[j + 1]));
+                            }
+                        }
+                        row_prev = row;
+                    }
+                }
+                #[derive(Clone, Copy, PartialEq)]
+                enum Where {
+                    Inside,
+                    Surface,
+                    Outside,
+                }
+                let mut any_inside = false;
+                let class: Vec<Where> = nodes
+                    .iter()
+                    .map(|p| {
+                        if p.cmplt(b.lo - Vec3::splat(0.002)).any()
+                            || p.cmpgt(b.hi + Vec3::splat(0.002)).any()
+                        {
+                            return Where::Outside;
+                        }
+                        if bb.nearest_within(*p, 0.001).is_some() {
+                            return Where::Surface;
+                        }
+                        if bb.inside(*p) {
+                            any_inside = true;
+                            Where::Inside
+                        } else {
+                            Where::Outside
+                        }
+                    })
+                    .collect();
+                {
+                    // Coplanar faces of different materials (they flicker),
+                    // whether the piece sits on b or is inlaid flush into it.
+                    if a.material != b.material {
+                        let flush = a
+                            .tris
+                            .iter()
+                            .filter(|t| {
+                                let c = (a.verts[t[0]] + a.verts[t[1]] + a.verts[t[2]]) / 3.0;
+                                let n = (a.verts[t[1]] - a.verts[t[0]])
+                                    .cross(a.verts[t[2]] - a.verts[t[0]]);
+                                let area = n.length() * 0.5;
+                                area > 1e-4
+                                    && bb.nearest_within(c, 0.0002).is_some_and(|(_, bn)| {
+                                        bn.dot(n.normalize_or_zero()) > 0.995
+                                    })
+                            })
+                            .count();
+                        if flush >= 2 && std::env::var_os("VS_RULES_DEBUG").is_some() {
+                            eprintln!(
+                                "flush {flush}: a lo {:.3?} hi {:.3?} | b lo {:.3?} hi {:.3?}",
+                                a.lo, a.hi, b.lo, b.hi
+                            );
+                        }
+                        if flush >= 2 && reported_flush < 20 {
+                            reported_flush += 1;
+                            let at = world[ni].transform_point3((a.lo + a.hi) * 0.5);
+                            out.push(Violation {
+                                rule: Rule::NoClipping,
+                                part: node.name.clone(),
+                                other: None,
+                                at: at.to_array(),
+                                pose: "rest".into(),
+                                message: format!(
+                                    "within {}: a {} piece ({}) has faces in the same plane as a {} piece's (they flicker); set one slightly proud or recessed",
+                                    node.name,
+                                    scene.materials.get(a.material).map(|m| m.name.as_str()).unwrap_or("?"),
+                                    dims(a.lo, a.hi),
+                                    scene.materials.get(b.material).map(|m| m.name.as_str()).unwrap_or("?"),
+                                ),
+                            });
+                        }
+                    }
+                }
+                if !any_inside {
+                    continue;
+                }
+                // Outside regions of a, connected through outside samples.
+                let mut ou: Vec<usize> = (0..nodes.len()).collect();
+                for &(u, v) in &links {
+                    if class[u] == Where::Outside && class[v] == Where::Outside {
+                        let (r1, r2) = (find(&mut ou, u), find(&mut ou, v));
+                        if r1 != r2 {
+                            ou[r1] = r2;
+                        }
+                    }
+                }
+                let mut roots: Vec<usize> = (0..nodes.len())
+                    .filter(|&k| class[k] == Where::Outside)
+                    .map(|k| find(&mut ou, k))
+                    .collect();
+                roots.sort_unstable();
+                roots.dedup();
+                // Ignore tiny outside slivers (a few samples at a rounded edge).
+                let mut sizes: HashMap<usize, usize> = HashMap::new();
+                for k in 0..nodes.len() {
+                    if class[k] == Where::Outside {
+                        *sizes.entry(find(&mut ou, k)).or_insert(0) += 1;
+                    }
+                }
+                // A region counts when it stands clear of b by more than the
+                // touch tolerance (not a sliver along a shared corner).
+                let mut clear: HashMap<usize, bool> = HashMap::new();
+                for k in 0..nodes.len() {
+                    if class[k] == Where::Outside {
+                        let r = find(&mut ou, k);
+                        let c = clear.entry(r).or_insert(false);
+                        if !*c && bb.nearest_within(nodes[k], opts.touch).is_none() {
+                            *c = true;
+                        }
+                    }
+                }
+                sizes.retain(|r, n| *n >= 3 && clear.get(r).copied().unwrap_or(false));
+                let big = sizes.len();
+                if big < 2 || pin_through(&a.verts, &b.verts, b.lo, b.hi) {
+                    continue;
+                }
+                if std::env::var_os("VS_RULES_DEBUG").is_some() {
+                    for (r, n) in &sizes {
+                        let pts: Vec<Vec3> = (0..nodes.len())
+                            .filter(|&k| class[k] == Where::Outside && find(&mut ou, k) == *r)
+                            .map(|k| nodes[k])
+                            .collect();
+                        let lo = pts.iter().fold(Vec3::splat(f32::MAX), |a, b| a.min(*b));
+                        let hi = pts.iter().fold(Vec3::splat(f32::MIN), |a, b| a.max(*b));
+                        eprintln!("   region {n} samples lo {lo:.3?} hi {hi:.3?}");
+                    }
+                    eprintln!(
+                        "within {}: a {} verts lo {:.3?} hi {:.3?} | b {} verts lo {:.3?} hi {:.3?}",
+                        node.name,
+                        a.verts.len(),
+                        a.lo,
+                        a.hi,
+                        b.verts.len(),
+                        b.lo,
+                        b.hi
+                    );
+                }
+                if reported < 20 {
+                    reported += 1;
+                    let inside_at = nodes
+                        .iter()
+                        .zip(&class)
+                        .find(|(_, c)| **c == Where::Inside)
+                        .map(|(p, _)| *p)
+                        .unwrap_or(a.lo);
+                    out.push(Violation {
+                        rule: Rule::NoClipping,
+                        part: node.name.clone(),
+                        other: None,
+                        at: world[ni].transform_point3(inside_at).to_array(),
+                        pose: "rest".into(),
+                        message: format!(
+                            "within {}: a {} piece ({}) passes through a {} piece ({}) (goes in one side and out the other); route it around, end it where it's fixed, or make it a separate part",
+                            node.name,
+                            scene.materials.get(a.material).map(|m| m.name.as_str()).unwrap_or("?"),
+                            dims(a.lo, a.hi),
+                            scene.materials.get(b.material).map(|m| m.name.as_str()).unwrap_or("?"),
+                            dims(b.lo, b.hi),
+                        ),
+                    });
+                }
+            }
+        }
+    }
+    out
+}
+
+fn dims(lo: Vec3, hi: Vec3) -> String {
+    let d = hi - lo;
+    format!("{:.2} x {:.2} x {:.2} m", d.x, d.y, d.z)
+}
+
+/// A short, straight, round rod (pin, bolt, shaft): allowed through lugs.
+fn round_rod(verts: &[Vec3]) -> Option<(Vec3, Vec3, f32)> {
+    if verts.len() < 8 {
+        return None;
+    }
+    let n = verts.len() as f32;
+    let c = verts.iter().fold(Vec3::ZERO, |a, b| a + *b) / n;
+    let cov = |v: Vec3| {
+        verts.iter().fold(Vec3::ZERO, |acc, p| {
+            let d = *p - c;
+            acc + d * d.dot(v)
+        })
+    };
+    // The axis of a rod is its longest direction; of a disc or boss, its
+    // shortest. Power iteration finds both.
+    let mut long = Vec3::new(0.577, 0.571, 0.583);
+    for _ in 0..32 {
+        long = cov(long).normalize_or(Vec3::X);
+    }
+    let big = cov(long).length() * 1.01 + 1e-9;
+    let mut short = Vec3::new(0.583, -0.577, 0.571);
+    for _ in 0..64 {
+        short = (short * big - cov(short)).normalize_or(Vec3::Z);
+    }
+    [long, short].into_iter().find_map(|axis| {
+        let (mut tmin, mut tmax) = (f32::MAX, f32::MIN);
+        let radii: Vec<f32> = verts
+            .iter()
+            .map(|p| {
+                let d = *p - c;
+                let t = d.dot(axis);
+                tmin = tmin.min(t);
+                tmax = tmax.max(t);
+                (d - axis * t).length()
+            })
+            .collect();
+        // The wall: the largest radius, held by most vertices.
+        let rmax = radii.iter().cloned().fold(0.0f32, f32::max);
+        if rmax < 1e-4 {
+            return None;
+        }
+        let wall: Vec<usize> = (0..verts.len())
+            .filter(|&k| (radii[k] - rmax).abs() < rmax * 0.08)
+            .collect();
+        let on_wall = wall.len() as f32 / n;
+        // Round: the wall goes all the way around the axis.
+        let (u, v) = axis.any_orthonormal_pair();
+        let mut sectors = 0u8;
+        for &k in &wall {
+            let d = verts[k] - c;
+            let a = d.dot(v).atan2(d.dot(u));
+            let s = (((a + std::f32::consts::PI) / std::f32::consts::TAU * 8.0) as usize).min(7);
+            sectors |= 1 << s;
+        }
+        if sectors != 0xff {
+            return None;
+        }
+        // Pins up to 14 diameters long (a boom pin is about 10); longer
+        // rods are lines or bars and must not pass through.
+        (on_wall > 0.6 && (tmax - tmin) / rmax <= 28.0).then_some((axis, c, rmax))
+    })
+}
+
+/// A pin, bolt or shaft legitimately through `b`: a short round rod (see
+/// [`round_rod`]) through a plate or a part's side walls (b is not longest
+/// along the rod), or through a round boss on the same axis. A shaft run
+/// along a handle's length and out of its end is not a pin.
+fn pin_through(a: &[Vec3], b: &[Vec3], b_lo: Vec3, b_hi: Vec3) -> bool {
+    let Some((axis, c, _)) = round_rod(a) else {
+        return false;
+    };
+    if let Some((bx, bc, br)) = round_rod(b) {
+        let off = (bc - c) - axis * (bc - c).dot(axis);
+        if bx.dot(axis).abs() > 0.98 && off.length() < 0.25 * br {
+            return true;
+        }
+    }
+    // b's extent along the rod against its other extents (from its box).
+    let ext = b_hi - b_lo;
+    let along = ext.dot(axis.abs());
+    let largest = ext.max_element();
+    along < 0.95 * largest
+}
+
+/// All the rules.
 pub fn check(scene: &Scene, opts: &Options) -> Vec<Violation> {
     let mut v = check_attachment(scene, opts);
     v.extend(check_clipping(scene, opts));
+    v.extend(check_within_parts(scene, opts));
     v
 }
 
@@ -944,6 +1376,114 @@ mod tests {
             textured: false,
             contacts: vec![],
         }
+    }
+
+    fn boxm(c: [f32; 3], h: [f32; 3]) -> MeshData {
+        let mut m = cube([0.0; 3], 1.0);
+        for p in &mut m.positions {
+            *p = [c[0] + p[0] * h[0], c[1] + p[1] * h[1], c[2] + p[2] * h[2]];
+        }
+        m
+    }
+
+    fn rod(a: [f32; 3], b: [f32; 3], r: f32) -> MeshData {
+        // 16-sided closed cylinder.
+        let (a, b) = (Vec3::from(a), Vec3::from(b));
+        let axis = (b - a).normalize();
+        let (u, v) = axis.any_orthonormal_pair();
+        let mut m = MeshData::default();
+        let n = 16;
+        for end in [a, b] {
+            for k in 0..n {
+                let t = std::f32::consts::TAU * k as f32 / n as f32;
+                let d = u * t.cos() + v * t.sin();
+                m.positions.push((end + d * r).to_array());
+                m.normals.push(d.to_array());
+            }
+        }
+        for k in 0..n as u32 {
+            let k2 = (k + 1) % n as u32;
+            m.indices
+                .extend([k, k2, n as u32 + k2, k, n as u32 + k2, n as u32 + k]);
+        }
+        for (end, base) in [(a, 0u32), (b, n as u32)] {
+            let c = m.positions.len() as u32;
+            m.positions.push(end.to_array());
+            m.normals.push(axis.to_array());
+            for k in 0..n as u32 {
+                let k2 = (k + 1) % n as u32;
+                if base == 0 {
+                    m.indices.extend([c, base + k2, base + k]);
+                } else {
+                    m.indices.extend([c, base + k, base + k2]);
+                }
+            }
+        }
+        m
+    }
+
+    fn one_part(pieces: Vec<(usize, MeshData)>) -> Scene {
+        let mut s = scene(vec![("part", None, Joint::Fixed, MeshData::default())]);
+        s.materials.push(s.materials[0].clone());
+        s.materials[1].name = "other".into();
+        s.nodes[0].surfaces = pieces
+            .into_iter()
+            .map(|(material, mesh)| Surface {
+                material,
+                mesh,
+                texture_size: 0,
+            })
+            .collect();
+        s
+    }
+
+    #[test]
+    fn pieces_passing_through_each_other_in_one_part_are_caught() {
+        let plate = boxm([0.0, 0.0, 0.0], [0.5, 0.02, 0.5]);
+        // A long pipe through the plate: caught.
+        let s = one_part(vec![
+            (0, plate.clone()),
+            (0, rod([0.0, -1.0, 0.0], [0.0, 1.0, 0.0], 0.02)),
+        ]);
+        let v = check_within_parts(&s, &Options::default());
+        assert_eq!(v.len(), 1, "{v:?}");
+        assert!(v[0].message.contains("passes through"));
+        // A post seated into the plate from one side: fine.
+        let s = one_part(vec![
+            (0, plate.clone()),
+            (0, rod([0.0, 0.0, 0.0], [0.0, 1.0, 0.0], 0.02)),
+        ]);
+        assert!(check_within_parts(&s, &Options::default()).is_empty());
+        // A short pin through it (a pin in its bore): fine.
+        let s = one_part(vec![
+            (0, plate.clone()),
+            (0, rod([0.0, -0.1, 0.0], [0.0, 0.1, 0.0], 0.02)),
+        ]);
+        assert!(check_within_parts(&s, &Options::default()).is_empty());
+        // A shaft run up a grip and out of its top: caught, short as it is.
+        let grip = boxm([0.0, 0.0, 0.0], [0.025, 0.025, 0.06]);
+        let s = one_part(vec![
+            (0, grip),
+            (1, rod([0.0, 0.0, -0.1], [0.0, 0.0, 0.075], 0.006)),
+        ]);
+        assert_eq!(check_within_parts(&s, &Options::default()).len(), 1);
+        // A boss flush with both faces: fine.
+        let s = one_part(vec![
+            (0, plate.clone()),
+            (0, rod([0.0, -0.02, 0.0], [0.0, 0.02, 0.0], 0.06)),
+        ]);
+        assert!(check_within_parts(&s, &Options::default()).is_empty());
+    }
+
+    #[test]
+    fn flickering_coplanar_faces_are_caught() {
+        // A thin plate of another material lying exactly on the big plate's face.
+        let s = one_part(vec![
+            (0, boxm([0.0, 0.0, 0.0], [0.5, 0.5, 0.05])),
+            (1, boxm([0.0, 0.0, 0.03], [0.2, 0.2, 0.02])),
+        ]);
+        let v = check_within_parts(&s, &Options::default());
+        assert!(v.iter().any(|x| x.message.contains("same plane")), "{v:?}");
     }
 
     #[test]

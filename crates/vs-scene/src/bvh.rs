@@ -166,6 +166,39 @@ impl Bvh {
         self.count_hits(p, d) % 2 == 1
     }
 
+    /// The nearest surface within `r` of `p`: (distance, triangle normal).
+    pub fn nearest_within(&self, p: Vec3, r: f32) -> Option<(f32, Vec3)> {
+        if self.nodes.is_empty() {
+            return None;
+        }
+        let mut best: Option<(f32, Vec3)> = None;
+        let mut limit = r;
+        let mut stack = [0u32; 64];
+        let mut sp = 1;
+        while sp > 0 {
+            sp -= 1;
+            let n = self.nodes[stack[sp] as usize];
+            let gap = (n.min - p).max(p - n.max).max(Vec3::ZERO).length();
+            if gap > limit {
+                continue;
+            }
+            if n.count > 0 {
+                for t in &self.tris[n.start as usize..(n.start + n.count) as usize] {
+                    let d = crate::rules::point_triangle(p, t[0], t[1], t[2]);
+                    if d <= limit {
+                        limit = d;
+                        best = Some((d, (t[1] - t[0]).cross(t[2] - t[0]).normalize_or_zero()));
+                    }
+                }
+            } else if sp + 2 <= stack.len() {
+                stack[sp] = n.start;
+                stack[sp + 1] = n.start + 1;
+                sp += 2;
+            }
+        }
+        best
+    }
+
     /// Does a ray from `o` along unit `d` hit anything closer than `tmax`?
     pub fn occluded(&self, o: Vec3, d: Vec3, tmax: f32) -> bool {
         if self.nodes.is_empty() {

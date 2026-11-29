@@ -97,9 +97,11 @@ pub(crate) fn build<K: Kernel>(ctx: &mut Ctx<K>, p: &Params, l: &Layout) -> Buil
             [0.95 * s, leg_top],
             [-0.95 * s, leg_top],
         ];
-        // Legs end inside the track frames (not out under the rollers).
+        // Legs end welded to the inner roller guard on each track frame
+        // (sunk into it, not through it and out under the rollers).
         let frame_w = link_gap + 2.0 * link_w + 0.12 * s;
-        let leg_half = p.track_gauge / 2.0 - frame_w / 2.0 + 0.05 * s;
+        let leg_half = p.track_gauge / 2.0 - frame_w / 2.0 + 0.002 - 0.03 * s + 0.012 * s;
+        let leg_reach = 1.35 * s;
         let leg = side_prism(k, &leg_profile, -leg_half, 2.0 * leg_half)?;
         under.add(FRAME, soften(k, leg, 0.03 * s));
         // Swing bearing ring: about 1.3 m across on a 20 t machine, and
@@ -193,6 +195,12 @@ pub(crate) fn build<K: Kernel>(ctx: &mut Ctx<K>, p: &Params, l: &Layout) -> Buil
                 let n = 6;
                 for i in 0..=n {
                     let x = x0 + 0.35 * s + (x1 - x0 - 0.7 * s) * i as f64 / n as f64;
+                    // On the inner face the X-frame leg carries the guard;
+                    // no bracket where the leg meets it.
+                    let inner = face * side < 0.0;
+                    if inner && x.abs() < leg_reach + 0.06 * s + 0.01 {
+                        continue;
+                    }
                     under.add(
                         FRAME,
                         block_at(

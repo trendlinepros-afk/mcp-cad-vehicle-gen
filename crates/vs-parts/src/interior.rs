@@ -242,10 +242,11 @@ pub fn operator_cab<K: Kernel>(
         cushion(
             &mut nb,
             m,
-            [0.44, 0.1, 0.12],
+            // Ends inside the backrest's bolsters (never out behind them).
+            [0.36, 0.1, 0.12],
             0.01,
             tilt,
-            Vec3::new(sxf + 0.01, syf + side * 0.19, ct + 0.06),
+            Vec3::new(sxf + 0.06, syf + side * 0.19, ct + 0.06),
         );
     }
     // Backrest, leaned back 14 degrees: shell, centre panel, bolsters, lumbar.
@@ -315,7 +316,8 @@ pub fn operator_cab<K: Kernel>(
             [0.28, 0.1, 0.33],
             Soft::round(0.02),
             id,
-            v([sx + 0.05, cy, z0 + 0.16]),
+            // Standing on the mat, seated a few mm into it.
+            v([sx + 0.05, cy, z0 + 0.175]),
         );
         let pod = Quat::from_rotation_y(0.12);
         soft(
@@ -425,7 +427,7 @@ pub fn operator_cab<K: Kernel>(
             [0.09, 0.07, 0.15],
             Soft::round(0.01),
             id,
-            v([x0 + l - 0.3, sy + side * 0.1, z0 + 0.07]),
+            v([x0 + l - 0.3, sy + side * 0.1, z0 + 0.085]),
         );
     }
     ctx.push(nb)?;

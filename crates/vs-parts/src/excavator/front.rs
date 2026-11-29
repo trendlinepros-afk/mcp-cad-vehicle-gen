@@ -434,12 +434,13 @@ pub(crate) fn build<K: Kernel>(
         // Ears (pin and link lugs) straddle the stick nose; H-link and side
         // links sit further out, side by side on their pins.
         // Ears: plates spanning the bucket pin and the H-link pin.
+        // They end welded onto the top plate's outer face: the end cap
+        // sinks part way into the plate, never out into the bowl.
+        let shell_half = 0.025 * s;
+        let q = lerp2(wrap[2], wrap[3], 0.3);
+        let ear_end = offset_point(&[wrap[2], q, wrap[3]], 1, 0.12 * s - 0.3 * shell_half);
         for y in [-sw / 2.0 - 0.07 * s, sw / 2.0 + 0.01 * s] {
-            let ear = thick_path(
-                &[[0.0, 0.0], b_pin, [0.32 * br, 0.43 * br]],
-                [0.17 * s, 0.12 * s],
-                8,
-            );
+            let ear = thick_path(&[[0.0, 0.0], b_pin, ear_end], [0.17 * s, 0.12 * s], 8);
             let e = side_prism(k, &ear, y, 0.06 * s)?;
             bucket.add(BUCKET, soften(k, e, 0.01 * s));
         }
@@ -482,7 +483,13 @@ pub(crate) fn build<K: Kernel>(
         }
         // Reinforcing straps across the back.
         for y in [-bwid * 0.28, bwid * 0.28] {
-            let strap = thick_path(&wrap[2..n_w - 1], [0.042 * s, 0.042 * s], 2);
+            // On the outer face: half sunk into the shell, never through it
+            // into the bowl.
+            let back = &wrap[2..n_w - 1];
+            let path: Vec<[f64; 2]> = (0..back.len())
+                .map(|i| offset_point(back, i, 0.035 * s))
+                .collect();
+            let strap = thick_path(&path, [0.035 * s, 0.035 * s], 2);
             bucket.add(BUCKET, side_prism(k, &strap, y - 0.05 * s, 0.1 * s)?);
         }
     }

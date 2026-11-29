@@ -24,14 +24,30 @@ pub fn handrail<K: Kernel>(
         );
         nb.add(material, ball(k, [p[0], p[1], p[2] + 1.0], R * 1.15)?);
     }
+    // Rails are welded between the posts: each run ends just inside the
+    // posts' walls (never through a post, never welded into one long tube).
     for w in points.windows(2) {
+        let d = [w[1][0] - w[0][0], w[1][1] - w[0][1], w[1][2] - w[0][2]];
+        let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+        if len < 4.0 * R {
+            continue;
+        }
+        let e = 0.5 * R / len;
         for h in [1.0, 0.5] {
             nb.add(
                 material,
                 tube(
                     k,
-                    [w[0][0], w[0][1], w[0][2] + h],
-                    [w[1][0], w[1][1], w[1][2] + h],
+                    [
+                        w[0][0] + d[0] * e,
+                        w[0][1] + d[1] * e,
+                        w[0][2] + d[2] * e + h,
+                    ],
+                    [
+                        w[1][0] - d[0] * e,
+                        w[1][1] - d[1] * e,
+                        w[1][2] - d[2] * e + h,
+                    ],
                     R,
                 )?,
             );
@@ -78,13 +94,14 @@ pub fn mirror<K: Kernel>(
     yaw: f64,
 ) -> BuildResult<()> {
     const R: f64 = 0.016;
-    // Clamp collar with a bolt boss.
+    // Clamp collar with a bolt boss. Off-centre on the mount by 7 mm so its
+    // ends never share a plane with a post top or rail at a round height.
     nb.add(
         arm_material,
         tube(
             k,
-            [mount[0], mount[1], mount[2] - 0.05],
-            [mount[0], mount[1], mount[2] + 0.05],
+            [mount[0], mount[1], mount[2] - 0.057],
+            [mount[0], mount[1], mount[2] + 0.043],
             0.032,
         )?,
     );
@@ -256,6 +273,8 @@ pub fn louvres<K: Kernel>(
         slot_material,
         block(k, [x[0], y[0], z], [x[1] - x[0], y[1] - y[0], 0.01])?,
     );
+    // Bars stand in the recess, inset from its ends and 2 mm off its floor:
+    // no face shares a plane with the recess (that would flicker).
     let pitch = (y[1] - y[0]) / count as f64;
     for i in 0..count {
         let yc = y[0] + pitch * (i as f64 + 0.5);
@@ -263,8 +282,8 @@ pub fn louvres<K: Kernel>(
             frame_material,
             block(
                 k,
-                [x[0], yc - pitch * 0.18, z],
-                [x[1] - x[0], pitch * 0.36, 0.03],
+                [x[0] + 0.003, yc - pitch * 0.18, z + 0.002],
+                [x[1] - x[0] - 0.006, pitch * 0.36, 0.028],
             )?,
         );
     }
@@ -296,13 +315,14 @@ pub fn side_louvres<K: Kernel>(
     let pitch = (z[1] - z[0]) / count as f64;
     for i in 0..count {
         let zc = z[0] + pitch * (i as f64 + 0.5);
-        let y0 = if outward > 0.0 { y } else { y - 0.025 };
+        // 2 mm off the recess's back face and inset from its ends.
+        let y0 = if outward > 0.0 { y + 0.002 } else { y - 0.027 };
         nb.add(
             frame_material,
             block(
                 k,
-                [x[0], y0, zc - pitch * 0.2],
-                [x[1] - x[0], 0.025, pitch * 0.4],
+                [x[0] + 0.003, y0, zc - pitch * 0.2],
+                [x[1] - x[0] - 0.006, 0.025, pitch * 0.4],
             )?,
         );
     }
