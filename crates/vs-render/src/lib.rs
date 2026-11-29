@@ -171,7 +171,9 @@ struct Object {
     model: [[f32; 4]; 4],
     base_color: [f32; 4],
     params: [f32; 4],
-    _pad: [f32; 40], // to OBJECT_STRIDE bytes
+    /// x: machine condition (0 new .. 1 derelict), y: finish code.
+    extra: [f32; 4],
+    _pad: [f32; 36], // to OBJECT_STRIDE bytes
 }
 
 /// Direction toward the key light (front-left, high), as in the catalog photos.
@@ -285,7 +287,7 @@ impl Renderer {
         });
         let object_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("object"),
-            entries: &[uniform_entry(true, 96)],
+            entries: &[uniform_entry(true, 112)],
         });
         let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("shadow"),
@@ -724,7 +726,8 @@ impl Renderer {
                 .to_cols_array_2d(),
             base_color: [0.3, 0.3, 0.31, 1.0],
             params: [1.0, 0.0, 1.0, 0.0],
-            _pad: [0.0; 40],
+            extra: [0.0; 4],
+            _pad: [0.0; 36],
         });
         if let Some(scene) = &self.scene {
             for s in self.surfaces.iter().chain(&hoses) {
@@ -738,7 +741,8 @@ impl Renderer {
                     model: model.to_cols_array_2d(),
                     base_color: [m.base_color[0], m.base_color[1], m.base_color[2], m.opacity],
                     params: [m.roughness, m.metallic, 0.0, m.wear],
-                    _pad: [0.0; 40],
+                    extra: [scene.condition, m.finish.code(), 0.0, 0.0],
+                    _pad: [0.0; 36],
                 });
             }
         }
@@ -750,7 +754,8 @@ impl Renderer {
                 .to_cols_array_2d(),
                 base_color: [m.color[0], m.color[1], m.color[2], 1.0],
                 params: [1.0, 0.0, 2.0, 0.0],
-                _pad: [0.0; 40],
+                extra: [0.0; 4],
+                _pad: [0.0; 36],
             });
         }
         self.ensure_objects(objects.len() as u64);

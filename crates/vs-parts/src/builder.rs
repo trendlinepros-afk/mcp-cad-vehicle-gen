@@ -393,6 +393,7 @@ impl<'k, K: Kernel> Ctx<'k, K> {
             materials: Vec::new(),
             paths: self.paths.clone(),
             hoses: Vec::new(),
+            condition: 0.35,
         }
     }
 
@@ -406,6 +407,7 @@ impl<'k, K: Kernel> Ctx<'k, K> {
             materials,
             paths: self.paths,
             hoses: self.hoses,
+            condition: 0.35,
         };
         scene.validate().map_err(BuildError::Param)?;
         Ok(scene)

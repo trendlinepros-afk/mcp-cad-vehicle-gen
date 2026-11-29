@@ -23,6 +23,34 @@ pub struct Material {
     /// 1 opaque; below 1 the surface is see-through (glass).
     #[serde(default = "opaque")]
     pub opacity: f32,
+    /// What the surface is, which decides how it wears (paint chips to
+    /// primer and bare steel; steel rusts; glass only gets dirty).
+    #[serde(default)]
+    pub finish: Finish,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Finish {
+    #[default]
+    Paint,
+    BareSteel,
+    Glass,
+    Rubber,
+    Chrome,
+}
+
+impl Finish {
+    /// Code passed to the shader.
+    pub fn code(self) -> f32 {
+        match self {
+            Finish::Paint => 0.0,
+            Finish::BareSteel => 1.0,
+            Finish::Glass => 2.0,
+            Finish::Rubber => 3.0,
+            Finish::Chrome => 4.0,
+        }
+    }
 }
 
 fn opaque() -> f32 {
@@ -186,6 +214,14 @@ pub struct Scene {
     pub paths: Vec<TrackPath>,
     #[serde(default)]
     pub hoses: Vec<Hose>,
+    /// Overall condition, 0 = brand new, 0.35 = working machine,
+    /// 0.7 = worn, 1 = derelict. Scales chips, scratches, fading, dirt, rust.
+    #[serde(default = "working")]
+    pub condition: f32,
+}
+
+fn working() -> f32 {
+    0.35
 }
 
 /// Where a ray met the machine.
@@ -471,6 +507,86 @@ impl Scene {
         best
     }
 
+    /// Is a point (in node `node`'s frame) inside that node's solid? Ray
+    /// parity against each closed surface: odd crossings mean inside.
+    pub fn point_inside(&self, node: usize, p: Vec3) -> bool {
+        // An irrational-ish direction avoids grazing edges and vertices.
+        let d = Vec3::new(0.5773, 0.6123, 0.5401).normalize();
+        self.nodes[node].surfaces.iter().any(|s| {
+            let pos = &s.mesh.positions;
+            let mut crossings = 0;
+            for tri in s.mesh.indices.chunks_exact(3) {
+                let (a, b, c) = (
+                    Vec3::from(pos[tri[0] as usize]),
+                    Vec3::from(pos[tri[1] as usize]),
+                    Vec3::from(pos[tri[2] as usize]),
+                );
+                let (e1, e2) = (b - a, c - a);
+                let h = d.cross(e2);
+                let det = e1.dot(h);
+                if det.abs() < 1e-12 {
+                    continue;
+                }
+                let f = 1.0 / det;
+                let sv = p - a;
+                let u = f * sv.dot(h);
+                if !(0.0..=1.0).contains(&u) {
+                    continue;
+                }
+                let q = sv.cross(e1);
+                let v = f * d.dot(q);
+                if v < 0.0 || u + v > 1.0 {
+                    continue;
+                }
+                if f * e2.dot(q) > 1e-7 {
+                    crossings += 1;
+                }
+            }
+            crossings % 2 == 1
+        })
+    }
+
+    /// Points of node `a` that lie inside node `b` at a pose (world space),
+    /// skipping points within `pin_zone` of `exclude_axis` (a hinge pin that
+    /// legitimately passes through both parts): `(point on axis, direction)`.
+    pub fn interference(
+        &self,
+        pose: &[f32],
+        a: usize,
+        b: usize,
+        exclude_axis: Option<(Vec3, Vec3)>,
+        pin_zone: f32,
+    ) -> Vec<Vec3> {
+        let world = self.world_transforms(pose);
+        let to_b = world[b].inverse() * world[a];
+        // Bounding box of b (its own frame): most points fail this cheaply.
+        let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+        for s in &self.nodes[b].surfaces {
+            for &p in &s.mesh.positions {
+                lo = lo.min(Vec3::from(p));
+                hi = hi.max(Vec3::from(p));
+            }
+        }
+        let mut hits = Vec::new();
+        for s in &self.nodes[a].surfaces {
+            for &p in &s.mesh.positions {
+                let w = world[a].transform_point3(Vec3::from(p));
+                if let Some((o, dir)) = exclude_axis {
+                    let d = dir.normalize_or_zero();
+                    let rel = w - o;
+                    if (rel - d * rel.dot(d)).length() < pin_zone {
+                        continue;
+                    }
+                }
+                let q = to_b.transform_point3(Vec3::from(p));
+                if q.cmpge(lo).all() && q.cmple(hi).all() && self.point_inside(b, q) {
+                    hits.push(w);
+                }
+            }
+        }
+        hits
+    }
+
     /// Centre line of a hose in world space for the given node transforms.
     pub fn hose_curve(&self, hose: &Hose, world: &[Mat4], segments: usize) -> Vec<Vec3> {
         let end = |a: &Anchor| {
@@ -557,6 +673,7 @@ mod tests {
         Scene {
             paths: vec![],
             hoses: vec![],
+            condition: 0.35,
             materials: vec![Material {
                 name: "paint".into(),
                 base_color: [1.0, 0.5, 0.0],
@@ -564,6 +681,7 @@ mod tests {
                 metallic: 0.0,
                 wear: 0.0,
                 opacity: 1.0,
+                finish: Finish::Paint,
             }],
             nodes: vec![
                 Node {
@@ -753,6 +871,32 @@ mod tests {
         assert!(s
             .raycast(&w, Vec3::new(0.1, 5.0, 3.0), Vec3::NEG_Y)
             .is_none());
+    }
+
+    #[test]
+    fn point_inside_a_closed_box() {
+        let mut s = arm();
+        // Unit cube on node 1, centred on its origin.
+        let mut m = MeshData::default();
+        let c = |x: f32, y: f32, z: f32| [x - 0.5, y - 0.5, z - 0.5];
+        m.positions = vec![
+            c(0., 0., 0.),
+            c(1., 0., 0.),
+            c(1., 1., 0.),
+            c(0., 1., 0.),
+            c(0., 0., 1.),
+            c(1., 0., 1.),
+            c(1., 1., 1.),
+            c(0., 1., 1.),
+        ];
+        m.normals = vec![[0.0, 0.0, 1.0]; 8];
+        m.indices = vec![
+            0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7,
+            6, 3, 0, 4, 3, 4, 7,
+        ];
+        s.nodes[1].surfaces[0].mesh = m;
+        assert!(s.point_inside(1, Vec3::new(0.1, -0.2, 0.3)));
+        assert!(!s.point_inside(1, Vec3::new(0.7, 0.0, 0.0)));
     }
 
     #[test]

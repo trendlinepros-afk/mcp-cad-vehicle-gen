@@ -50,13 +50,16 @@ fn lerp2(a: [f64; 2], b: [f64; 2], t: f64) -> [f64; 2] {
 /// upper lip of the mouth, top plate past the pin bosses, the deep back
 /// wrap, the floor and the cutting edge. Depth from the mouth line to the
 /// back is about 0.7 of the tip radius, as on real 1 m³-class buckets.
+/// How far the teeth stick out past the cutting edge (x scale).
+const TOOTH: f64 = 0.24;
+
 pub(crate) fn bucket_profile(br: f64, s: f64) -> Vec<[f64; 2]> {
     // Cutting edge distance: tip radius minus the teeth.
-    let e = br - 0.3 * s;
+    let e = br - TOOTH * s;
     [
-        [0.07, -0.14],
-        [0.05, 0.17],
-        [0.19, 0.47],
+        [0.2, -0.18],
+        [0.18, 0.2],
+        [0.24, 0.48],
         [0.48, 0.71],
         [0.80, 0.65],
         [0.98, 0.42],
@@ -77,7 +80,10 @@ pub(crate) fn build<K: Kernel>(
     let bw = l.boom_w;
     let bl = p.boom_length;
     let sl = p.stick_length;
-    let sw = bw * 0.85;
+    // The stick's top end is a fork whose cheek plates straddle the boom
+    // nose, so the stick is wider than the boom.
+    let cheek = 0.07 * s;
+    let sw = bw + 2.0 * (0.012 * s + cheek);
     let br = p.bucket_radius;
 
     // ---- Boom -------------------------------------------------------------
@@ -91,7 +97,7 @@ pub(crate) fn build<K: Kernel>(
         Joint::Revolute {
             axis: [0.0, 1.0, 0.0],
             min: -1.05,
-            max: 0.45,
+            max: 0.3,
             default: -0.55,
         },
     );
@@ -119,14 +125,8 @@ pub(crate) fn build<K: Kernel>(
         let k = &mut *ctx.k;
         let shell = side_prism(k, &thick_path(&boom_path, half, 12), -bw / 2.0, bw)?;
         boom.add(PAINT, soften(k, shell, 0.03 * s));
-        boom.add(
-            PAINT,
-            pin_y(k, 0.0, 0.0, -bw / 2.0 - 0.03 * s, bw + 0.06 * s, 0.21 * s)?,
-        );
-        boom.add(
-            PAINT,
-            pin_y(k, bl, 0.0, -bw / 2.0 - 0.03 * s, bw + 0.06 * s, 0.17 * s)?,
-        );
+        boom.add(PAINT, pin_y(k, 0.0, 0.0, -bw / 2.0, bw, 0.21 * s)?);
+        boom.add(PAINT, pin_y(k, bl, 0.0, -bw / 2.0, bw, 0.17 * s)?);
         boom.add(
             STEEL,
             pin_y(k, bl, 0.0, -bw / 2.0 - 0.08 * s, bw + 0.16 * s, 0.07 * s)?,
@@ -231,7 +231,7 @@ pub(crate) fn build<K: Kernel>(
     // ---- Stick ------------------------------------------------------------
     let tail = [-0.62 * s, -0.3 * s];
     let link_pin = [sl - 0.4 * s, 0.1 * s];
-    let bucket_cyl_base = [0.3 * s, 0.36 * s];
+    let bucket_cyl_base = [0.62 * s, 0.36 * s];
     let mut stick = NodeBuilder::new(
         "stick",
         Some(boom),
@@ -245,24 +245,42 @@ pub(crate) fn build<K: Kernel>(
     );
     {
         let k = &mut *ctx.k;
-        let path = [tail, [0.0, 0.0], [sl, 0.0]];
+        // Fork cheeks from the tail past the boom pin, then the box section.
+        // The box starts beyond the boom nose's reach (nose radius ~0.24 s).
+        let fork_end = 0.62 * s;
+        let fork = thick_path(
+            &[tail, [0.0, 0.0], [fork_end, 0.0]],
+            [0.22 * s, 0.2 * s],
+            12,
+        );
+        for y in [-sw / 2.0, sw / 2.0 - cheek] {
+            let c = side_prism(k, &fork, y, cheek)?;
+            stick.add(PAINT, soften(k, c, 0.012 * s));
+            // Bosses round the boom pin and the tail pin, on each cheek.
+            for (c, r) in [([0.0, 0.0], 0.16 * s), (tail, 0.13 * s)] {
+                let y0 = if y < 0.0 {
+                    -sw / 2.0 - 0.02 * s
+                } else {
+                    sw / 2.0 - cheek
+                };
+                stick.add(PAINT, pin_y(k, c[0], c[1], y0, cheek + 0.02 * s, r)?);
+            }
+        }
         let shell = side_prism(
             k,
-            &thick_path(&path, [0.22 * s, 0.16 * s], 12),
+            &thick_path(
+                &[[fork_end - 0.08 * s, 0.0], [sl, 0.0]],
+                [0.2 * s, 0.16 * s],
+                12,
+            ),
             -sw / 2.0,
             sw,
         )?;
         stick.add(PAINT, soften(k, shell, 0.025 * s));
-        for (c, r) in [
-            ([0.0, 0.0], 0.16 * s),
-            (tail, 0.13 * s),
-            ([sl, 0.0], 0.13 * s),
-        ] {
-            stick.add(
-                PAINT,
-                pin_y(k, c[0], c[1], -sw / 2.0 - 0.02 * s, sw + 0.04 * s, r)?,
-            );
-        }
+        stick.add(
+            PAINT,
+            pin_y(k, sl, 0.0, -sw / 2.0 - 0.02 * s, sw + 0.04 * s, 0.13 * s)?,
+        );
         stick.add(
             STEEL,
             pin_y(
@@ -296,8 +314,8 @@ pub(crate) fn build<K: Kernel>(
                 k,
                 link_pin[0],
                 link_pin[1],
-                -sw / 2.0 - 0.14 * s,
-                sw + 0.28 * s,
+                -sw / 2.0 - 0.2 * s,
+                sw + 0.4 * s,
                 0.045 * s,
             )?,
         );
@@ -370,7 +388,7 @@ pub(crate) fn build<K: Kernel>(
             bucket.add(BUCKET, soften(k, pl, 0.008 * s));
         }
         // Side cutters (wear plates) at the front of each side.
-        let e = br - 0.3 * s;
+        let e = br - TOOTH * s;
         let cutter = [
             [0.74 * e, 0.0],
             [1.0 * e, 0.04 * e],
@@ -383,6 +401,8 @@ pub(crate) fn build<K: Kernel>(
         // Heavy lip along the cutting edge.
         let lip = thick_path(&[wrap[n_w - 2], wrap[n_w - 1]], [0.045 * s, 0.05 * s], 4);
         bucket.add(BUCKET, side_prism(k, &lip, -bwid / 2.0, bwid)?);
+        // Ears (pin and link lugs) straddle the stick nose; H-link and side
+        // links sit further out, side by side on their pins.
         // Ears: plates spanning the bucket pin and the H-link pin.
         for y in [-sw / 2.0 - 0.07 * s, sw / 2.0 + 0.01 * s] {
             let ear = thick_path(
@@ -417,16 +437,16 @@ pub(crate) fn build<K: Kernel>(
             let at = |a: f64, n: f64| [edge[0] + tx * a + nx * n, edge[1] + tz * a + nz * n];
             let adapter = [
                 at(-0.08 * s, -0.07 * s),
-                at(0.14 * s, -0.045 * s),
-                at(0.14 * s, 0.045 * s),
+                at(0.12 * s, -0.045 * s),
+                at(0.12 * s, 0.045 * s),
                 at(-0.08 * s, 0.07 * s),
             ];
             bucket.add(TRACK, side_prism(k, &adapter, y - 0.055 * s, 0.11 * s)?);
             let tip = [
-                at(0.13 * s, -0.05 * s),
-                at(0.3 * s, -0.012 * s),
-                at(0.3 * s, 0.012 * s),
-                at(0.13 * s, 0.05 * s),
+                at(0.11 * s, -0.05 * s),
+                at(TOOTH * s, -0.012 * s),
+                at(TOOTH * s, 0.012 * s),
+                at(0.11 * s, 0.05 * s),
             ];
             bucket.add(DARK, side_prism(k, &tip, y - 0.048 * s, 0.096 * s)?);
         }
@@ -469,7 +489,7 @@ pub(crate) fn build<K: Kernel>(
     let mut links = link_node(flip);
     {
         let k = &mut *ctx.k;
-        for y in [-sw / 2.0 - 0.13 * s, sw / 2.0 + 0.08 * s] {
+        for y in [-sw / 2.0 - 0.19 * s, sw / 2.0 + 0.14 * s] {
             let bar = thick_path(&[[0.0, 0.0], [l1, 0.0]], [0.09 * s, 0.09 * s], 8);
             let b = side_prism(k, &bar, y, 0.05 * s)?;
             links.add(PAINT, soften(k, b, 0.01 * s));
@@ -491,7 +511,7 @@ pub(crate) fn build<K: Kernel>(
     );
     {
         let k = &mut *ctx.k;
-        for y in [-sw / 2.0 - 0.07 * s, sw / 2.0 + 0.02 * s] {
+        for y in [-sw / 2.0 - 0.13 * s, sw / 2.0 + 0.08 * s] {
             let bar = thick_path(&[[0.0, 0.0], [l2, 0.0]], [0.1 * s, 0.1 * s], 8);
             let b = side_prism(k, &bar, y, 0.05 * s)?;
             hlink.add(PAINT, soften(k, b, 0.01 * s));
@@ -502,8 +522,8 @@ pub(crate) fn build<K: Kernel>(
                 k,
                 l2 * 0.5,
                 0.0,
-                -sw / 2.0 - 0.03 * s,
-                sw + 0.06 * s,
+                -sw / 2.0 - 0.13 * s,
+                sw + 0.26 * s,
                 0.07 * s,
             )?,
         );

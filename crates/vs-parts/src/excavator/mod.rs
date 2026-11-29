@@ -54,6 +54,8 @@ pub struct Params {
     pub undercarriage: [f32; 3],
     pub cylinder_paint: [f32; 3],
     pub bucket_paint: [f32; 3],
+    /// 0 = brand new, 0.35 = working machine, 0.7 = worn, 1 = derelict.
+    pub condition: f32,
 }
 
 impl Default for Params {
@@ -79,6 +81,7 @@ impl Default for Params {
             undercarriage: [0.07, 0.07, 0.075],
             cylinder_paint: [0.949, 0.635, 0.047],
             bucket_paint: [0.24, 0.24, 0.25],
+            condition: 0.35,
         }
     }
 }
@@ -110,6 +113,7 @@ pub fn preset(name: &str) -> Option<Params> {
             undercarriage: [0.06, 0.06, 0.065],
             cylinder_paint: [0.05, 0.05, 0.055],
             bucket_paint: [0.22, 0.22, 0.23],
+            condition: 0.25,
         }),
         _ => None,
     }
@@ -208,6 +212,11 @@ impl Params {
                 "cab_length must fit on the upper (at most upper_front + 0.5 m)".into(),
             ));
         }
+        if !(0.0..=1.0).contains(&self.condition) {
+            return Err(BuildError::Param(
+                "condition must be 0 (new) to 1 (derelict)".into(),
+            ));
+        }
         if self.track_length < self.track_height * 2.5 {
             return Err(BuildError::Param(
                 "track_length must be at least 2.5 x track_height".into(),
@@ -242,6 +251,7 @@ pub(crate) const CYLINDER: usize = 10;
 pub(crate) const BUCKET: usize = 11;
 
 fn materials(p: &Params) -> Vec<Material> {
+    use vs_scene::Finish;
     let m = |name: &str, c: [f32; 3], roughness: f32, metallic: f32, wear: f32| Material {
         name: name.into(),
         base_color: srgb_to_linear(c),
@@ -249,6 +259,7 @@ fn materials(p: &Params) -> Vec<Material> {
         metallic,
         wear,
         opacity: 1.0,
+        finish: Finish::Paint,
     };
     let mut list = vec![
         m("M_Paint", p.paint, 0.42, 0.0, 0.3),
@@ -265,6 +276,18 @@ fn materials(p: &Params) -> Vec<Material> {
         m("M_Bucket_Paint", p.bucket_paint, 0.6, 0.1, 0.85),
     ];
     list[GLASS].opacity = 0.32;
+    for (i, f) in [
+        (TRACK, Finish::BareSteel),
+        (STEEL, Finish::BareSteel),
+        (GLASS, Finish::Glass),
+        (CHROME, Finish::Chrome),
+        (DARK, Finish::Rubber),
+        (HOSE, Finish::Rubber),
+        (LENS, Finish::Glass),
+        (MIRROR, Finish::Chrome),
+    ] {
+        list[i].finish = f;
+    }
     list
 }
 
@@ -282,6 +305,9 @@ pub(crate) struct Layout {
     pub cab_z0: f64,
     pub tank_w: f64,
     pub x_cw: f64,
+    /// Front face of the engine compartment: behind the cab, and clear of
+    /// the boom foot's rounded back end (radius ~0.38 s) at full raise.
+    pub x_eng: f64,
     pub foot: [f64; 3],
     pub boom_w: f64,
     pub lift_offset: f64,
@@ -300,6 +326,12 @@ impl Layout {
         let gap_y0 = -hw + tank_w;
         let gap_w = cab_y0 - gap_y0;
         let boom_w = (gap_w * 0.48).clamp(0.3, 1.2);
+        let foot = [
+            p.upper_front - 1.2 * s,
+            gap_y0 + gap_w / 2.0,
+            deck_h + 0.62 * s,
+        ];
+        let x_eng = (cab_x0 - 0.05 * s).min(foot[0] - 0.38 * s - 0.12 * s);
         Self {
             s,
             swing_z: p.track_height + 0.2 * s,
@@ -311,11 +343,8 @@ impl Layout {
             cab_z0: deck_h + riser,
             tank_w,
             x_cw: -p.tail_radius + 0.8 * s,
-            foot: [
-                p.upper_front - 1.2 * s,
-                gap_y0 + gap_w / 2.0,
-                deck_h + 0.62 * s,
-            ],
+            x_eng,
+            foot,
             boom_w,
             lift_offset: boom_w / 2.0 + 0.12 * s,
         }
@@ -336,7 +365,9 @@ pub fn build<K: Kernel>(k: &mut K, p: &Params) -> BuildResult<Scene> {
     undercarriage::build(&mut ctx, p, &l)?;
     let swing = upper::build(&mut ctx, p, &l)?;
     front::build(&mut ctx, p, &l, swing)?;
-    ctx.finish(materials(p))
+    let mut scene = ctx.finish(materials(p))?;
+    scene.condition = p.condition;
+    Ok(scene)
 }
 
 #[cfg(test)]

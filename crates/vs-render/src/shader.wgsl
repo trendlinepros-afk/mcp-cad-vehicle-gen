@@ -15,8 +15,11 @@ struct Globals {
 struct Object {
     model: mat4x4<f32>,
     base_color: vec4<f32>,
-    // x: roughness, y: metallic, z: 1 for the ground disc, w: wear.
+    // x: roughness, y: metallic, z: 1 ground / 2 marker, w: wear susceptibility.
     params: vec4<f32>,
+    // x: machine condition (0 new .. 1 derelict), y: finish (0 paint,
+    // 1 bare steel, 2 glass, 3 rubber, 4 chrome).
+    extra: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -138,19 +141,77 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
     var rough = clamp(object.params.x, 0.04, 1.0);
     var metal = object.params.y;
 
-    // Grime: a fine dusting everywhere, heavier low down and on upward faces,
-    // broken up by noise so panels don't read as plastic.
+    // Weathering. `wear` says how much this material collects; `cond` is
+    // the machine's age and use. Everything is in world space, scaled to the
+    // machine, so it holds up close and doesn't swim as parts move far.
     let wear = object.params.w;
-    if (wear > 0.0) {
-        let height = 1.0 - smoothstep(0.0, 1.6 * scale, in.world_pos.z);
-        let p = in.world_pos * (10.0 / scale);
-        let patches = fbm(p) * 0.7 + fbm(p * 3.3) * 0.3;
-        let dust = smoothstep(0.25, 0.95, patches * (0.5 + 0.6 * height) + max(n.z, 0.0) * 0.2 + height * 0.15);
-        let amount = clamp(wear * (0.18 + 0.5 * dust), 0.0, 0.6);
-        base = mix(base, vec3<f32>(0.17, 0.14, 0.11), amount);
-        rough = mix(rough, 0.92, amount);
-        metal = metal * (1.0 - amount * 0.8);
-        base *= 0.95 + 0.05 * noise(in.world_pos * (60.0 / scale));
+    let cond = object.extra.x;
+    let finish = object.extra.y;
+    let amt = clamp(wear * (0.25 + 1.5 * cond), 0.0, 1.0);
+    if (amt > 0.001) {
+        let sc = 1.0 / scale;
+        let p = in.world_pos;
+        let low = 1.0 - smoothstep(0.0, 1.5 * scale, p.z);
+        let up = max(n.z, 0.0);
+        let vertical = 1.0 - abs(n.z);
+        // Curvature from screen-space derivatives: high on fillets and edges.
+        let curv = length(fwidth(n)) / max(length(fwidth(p)), 1e-5) * scale;
+        let edge = smoothstep(5.0, 28.0, curv);
+
+        if (finish < 0.5) {
+            // Paint chips: start on edges and spread as the machine ages.
+            let chip_n = fbm(p * 22.0 * sc) * 0.75 + noise(p * 70.0 * sc) * 0.25;
+            let threshold = 0.78 - edge * 0.38 - cond * 0.22;
+            let chip = smoothstep(threshold, threshold + 0.05, chip_n) * clamp(edge + cond * 0.5, 0.0, 1.0);
+            let bare = smoothstep(threshold + 0.06, threshold + 0.14, chip_n) * chip;
+            base = mix(base, vec3<f32>(0.11, 0.105, 0.1), chip);      // dark primer
+            base = mix(base, vec3<f32>(0.4, 0.39, 0.37), bare);       // bright steel
+            metal = mix(metal, 0.85, bare);
+            rough = mix(rough, 0.4, bare);
+            // Rust in old chips, bleeding a little downward.
+            let rust_amt = smoothstep(0.45, 0.95, cond) * clamp(chip * 1.4, 0.0, 1.0) * (0.5 + 0.5 * fbm(p * 9.0 * sc));
+            base = mix(base, vec3<f32>(0.3, 0.12, 0.045), rust_amt);
+            metal = metal * (1.0 - rust_amt);
+            rough = mix(rough, 0.92, rust_amt);
+            // Sun fade on surfaces facing up.
+            let grey = dot(base, vec3<f32>(0.3, 0.59, 0.11));
+            base = mix(base, vec3<f32>(grey) * 1.08 + 0.025, up * cond * 0.4);
+            // Fine scratches.
+            let sp = p * 55.0 * sc;
+            let warp = noise(sp * 0.08) * 6.0;
+            let line = abs(fract(sp.x * 0.6 + sp.z * 0.4 + warp) - 0.5);
+            let scratch = smoothstep(0.035, 0.0, line) * smoothstep(0.6, 0.85, noise(p * 5.0 * sc)) * amt;
+            base = mix(base, vec3<f32>(0.3, 0.29, 0.27), scratch * 0.55);
+        } else if (finish < 1.5) {
+            // Bare steel: rust patches, polished where it rubs (low, facing down).
+            let rust_amt = smoothstep(0.55, 0.85, fbm(p * 8.0 * sc)) * (0.25 + cond) * 0.8;
+            base = mix(base, vec3<f32>(0.28, 0.12, 0.05), clamp(rust_amt, 0.0, 0.85));
+            rough = mix(rough, 0.9, rust_amt);
+            metal = metal * (1.0 - rust_amt * 0.8);
+            let polish = smoothstep(0.3, 0.9, -n.z) * low;
+            base = mix(base, vec3<f32>(0.5, 0.49, 0.47), polish * 0.6);
+            metal = mix(metal, 0.9, polish * 0.6);
+            rough = mix(rough, 0.3, polish * 0.6);
+        }
+
+        // Rain streaks running down vertical faces.
+        let streak_n = noise(vec3<f32>(p.x * 34.0 * sc, p.y * 34.0 * sc, p.z * 2.5 * sc));
+        let streak = smoothstep(0.58, 0.92, streak_n) * vertical * amt;
+        base = base * (1.0 - streak * 0.4);
+        // Dust settled on top surfaces.
+        let dust_n = fbm(p * 6.0 * sc);
+        let dust = clamp(smoothstep(0.25, 0.75, up * 0.7 + dust_n * 0.55) * up * amt, 0.0, 0.85);
+        base = mix(base, vec3<f32>(0.44, 0.39, 0.31), dust);
+        rough = mix(rough, 0.95, dust);
+        metal = metal * (1.0 - dust);
+        // Mud and splash low down, heaviest at the tracks.
+        let mud_n = fbm(p * vec3<f32>(10.0, 10.0, 4.0) * sc);
+        let mud = clamp(smoothstep(0.4, 0.8, low * 1.15 + mud_n * 0.5 - 0.3) * (0.35 + 0.9 * cond) * wear, 0.0, 0.92);
+        base = mix(base, vec3<f32>(0.16, 0.12, 0.08), mud);
+        rough = mix(rough, 1.0, mud);
+        metal = metal * (1.0 - mud);
+        // Fine speckle so large panels never look like plastic.
+        base = base * (0.95 + 0.05 * noise(p * 80.0 * sc));
     }
 
     let f0 = mix(vec3<f32>(0.04), base, metal);

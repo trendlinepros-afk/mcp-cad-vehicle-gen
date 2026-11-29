@@ -96,7 +96,27 @@ export function Properties({
         </fieldset>
       ))}
       <fieldset>
-        <legend>Colours</legend>
+        <legend>Appearance</legend>
+        <label className="prop">
+          <span>Condition</span>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.01}
+            value={params.condition as number}
+            onChange={(e) => set("condition", Number(e.target.value))}
+          />
+          <span className="muted small" style={{ gridColumn: "span 2" }}>
+            {(params.condition as number) < 0.15
+              ? "New"
+              : (params.condition as number) < 0.5
+                ? "Working"
+                : (params.condition as number) < 0.8
+                  ? "Worn"
+                  : "Derelict"}
+          </span>
+        </label>
         {COLOURS.map(({ key, label }) => (
           <label key={key} className="prop colour">
             <span>{label}</span>

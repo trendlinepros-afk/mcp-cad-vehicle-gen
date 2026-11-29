@@ -72,6 +72,8 @@ pub struct CustomMaterial {
     pub opacity: f32,
     #[serde(default = "wear")]
     pub wear: f32,
+    #[serde(default)]
+    pub finish: vs_scene::Finish,
 }
 
 fn half() -> f32 {
@@ -114,11 +116,28 @@ pub struct CustomPart {
     pub hinge: Option<Hinge>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CustomMachine {
     pub materials: Vec<CustomMaterial>,
     pub parts: Vec<CustomPart>,
+    /// 0 = brand new ... 1 = derelict.
+    #[serde(default = "condition")]
+    pub condition: f32,
+}
+
+fn condition() -> f32 {
+    0.35
+}
+
+impl Default for CustomMachine {
+    fn default() -> Self {
+        Self {
+            materials: Vec::new(),
+            parts: Vec::new(),
+            condition: condition(),
+        }
+    }
 }
 
 impl CustomMachine {
@@ -285,9 +304,12 @@ pub fn build<K: Kernel>(k: &mut K, m: &CustomMachine) -> BuildResult<Scene> {
             metallic: mm.metallic,
             wear: mm.wear,
             opacity: mm.opacity,
+            finish: mm.finish,
         })
         .collect();
-    ctx.finish(materials)
+    let mut scene = ctx.finish(materials)?;
+    scene.condition = m.condition.clamp(0.0, 1.0);
+    Ok(scene)
 }
 
 #[cfg(test)]

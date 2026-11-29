@@ -22,7 +22,7 @@ pub(crate) fn build<K: Kernel>(ctx: &mut Ctx<K>, p: &Params, l: &Layout) -> Buil
     let s = l.s;
     let (hw, deck_h, house_h) = (l.hw, l.deck_h, l.house_h);
     let top = deck_h + house_h;
-    let x_eng = l.cab_x0 - 0.05 * s;
+    let x_eng = l.x_eng;
     let mut up = NodeBuilder::new(
         "swing",
         Some(0),

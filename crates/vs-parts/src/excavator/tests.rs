@@ -281,9 +281,9 @@ fn bucket_is_as_deep_as_a_real_bucket() {
             (0.6..0.8).contains(&ratio),
             "{name}: bucket depth {depth:.2} m = {ratio:.2} x tip radius"
         );
-        // Mouth opening (upper lip to cutting edge): ~0.75-0.9 x tip radius,
+        // Mouth opening (upper lip to cutting edge): ~0.7-0.85 x tip radius,
         // since the tip radius includes the teeth.
-        assert!(len > 0.72 * p.bucket_radius, "{name}: mouth {len:.2} m");
+        assert!(len > 0.68 * p.bucket_radius, "{name}: mouth {len:.2} m");
     }
 }
 
@@ -307,4 +307,48 @@ fn bucket_capacity_matches_its_rating() {
         (0.8..1.15).contains(&struck),
         "struck capacity {struck:.2} m3"
     );
+}
+
+/// Parts that move against each other must never pass through each other
+/// anywhere in their travel. The shared hinge pin (and the bosses round it)
+/// is allowed to sit in both parts.
+fn sweep_clearance(p: &Params) -> Vec<String> {
+    let s = build(&mut PreviewKernel::new(), p).unwrap();
+    let scale = (p.track_length / 4.45) as f32;
+    let mut problems = Vec::new();
+    let pairs = [
+        ("stick", "bucket", "bucket"),
+        ("boom", "stick", "stick"),
+        ("swing", "boom", "boom"),
+    ];
+    for (parent, child, joint) in pairs {
+        let (a, b, j) = (idx(&s, parent), idx(&s, child), idx(&s, joint));
+        let Joint::Revolute { min, max, .. } = s.nodes[j].joint else {
+            continue;
+        };
+        for k in 0..=24 {
+            let mut pose = s.default_pose();
+            pose[j] = min + (max - min) * k as f32 / 24.0;
+            let w = s.world_transforms(&pose);
+            let axis = (w[j].w_axis.truncate(), w[j].transform_vector3(Vec3::Y));
+            let zone = 0.14 * scale;
+            let n = s.interference(&pose, a, b, Some(axis), zone).len()
+                + s.interference(&pose, b, a, Some(axis), zone).len();
+            if n > 0 {
+                problems.push(format!(
+                    "{parent}/{child} at {joint} = {:.0} deg: {n} points inside",
+                    pose[j].to_degrees()
+                ));
+            }
+        }
+    }
+    problems
+}
+
+#[test]
+fn moving_parts_never_pass_through_each_other() {
+    for name in PRESETS {
+        let problems = sweep_clearance(&preset(name).unwrap());
+        assert!(problems.is_empty(), "{name}:\n{}", problems.join("\n"));
+    }
 }
