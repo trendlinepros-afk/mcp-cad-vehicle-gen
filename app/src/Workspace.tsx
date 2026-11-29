@@ -348,7 +348,16 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
                     </button>
                   </div>
                 )}
-                <Research project={project} specVersion={version} job={research} onStarted={setResearch} />
+                <Research
+                  project={project}
+                  specVersion={version}
+                  job={research}
+                  onStarted={(job) =>
+                    // A run that failed at once may have reported its end
+                    // before this start reply arrived: keep the end.
+                    setResearch((prev) => (prev && prev.started === job.started && !prev.running ? prev : job))
+                  }
+                />
                 {machine?.family === "excavator" && (
                   <Properties
                     fields={fields[machine.family] ?? []}

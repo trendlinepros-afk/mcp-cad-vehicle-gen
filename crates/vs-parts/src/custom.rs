@@ -420,6 +420,8 @@ impl CustomMachine {
             let d = ((t.front[0] - t.rear[0]).powi(2) + (t.front[1] - t.rear[1]).powi(2)).sqrt();
             if t.shoe_pitch <= 0.02
                 || t.shoe_width <= 0.05
+                // Two link rails (0.37 x pitch each) must fit under the shoe.
+                || t.shoe_width <= 0.75 * t.shoe_pitch + 0.01
                 || t.rear_radius <= t.shoe_pitch * 0.5
                 || t.front_radius <= t.shoe_pitch * 0.5
                 || d <= (t.rear_radius - t.front_radius).abs() + 0.05
@@ -427,6 +429,12 @@ impl CustomMachine {
                 return Err(BuildError::Param(format!(
                     "track `{}`: wheel centres, radii, shoe pitch or width out of range",
                     t.name
+                )));
+            }
+            if names.contains_key(format!("{}_shoe", t.name).as_str()) {
+                return Err(BuildError::Param(format!(
+                    "part `{}_shoe`: that name is taken by track `{}`'s shoes",
+                    t.name, t.name
                 )));
             }
             if names.contains_key(t.name.as_str()) || others.insert(t.name.as_str(), ()).is_some() {
@@ -1023,7 +1031,7 @@ pub fn build<K: Kernel>(k: &mut K, m: &CustomMachine) -> BuildResult<Scene> {
         };
         let len = tp.length();
         ctx.paths.push(tp);
-        let n = (len as f64 / t.shoe_pitch).round().max(8.0) as usize;
+        let n = (len as f64 / t.shoe_pitch).round().clamp(8.0, 400.0) as usize;
         let shoe_name = format!("{}_shoe", t.name);
         for j in 0..n {
             let mut nb = NodeBuilder::new(

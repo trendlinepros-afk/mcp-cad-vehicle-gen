@@ -137,6 +137,8 @@ pub fn post_with_images(
 }
 
 pub fn clear(project: &Path) -> Result<()> {
+    // Pasted screenshots go with the conversation.
+    let _ = std::fs::remove_dir_all(project.join(CHAT_IMAGES_DIR));
     write_json(&project.join(CHAT_FILE), &Chat::default())
 }
 
