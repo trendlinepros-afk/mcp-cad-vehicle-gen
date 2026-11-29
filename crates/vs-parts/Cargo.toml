@@ -1,0 +1,16 @@
+[package]
+name = "vs-parts"
+version = "0.1.0"
+description = "Parametric machine generators (part library v0: excavator)."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+vs-kernel.workspace = true
+vs-scene.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+glam.workspace = true

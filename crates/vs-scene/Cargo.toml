@@ -1,0 +1,12 @@
+[package]
+name = "vs-scene"
+version = "0.1.0"
+description = "Renderable scene: a tree of jointed parts, their meshes and materials."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+glam.workspace = true

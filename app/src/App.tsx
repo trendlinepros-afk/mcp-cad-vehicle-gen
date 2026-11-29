@@ -1,15 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, MACHINE_CLASSES, type AppInfo, type MachineClass, type Project, type ProjectList } from "./api";
+import { api, MACHINE_CLASSES, type AppInfo, type Field, type MachineClass, type Project, type ProjectList } from "./api";
 import { UpdateBanner } from "./Updater";
-
-const PANELS = [
-  { title: "Photo board", detail: "Drop photos, mark view angles and key points.", phase: 4 },
-  { title: "3D viewport", detail: "PBR render, motion sliders, clearance heat-map.", phase: 1 },
-  { title: "Parts tree", detail: "Every part and parameter, editable by hand.", phase: 2 },
-  { title: "AI chat", detail: "Ask Claude for changes; every edit is an undoable step.", phase: 3 },
-  { title: "Checks", detail: "Clearance, budget, branding, mirrors, pivots.", phase: 2 },
-  { title: "Export", detail: "glTF + collision + LODs + spec JSON to Unreal.", phase: 5 },
-];
+import { Workspace } from "./Workspace";
 
 function classLabel(c: MachineClass) {
   return MACHINE_CLASSES.find((m) => m.value === c)?.label ?? c;
@@ -22,6 +14,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [machineClass, setMachineClass] = useState<MachineClass>("excavator");
+  const [fields, setFields] = useState<Record<string, Field[]>>({});
 
   const refresh = useCallback(async () => {
     try {
@@ -33,6 +26,10 @@ export default function App() {
 
   useEffect(() => {
     api.appInfo().then(setInfo).catch((e) => setError(String(e)));
+    api
+      .machineFields()
+      .then((fs) => setFields(Object.fromEntries(fs.map((f) => [f.family, f.fields]))))
+      .catch((e) => setError(String(e)));
     refresh();
   }, [refresh]);
 
@@ -107,22 +104,7 @@ export default function App() {
           </div>
         )}
         {current ? (
-          <>
-            <h2>{current.meta.name}</h2>
-            <p className="muted">
-              {classLabel(current.meta.machine_class)} · created {new Date(current.meta.created).toLocaleString()} ·{" "}
-              {current.path}
-            </p>
-            <div className="panels">
-              {PANELS.map((panel) => (
-                <section key={panel.title} className="panel">
-                  <h3>{panel.title}</h3>
-                  <p>{panel.detail}</p>
-                  <span className="tag">Phase {panel.phase}</span>
-                </section>
-              ))}
-            </div>
-          </>
+          <Workspace key={current.path} project={current} fields={fields} />
         ) : (
           <div className="empty">
             <h2>Pick or create a machine</h2>

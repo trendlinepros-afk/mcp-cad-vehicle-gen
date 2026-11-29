@@ -1,0 +1,21 @@
+[package]
+name = "vs-viewport-web"
+version = "0.1.0"
+description = "The interactive 3D viewport: vs-render compiled to WebAssembly, drawing into a canvas (WebGPU, WebGL2 fallback)."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+vs-render.workspace = true
+vs-scene.workspace = true
+serde_json.workspace = true
+glam.workspace = true
+wgpu = { workspace = true, features = ["webgl", "webgpu"] }
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["HtmlCanvasElement"] }
+console_error_panic_hook = "0.1"

@@ -15,16 +15,22 @@ Every push to `main` builds a Windows installer on GitHub Actions and publishes 
 | --- | --- |
 | `crates/vs-kernel` | The `Kernel` trait all geometry goes through, plus a pure-Rust preview kernel for tests |
 | `crates/vs-project` | Project folders (one per machine), crash-safe writes |
+| `crates/vs-scene` | The scene: jointed part tree, meshes, materials, posing (cylinders aim at their pins) |
+| `crates/vs-parts` | Parametric generators; v0 has the excavator |
+| `crates/vs-render` | wgpu studio renderer, shared by the viewport and headless renders |
+| `crates/vs-viewport-web` | The viewport: `vs-render` compiled to WebAssembly for the app's canvas |
 | `app/` | Tauri 2 shell: React UI in `app/src`, Rust core in `app/src-tauri` |
 | `.github/workflows/release.yml` | Test, then build and publish the Windows installer on every push to `main` |
 | `.github/workflows/ci.yml` | Tests on pull requests and other branches |
 
 ## Develop
 
+Needs Rust (the version in `rust-toolchain.toml`), Node 22 and `cargo install wasm-bindgen-cli --version 0.2.130`.
+
 ```sh
 cd app && npm install
 npm run tauri dev        # run the app
-cargo test --workspace   # from the repo root
+cargo test --workspace   # from the repo root; renders land in target/renders/
 ```
 
 ## One-time setup: signed auto-update

@@ -46,3 +46,36 @@ button:disabled { opacity: 0.5; cursor: default; }
 .panel { background: var(--panel); border-radius: 8px; padding: 16px; }
 .panel p { color: var(--muted); margin: 0 0 12px; }
 .tag { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--panel-2); color: var(--muted); }
+
+/* Workspace */
+.main:has(.workspace) { padding: 0; overflow: hidden; }
+.workspace { display: flex; flex-direction: column; height: 100%; }
+.ws-header { display: flex; justify-content: space-between; align-items: center; padding: 12px 20px; border-bottom: 1px solid #262f3d; }
+.ws-header p { margin: 2px 0 0; }
+.save { font-size: 12px; color: var(--muted); }
+.save.error { color: var(--danger); }
+.ws-body { flex: 1; display: grid; grid-template-columns: 1fr 340px; min-height: 0; }
+.ws-center { display: flex; flex-direction: column; gap: 8px; padding: 12px; min-height: 0; }
+.ws-side { background: var(--panel); padding: 12px 16px; overflow-y: auto; }
+.ws-side h3 { margin: 4px 0 8px; }
+.next { display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* Viewport */
+.viewport { position: relative; flex: 1; min-height: 300px; border-radius: 8px; overflow: hidden; background: #0e1013; }
+.viewport canvas { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+.viewport canvas:active { cursor: grabbing; }
+.vp-toolbar { position: absolute; top: 10px; right: 10px; display: flex; gap: 4px; }
+.vp-toolbar button, .vp-joints button { padding: 4px 10px; font-size: 12px; background: rgba(29, 36, 48, 0.85); }
+.vp-joints { position: absolute; left: 10px; top: 10px; display: grid; gap: 4px; padding: 10px; border-radius: 8px; background: rgba(20, 24, 31, 0.8); }
+.vp-joints label { display: grid; grid-template-columns: 50px 130px 36px; gap: 8px; align-items: center; font-size: 12px; }
+.vp-status { position: absolute; left: 12px; bottom: 8px; }
+.vp-error { position: absolute; inset: auto 10px 10px auto; max-width: 60%; background: #4a1f1d; border: 1px solid var(--danger); padding: 8px 10px; border-radius: 6px; }
+
+/* Properties */
+.properties fieldset { border: 1px solid #2c3544; border-radius: 6px; margin: 0 0 10px; padding: 6px 10px 10px; }
+.properties legend { color: var(--muted); font-size: 12px; padding: 0 4px; }
+.prop { display: grid; grid-template-columns: 1fr 90px 64px 14px; gap: 6px; align-items: center; font-size: 12px; margin-top: 6px; }
+.prop input[type="number"] { padding: 3px 5px; }
+.prop input[type="range"] { width: 100%; }
+.prop.colour { grid-template-columns: 1fr 64px; }
+.prop input[type="color"] { padding: 0; height: 26px; }
