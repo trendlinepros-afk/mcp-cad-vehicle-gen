@@ -59,8 +59,9 @@ jobs:
           curl.exe -sSfL -o occt.tar.gz https://github.com/Open-Cascade-SAS/OCCT/archive/refs/tags/V7_8_1.tar.gz
           tar -xzf occt.tar.gz
           $src = (Get-ChildItem -Directory -Filter "OCCT-*" | Select-Object -First 1).FullName
-          cmake -S $src -B occt-build -G "Visual Studio 17 2022" -A x64 `
-            -DINSTALL_DIR=C:/occt -DBUILD_LIBRARY_TYPE=Shared -DCMAKE_POLICY_VERSION_MINIMUM=3.5 `
+          # Default generator: whichever Visual Studio the runner has.
+          cmake -S $src -B occt-build -A x64 `
+            "-DINSTALL_DIR=C:/occt" "-DBUILD_LIBRARY_TYPE=Shared" "-DCMAKE_POLICY_VERSION_MINIMUM=3.5" `
             -DBUILD_RELEASE_DISABLE_EXCEPTIONS=OFF `
             -DBUILD_MODULE_ApplicationFramework=OFF -DBUILD_MODULE_DataExchange=OFF `
             -DBUILD_MODULE_DETools=OFF -DBUILD_MODULE_Draw=OFF -DBUILD_MODULE_Visualization=OFF `
@@ -120,7 +121,7 @@ jobs:
           tauriScript: npm run tauri
           tagName: v__VERSION__
           # Tag the commit that was built, not whatever main points at by now.
-          commitish: ${{ github.sha }}
+          releaseCommitish: ${{ github.sha }}
           releaseName: Vehicle Studio v__VERSION__
           releaseBody: |
             Built from ${{ github.sha }}.
