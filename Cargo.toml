@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/vs-kernel", "crates/vs-project", "app/src-tauri"]
+members = ["crates/*", "app/src-tauri"]
 
 [workspace.package]
 edition = "2021"
@@ -16,6 +16,12 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "serd
 tempfile = "3"
 vs-kernel = { path = "crates/vs-kernel" }
 vs-project = { path = "crates/vs-project" }
+vs-scene = { path = "crates/vs-scene" }
+vs-parts = { path = "crates/vs-parts" }
+vs-render = { path = "crates/vs-render" }
+glam = { version = "0.34", features = ["serde", "bytemuck"] }
+bytemuck = { version = "1", features = ["derive"] }
+wgpu = "30"
 
 [profile.release]
 lto = "thin"

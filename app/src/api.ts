@@ -39,6 +39,27 @@ export interface AppInfo {
   kernel: string;
 }
 
+export interface ExcavatorParams {
+  [key: string]: number | [number, number, number];
+  paint: [number, number, number];
+  undercarriage: [number, number, number];
+}
+
+export type MachineDoc = { family: "excavator"; params: ExcavatorParams };
+
+export interface Field {
+  key: string;
+  label: string;
+  group: string;
+  min: number;
+  max: number;
+}
+
+export interface FamilyInfo {
+  family: string;
+  fields: Field[];
+}
+
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   listProjects: () => invoke<ProjectList>("list_projects"),
@@ -46,4 +67,8 @@ export const api = {
     invoke<Project>("create_project", { name, machineClass }),
   renameProject: (path: string, name: string) =>
     invoke<Project>("rename_project", { path, name }),
+  machineFields: () => invoke<FamilyInfo[]>("machine_fields"),
+  loadMachine: (path: string) => invoke<MachineDoc | null>("load_machine", { path }),
+  saveMachine: (path: string, machine: MachineDoc) => invoke<void>("save_machine", { path, machine }),
+  buildScene: (machine: MachineDoc) => invoke<string>("build_scene", { machine }),
 };

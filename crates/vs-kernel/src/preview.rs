@@ -78,14 +78,53 @@ fn polygon_area(points: &[[f64; 2]]) -> f64 {
         / 2.0
 }
 
-/// Prism mesh with flat-shaded side quads and fan-triangulated caps.
-/// Caps use a fan from vertex 0, which is exact for convex profiles.
+/// Triangulate a simple CCW polygon by ear clipping. Returns index triples.
+/// Works for convex and non-convex (but non-self-intersecting) outlines.
+pub(crate) fn triangulate(points: &[[f64; 2]]) -> Vec<[u32; 3]> {
+    let cross = |o: [f64; 2], a: [f64; 2], b: [f64; 2]| {
+        (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+    };
+    let mut idx: Vec<usize> = (0..points.len()).collect();
+    let mut tris = Vec::with_capacity(points.len().saturating_sub(2));
+    while idx.len() > 3 {
+        let n = idx.len();
+        let ear = (0..n).find(|&i| {
+            let (ia, ib, ic) = (idx[(i + n - 1) % n], idx[i], idx[(i + 1) % n]);
+            let (a, b, c) = (points[ia], points[ib], points[ic]);
+            cross(a, b, c) > 1e-15
+                && !idx.iter().any(|&j| {
+                    j != ia
+                        && j != ib
+                        && j != ic
+                        && cross(a, b, points[j]) >= 0.0
+                        && cross(b, c, points[j]) >= 0.0
+                        && cross(c, a, points[j]) >= 0.0
+                })
+        });
+        let Some(i) = ear else {
+            break; // degenerate input: fall back to a fan for what is left
+        };
+        tris.push([
+            idx[(i + n - 1) % n] as u32,
+            idx[i] as u32,
+            idx[(i + 1) % n] as u32,
+        ]);
+        idx.remove(i);
+    }
+    for i in 1..idx.len().saturating_sub(1) {
+        tris.push([idx[0] as u32, idx[i] as u32, idx[i + 1] as u32]);
+    }
+    tris
+}
+
+/// Prism mesh with flat-shaded side quads and ear-clipped caps.
 fn prism_mesh(profile: &[[f64; 2]], height: f64) -> Mesh {
     let mut m = Mesh::default();
     let n = profile.len();
     let v = |p: [f64; 2], z: f64| [p[0] as f32, p[1] as f32, z as f32];
 
     // Caps.
+    let tris = triangulate(profile);
     for (z, normal, flip) in [
         (0.0, [0.0, 0.0, -1.0], true),
         (height, [0.0, 0.0, 1.0], false),
@@ -95,11 +134,11 @@ fn prism_mesh(profile: &[[f64; 2]], height: f64) -> Mesh {
             m.positions.push(v(p, z));
             m.normals.push(normal);
         }
-        for i in 1..(n as u32 - 1) {
+        for &[a, b, c] in &tris {
             if flip {
-                m.indices.extend([base, base + i + 1, base + i]);
+                m.indices.extend([base + a, base + c, base + b]);
             } else {
-                m.indices.extend([base, base + i, base + i + 1]);
+                m.indices.extend([base + a, base + b, base + c]);
             }
         }
     }
@@ -338,6 +377,26 @@ mod tests {
         let s = k.extrude(&cw, 1.0).unwrap();
         let mesh = k.tessellate(s, &TessellationParams::default()).unwrap();
         assert!(approx(mesh.volume(), 1.0, 1e-5));
+    }
+
+    #[test]
+    fn non_convex_profile_volume_is_exact() {
+        // An L-shape: 2x2 square minus a 1x1 corner = area 3.
+        let mut k = PreviewKernel::new();
+        let l = Profile {
+            points: vec![
+                [0.0, 0.0],
+                [2.0, 0.0],
+                [2.0, 1.0],
+                [1.0, 1.0],
+                [1.0, 2.0],
+                [0.0, 2.0],
+            ],
+        };
+        let s = k.extrude(&l, 1.0).unwrap();
+        assert!(approx(k.measure(s).unwrap().volume, 3.0, 1e-12));
+        let mesh = k.tessellate(s, &TessellationParams::default()).unwrap();
+        assert!(approx(mesh.volume(), 3.0, 1e-5));
     }
 
     #[test]

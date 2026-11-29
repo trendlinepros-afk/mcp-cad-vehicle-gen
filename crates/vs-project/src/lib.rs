@@ -6,6 +6,7 @@
 //! <projects root>/<slug>/
 //!   project.json   metadata (this crate's [`ProjectMeta`])
 //!   spec.json      the machine spec Claude writes (class, dimensions, colours, parts)
+//!   machine.json   the parametric machine the app builds (family + parameters)
 //!   photos/        reference photos
 //!   versions/      saved parameter-tree versions (text, git-friendly)
 //!   exports/       Unreal exports and catalog renders
@@ -25,6 +26,8 @@ use uuid::Uuid;
 
 pub const PROJECT_FILE: &str = "project.json";
 pub const SPEC_FILE: &str = "spec.json";
+/// The parametric machine: generator family and its parameters.
+pub const MACHINE_FILE: &str = "machine.json";
 pub const SUBDIRS: [&str; 4] = ["photos", "versions", "exports", "cache"];
 /// Bumped when the on-disk layout changes incompatibly.
 pub const FORMAT_VERSION: u32 = 1;

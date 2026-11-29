@@ -1,0 +1,21 @@
+[package]
+name = "vs-render"
+version = "0.1.0"
+description = "wgpu renderer: studio-lit viewport (browser canvas or native window) and headless renders."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+vs-scene.workspace = true
+glam.workspace = true
+bytemuck.workspace = true
+wgpu.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+pollster = "1"
+
+[dev-dependencies]
+vs-kernel.workspace = true
+vs-parts.workspace = true
+image = { version = "0.25", default-features = false, features = ["png"] }

@@ -3,9 +3,11 @@
 
 use std::path::PathBuf;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::Manager;
-use vs_project::{MachineClass, Project};
+use vs_kernel::preview::PreviewKernel;
+use vs_parts::excavator;
+use vs_project::{MachineClass, Project, MACHINE_FILE};
 
 struct AppState {
     projects_root: PathBuf,
@@ -68,6 +70,65 @@ fn rename_project(path: PathBuf, name: String) -> Result<Project, String> {
     Ok(project)
 }
 
+/// The parametric machine stored in a project's `machine.json`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "family", rename_all = "snake_case")]
+enum MachineDoc {
+    Excavator { params: excavator::Params },
+}
+
+#[derive(Serialize)]
+struct FamilyInfo {
+    family: &'static str,
+    fields: &'static [excavator::Field],
+}
+
+/// Parameter metadata for the properties panel.
+#[tauri::command]
+fn machine_fields() -> Vec<FamilyInfo> {
+    vec![FamilyInfo {
+        family: "excavator",
+        fields: excavator::FIELDS,
+    }]
+}
+
+/// The project's machine, or a default one for classes with a generator.
+/// `None` when the class has no generator yet.
+#[tauri::command]
+fn load_machine(path: PathBuf) -> Result<Option<MachineDoc>, String> {
+    let file = path.join(MACHINE_FILE);
+    if file.is_file() {
+        return vs_project::read_json(&file)
+            .map(Some)
+            .map_err(|e| e.to_string());
+    }
+    let project = Project::open(&path).map_err(|e| e.to_string())?;
+    Ok(match project.meta.machine_class {
+        MachineClass::Excavator => Some(MachineDoc::Excavator {
+            params: excavator::Params::default(),
+        }),
+        _ => None,
+    })
+}
+
+#[tauri::command]
+fn save_machine(path: PathBuf, machine: MachineDoc) -> Result<(), String> {
+    let mut project = Project::open(&path).map_err(|e| e.to_string())?;
+    vs_project::write_json(&path.join(MACHINE_FILE), &machine).map_err(|e| e.to_string())?;
+    project.touch().map_err(|e| e.to_string())
+}
+
+/// Build the machine and return its scene as JSON for the viewport.
+#[tauri::command]
+fn build_scene(machine: MachineDoc) -> Result<String, String> {
+    let scene = match &machine {
+        MachineDoc::Excavator { params } => {
+            excavator::build(&mut PreviewKernel::new(), params).map_err(|e| e.to_string())?
+        }
+    };
+    serde_json::to_string(&scene).map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -86,7 +147,11 @@ pub fn run() {
             app_info,
             list_projects,
             create_project,
-            rename_project
+            rename_project,
+            machine_fields,
+            load_machine,
+            save_machine,
+            build_scene
         ])
         .run(tauri::generate_context!())
         .expect("error while running Vehicle Studio");

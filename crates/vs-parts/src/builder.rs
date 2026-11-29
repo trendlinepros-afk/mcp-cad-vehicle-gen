@@ -1,0 +1,313 @@
+//! Helpers shared by part generators: shapes in machine axes and per-node
+//! mesh assembly.
+//!
+//! Machine axes (same as Unreal): X forward, Y left, Z up, metres. "Side"
+//! profiles are drawn in (u, v) = (forward, up) and extruded across Y.
+
+use std::f64::consts::PI;
+
+use vs_kernel::{Kernel, KernelError, Profile, ShapeId, TessellationParams, Transform};
+use vs_scene::{Joint, MeshData, Node, Surface};
+
+#[derive(Debug, PartialEq)]
+pub enum BuildError {
+    /// A parameter is out of range; the message names it and the limit.
+    Param(String),
+    Kernel(KernelError),
+}
+
+impl std::fmt::Display for BuildError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            BuildError::Param(m) => write!(f, "invalid parameter: {m}"),
+            BuildError::Kernel(e) => write!(f, "geometry error: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for BuildError {}
+
+impl From<KernelError> for BuildError {
+    fn from(e: KernelError) -> Self {
+        BuildError::Kernel(e)
+    }
+}
+
+pub type BuildResult<T> = Result<T, BuildError>;
+
+/// Convert an sRGB colour (0-1) to linear space for rendering.
+pub fn srgb_to_linear(c: [f32; 3]) -> [f32; 3] {
+    c.map(|v| {
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    })
+}
+
+/// Prism from a side profile (u forward, v up), spanning `y_min..y_min+width`.
+pub fn side_prism<K: Kernel>(
+    k: &mut K,
+    uv: &[[f64; 2]],
+    y_min: f64,
+    width: f64,
+) -> BuildResult<ShapeId> {
+    let s = k.extrude(
+        &Profile {
+            points: uv.to_vec(),
+        },
+        width,
+    )?;
+    // Rotate +90° about X: (x, y, z) -> (x, -z, y); the extrusion now spans y in [-width, 0].
+    let r = Transform::rotation([1.0, 0.0, 0.0], PI / 2.0);
+    let s = k.transform(s, &r)?;
+    Ok(k.transform(s, &Transform::translation([0.0, y_min + width, 0.0]))?)
+}
+
+/// Prism from a top-view profile (x, y), spanning `z_min..z_min+height`.
+pub fn top_prism<K: Kernel>(
+    k: &mut K,
+    xy: &[[f64; 2]],
+    z_min: f64,
+    height: f64,
+) -> BuildResult<ShapeId> {
+    let s = k.extrude(
+        &Profile {
+            points: xy.to_vec(),
+        },
+        height,
+    )?;
+    Ok(k.transform(s, &Transform::translation([0.0, 0.0, z_min]))?)
+}
+
+/// Axis-aligned box from its min corner and size.
+pub fn block<K: Kernel>(k: &mut K, min: [f64; 3], size: [f64; 3]) -> BuildResult<ShapeId> {
+    let s = k.make_box(size)?;
+    Ok(k.transform(s, &Transform::translation(min))?)
+}
+
+/// Cylinder along +Y, centred on (x, z), spanning `y_min..y_min+length`.
+pub fn pin_y<K: Kernel>(
+    k: &mut K,
+    x: f64,
+    z: f64,
+    y_min: f64,
+    length: f64,
+    radius: f64,
+) -> BuildResult<ShapeId> {
+    let s = k.make_cylinder(radius, length)?;
+    // Rotate -90° about X maps +Z to +Y.
+    let s = k.transform(s, &Transform::rotation([1.0, 0.0, 0.0], -PI / 2.0))?;
+    Ok(k.transform(s, &Transform::translation([x, y_min, z]))?)
+}
+
+/// Cylinder along +X from the local origin, offset sideways to `y`.
+pub fn rod_x<K: Kernel>(
+    k: &mut K,
+    x0: f64,
+    y: f64,
+    length: f64,
+    radius: f64,
+) -> BuildResult<ShapeId> {
+    let s = k.make_cylinder(radius, length)?;
+    // Rotate +90° about Y maps +Z to +X.
+    let s = k.transform(s, &Transform::rotation([0.0, 1.0, 0.0], PI / 2.0))?;
+    Ok(k.transform(s, &Transform::translation([x0, y, 0.0]))?)
+}
+
+/// Vertical cylinder standing on (x, y, z_min).
+pub fn post_z<K: Kernel>(
+    k: &mut K,
+    x: f64,
+    y: f64,
+    z_min: f64,
+    height: f64,
+    radius: f64,
+) -> BuildResult<ShapeId> {
+    let s = k.make_cylinder(radius, height)?;
+    Ok(k.transform(s, &Transform::translation([x, y, z_min]))?)
+}
+
+/// Points on a circular arc from angle `a0` to `a1` (radians), inclusive.
+pub fn arc(center: [f64; 2], radius: f64, a0: f64, a1: f64, segments: usize) -> Vec<[f64; 2]> {
+    (0..=segments)
+        .map(|i| {
+            let a = a0 + (a1 - a0) * i as f64 / segments as f64;
+            [center[0] + radius * a.cos(), center[1] + radius * a.sin()]
+        })
+        .collect()
+}
+
+/// Outline of a thick bar following `path`, with half-thickness interpolated
+/// from `half[0]` at the start to `half[1]` at the end, mitred corners and
+/// round ends (like a boom or stick seen from the side).
+pub fn thick_path(path: &[[f64; 2]], half: [f64; 2], end_segments: usize) -> Vec<[f64; 2]> {
+    let n = path.len();
+    assert!(n >= 2, "path needs two points");
+    let seg_dir = |i: usize| {
+        let (a, b) = (path[i], path[i + 1]);
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let l = (dx * dx + dy * dy).sqrt();
+        [dx / l, dy / l]
+    };
+    // Cumulative length for the taper.
+    let mut acc = vec![0.0];
+    for i in 0..n - 1 {
+        let (a, b) = (path[i], path[i + 1]);
+        acc.push(acc[i] + ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt());
+    }
+    let total = acc[n - 1];
+    let h = |i: usize| half[0] + (half[1] - half[0]) * acc[i] / total;
+    // Offset normal at each vertex (mitre).
+    let normal_at = |i: usize| -> [f64; 2] {
+        let d = if i == 0 {
+            seg_dir(0)
+        } else if i == n - 1 {
+            seg_dir(n - 2)
+        } else {
+            let (a, b) = (seg_dir(i - 1), seg_dir(i));
+            let m = [a[0] + b[0], a[1] + b[1]];
+            let l = (m[0] * m[0] + m[1] * m[1]).sqrt();
+            let m = [m[0] / l, m[1] / l];
+            // Scale so the offset edges stay at full thickness.
+            let cos = m[0] * a[0] + m[1] * a[1];
+            return [-m[1] / cos.max(0.3), m[0] / cos.max(0.3)];
+        };
+        [-d[1], d[0]]
+    };
+    let mut out = Vec::new();
+    // Right side (below the path), start to end.
+    for (i, p) in path.iter().enumerate() {
+        let nn = normal_at(i);
+        out.push([p[0] - nn[0] * h(i), p[1] - nn[1] * h(i)]);
+    }
+    // Round end cap.
+    let d = seg_dir(n - 2);
+    let a = d[1].atan2(d[0]);
+    let cap = arc(
+        path[n - 1],
+        h(n - 1),
+        a - PI / 2.0,
+        a + PI / 2.0,
+        end_segments,
+    );
+    out.extend(&cap[1..cap.len() - 1]);
+    // Left side, end to start.
+    for i in (0..n).rev() {
+        let nn = normal_at(i);
+        out.push([path[i][0] + nn[0] * h(i), path[i][1] + nn[1] * h(i)]);
+    }
+    let d = seg_dir(0);
+    let a = d[1].atan2(d[0]);
+    let cap = arc(
+        path[0],
+        h(0),
+        a + PI / 2.0,
+        a + 3.0 * PI / 2.0,
+        end_segments,
+    );
+    out.extend(&cap[1..cap.len() - 1]);
+    out
+}
+
+/// Collects shapes per material and tessellates them into one node.
+pub struct NodeBuilder {
+    pub node: Node,
+    pending: Vec<(usize, ShapeId)>,
+}
+
+impl NodeBuilder {
+    pub fn new(name: &str, parent: Option<usize>, origin: [f64; 3], joint: Joint) -> Self {
+        Self {
+            node: Node {
+                name: name.into(),
+                parent,
+                origin: origin.map(|v| v as f32),
+                joint,
+                surfaces: Vec::new(),
+            },
+            pending: Vec::new(),
+        }
+    }
+
+    pub fn add(&mut self, material: usize, shape: ShapeId) -> &mut Self {
+        self.pending.push((material, shape));
+        self
+    }
+
+    pub fn finish<K: Kernel>(mut self, k: &K, tess: &TessellationParams) -> BuildResult<Node> {
+        for (material, shape) in self.pending {
+            let m = k.tessellate(shape, tess)?;
+            let surface = match self
+                .node
+                .surfaces
+                .iter_mut()
+                .find(|s| s.material == material)
+            {
+                Some(s) => s,
+                None => {
+                    self.node.surfaces.push(Surface {
+                        material,
+                        mesh: MeshData::default(),
+                    });
+                    self.node.surfaces.last_mut().unwrap()
+                }
+            };
+            let base = surface.mesh.positions.len() as u32;
+            surface.mesh.positions.extend(m.positions);
+            surface.mesh.normals.extend(m.normals);
+            surface
+                .mesh
+                .indices
+                .extend(m.indices.iter().map(|i| i + base));
+        }
+        Ok(self.node)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vs_kernel::preview::PreviewKernel;
+
+    #[test]
+    fn side_prism_spans_requested_y() {
+        let mut k = PreviewKernel::new();
+        let s = side_prism(
+            &mut k,
+            &[[0.0, 0.0], [2.0, 0.0], [2.0, 1.0], [0.0, 1.0]],
+            -0.5,
+            0.3,
+        )
+        .unwrap();
+        let b = k.measure(s).unwrap().bounds;
+        for (got, want) in b.min.iter().zip([0.0, -0.5, 0.0]) {
+            assert!((got - want).abs() < 1e-9, "{:?}", b);
+        }
+        for (got, want) in b.max.iter().zip([2.0, -0.2, 1.0]) {
+            assert!((got - want).abs() < 1e-9, "{:?}", b);
+        }
+    }
+
+    #[test]
+    fn pin_runs_along_y() {
+        let mut k = PreviewKernel::new();
+        let s = pin_y(&mut k, 1.0, 2.0, -0.5, 1.0, 0.05).unwrap();
+        let b = k.measure(s).unwrap().bounds;
+        assert!((b.min[1] + 0.5).abs() < 1e-9 && (b.max[1] - 0.5).abs() < 1e-9);
+        assert!((b.min[0] - 0.95).abs() < 1e-9 && (b.max[2] - 2.05).abs() < 1e-9);
+    }
+
+    #[test]
+    fn thick_path_is_a_valid_outline() {
+        let outline = thick_path(&[[0.0, 0.0], [2.0, 1.0], [4.0, 0.0]], [0.3, 0.2], 6);
+        let mut k = PreviewKernel::new();
+        let s = k
+            .extrude(&Profile { points: outline }, 1.0)
+            .expect("outline extrudes");
+        let mesh = k.tessellate(s, &TessellationParams::default()).unwrap();
+        let exact = k.measure(s).unwrap().volume;
+        assert!((mesh.volume() - exact).abs() < exact * 1e-4);
+    }
+}
