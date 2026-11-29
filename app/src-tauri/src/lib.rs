@@ -18,6 +18,44 @@ struct AppState {
     /// Spec research per project: runs in the background, whatever page
     /// the user is on.
     research: Mutex<std::collections::HashMap<PathBuf, ResearchJob>>,
+    /// Projects whose chat run is going right now (this session).
+    chat_running: Mutex<std::collections::HashSet<PathBuf>>,
+}
+
+/// Runs that didn't end because the app closed (power cut, crash).
+#[derive(Serialize)]
+struct InterruptedRuns {
+    chat: Option<vs_project::runs::RunMarker>,
+    research: Option<vs_project::runs::RunMarker>,
+}
+
+/// Runs of this project left unfinished by an earlier session (not ones
+/// going now).
+#[tauri::command]
+fn interrupted_runs(state: tauri::State<'_, AppState>, path: PathBuf) -> InterruptedRuns {
+    use vs_project::runs::{load, RunKind};
+    let chat_now = state
+        .chat_running
+        .lock()
+        .map(|s| s.contains(&path))
+        .unwrap_or(true);
+    let research_now = state
+        .research
+        .lock()
+        .map(|j| j.get(&path).is_some_and(|j| j.running))
+        .unwrap_or(true);
+    InterruptedRuns {
+        chat: (!chat_now).then(|| load(&path, RunKind::Chat)).flatten(),
+        research: (!research_now)
+            .then(|| load(&path, RunKind::Research))
+            .flatten(),
+    }
+}
+
+/// Forget an interrupted run (the user chose not to resume it).
+#[tauri::command]
+fn dismiss_run(path: PathBuf, kind: vs_project::runs::RunKind) {
+    vs_project::runs::finish(&path, kind);
 }
 
 /// A project's spec research: running, or how the last run ended.
@@ -270,9 +308,11 @@ fn start_research(app: tauri::AppHandle, path: PathBuf) -> Result<ResearchJob, S
         job
     };
     let _ = app.emit("research-status", job.clone());
+    let _ = vs_project::runs::start(&path, vs_project::runs::RunKind::Research, "spec research");
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
         let result = research_spec(path.clone()).await;
+        vs_project::runs::finish(&path, vs_project::runs::RunKind::Research);
         let state = handle.state::<AppState>();
         let done = {
             let Ok(mut jobs) = state.research.lock() else {
@@ -522,22 +562,49 @@ async fn run_chat(
     let key = api_key()?;
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        let mut guard = state.tools.lock().map_err(|_| "chat is busy")?;
-        let server =
-            guard.get_or_insert_with(|| vs_mcp::tools::Server::new(state.projects_root.clone()));
-        let mut progress = |step: &str| {
-            let _ = app.emit("chat-progress", step.to_string());
-        };
-        vs_mcp::agent::respond(
-            &key,
-            vs_research::claude::DEFAULT_MODEL,
-            server,
-            &path,
-            &mut progress,
-        )
+        // Tracked per project so every page (and a reopened chat) knows a
+        // run is going, and when it ends.
+        if let Ok(mut s) = state.chat_running.lock() {
+            s.insert(path.clone());
+        }
+        let _ = app.emit("chat-status", json_status(&path, true));
+        let result = (|| {
+            let mut guard = state.tools.lock().map_err(|_| "chat is busy")?;
+            let server = guard
+                .get_or_insert_with(|| vs_mcp::tools::Server::new(state.projects_root.clone()));
+            let mut progress = |step: &str| {
+                let _ = app.emit("chat-progress", step.to_string());
+            };
+            vs_mcp::agent::respond(
+                &key,
+                vs_research::claude::DEFAULT_MODEL,
+                server,
+                &path,
+                &mut progress,
+            )
+        })();
+        if let Ok(mut s) = state.chat_running.lock() {
+            s.remove(&path);
+        }
+        let _ = app.emit("chat-status", json_status(&path, false));
+        result
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+fn json_status(path: &std::path::Path, running: bool) -> serde_json::Value {
+    serde_json::json!({ "path": path, "running": running })
+}
+
+/// Whether Claude is answering this project's chat right now.
+#[tauri::command]
+fn chat_running(state: tauri::State<'_, AppState>, path: PathBuf) -> bool {
+    state
+        .chat_running
+        .lock()
+        .map(|s| s.contains(&path))
+        .unwrap_or(false)
 }
 
 // ---- Texture step ---------------------------------------------------------------
@@ -914,6 +981,7 @@ pub fn run() {
                 dll_dir,
                 tools: Mutex::new(None),
                 research: Mutex::new(Default::default()),
+                chat_running: Mutex::new(Default::default()),
             });
             Ok(())
         })
@@ -926,6 +994,9 @@ pub fn run() {
             api_key_status,
             set_api_key,
             start_research,
+            interrupted_runs,
+            chat_running,
+            dismiss_run,
             research_status,
             load_spec,
             project_stamp,

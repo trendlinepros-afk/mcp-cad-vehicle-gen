@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { api, type ChatMessage, type Pin } from "./api";
+import { api, type ChatMessage, type Pin, type RunMarker } from "./api";
 import { clipboardImages } from "./Photos";
 
 /** Longest side of a screenshot sent to Claude (what the API reads best). */
@@ -84,6 +84,8 @@ export function Chat({
   /** Screenshots waiting to be sent (data URLs). */
   const [shots, setShots] = useState<string[]>([]);
   const [viewing, setViewing] = useState<string | null>(null);
+  /** A run the app closed in the middle of, offered for resuming. */
+  const [interrupted, setInterrupted] = useState<RunMarker | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
   const addShots = async (blobs: Blob[]) => {
@@ -119,7 +121,41 @@ export function Chat({
   useEffect(() => {
     api.loadChat(path).then(setMessages);
     api.apiKeyStatus().then(setHasKey);
+    // A run still going (started before this chat was opened)...
+    api.chatRunning(path).then((r) => {
+      if (r) setBusy((b) => b ?? "Claude is working…");
+    });
+    // ...or one the app closed in the middle of.
+    api.interruptedRuns(path).then((r) => setInterrupted(r.chat)).catch(() => {});
   }, [path, version]);
+  useEffect(() => {
+    const un = listen<{ path: string; running: boolean }>("chat-status", async (e) => {
+      if (e.payload.path !== path) return;
+      if (e.payload.running) {
+        setBusy((b) => b ?? "Claude is working…");
+        setInterrupted(null);
+      } else {
+        setBusy(null);
+        setMessages(await api.loadChat(path));
+        onChanged();
+      }
+    });
+    return () => {
+      un.then((f) => f());
+    };
+  }, [path]);
+  const resume = () => {
+    if (!interrupted) return;
+    const done = interrupted.steps.slice(-15);
+    const text =
+      `The app closed before you finished: "${interrupted.request}". ` +
+      (done.length
+        ? `Steps already done (the model was saved after each): ${done.join("; ")}. `
+        : "") +
+      "Check where the model stands (get_machine, render_view) and carry on from where you stopped.";
+    setInterrupted(null);
+    send(text);
+  };
   useEffect(() => {
     if (attach !== null) {
       setAttached((a) => (a.includes(attach) ? a : [...a, attach]));
@@ -252,6 +288,25 @@ export function Chat({
           <div className="muted small chat-wait">
             Waiting for Claude. In Claude Desktop or Claude Code (connected over MCP), say: "answer the Vehicle Studio chat".
             Or add an API key in Settings to chat here directly.
+          </div>
+        )}
+        {interrupted && !busy && (
+          <div className="chat-resume small">
+            <strong>Claude's last run stopped when the app closed.</strong> Everything it saved is kept
+            {interrupted.steps.length > 0 ? ` (${interrupted.steps.length} steps done)` : ""}.
+            <div className="row">
+              <button className="primary" onClick={resume} disabled={!hasKey}>
+                Resume
+              </button>
+              <button
+                onClick={() => {
+                  api.dismissRun(path, "chat");
+                  setInterrupted(null);
+                }}
+              >
+                Dismiss
+              </button>
+            </div>
           </div>
         )}
         {error && <div className="error-text small">{error}</div>}

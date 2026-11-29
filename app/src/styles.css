@@ -282,3 +282,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 /* Background research indicator (top right) */
 .researching { padding: 3px 10px; border-radius: 999px; border: 1px solid #3f6fb5; background: #1d2c44; color: #bcd4ff; font-size: 12px; animation: pulse 1.6s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.55; } }
+
+/* Resume an interrupted run */
+.chat-resume { border: 1px solid #6b5a2a; background: #2a2416; border-radius: 6px; padding: 8px 10px; margin: 6px 0; }
+.chat-resume .row { display: flex; gap: 6px; margin-top: 6px; }
