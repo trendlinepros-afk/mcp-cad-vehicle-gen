@@ -127,6 +127,68 @@ fn tool_defs() -> Vec<Value> {
     v
 }
 
+/// A few words on what a tool call is about, for the activity log.
+fn summarize(name: &str, args: &Value) -> String {
+    let names = |key: &str| -> Vec<String> {
+        args[key]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|x| x["name"].as_str().or(x.as_str()).map(str::to_owned))
+            .collect()
+    };
+    let list = |v: Vec<String>| {
+        if v.len() > 6 {
+            format!("{} and {} more", v[..6].join(", "), v.len() - 6)
+        } else {
+            v.join(", ")
+        }
+    };
+    let s = match name {
+        "set_custom_machine" => format!(
+            "{} parts",
+            args["machine"]["parts"]
+                .as_array()
+                .map(|a| a.len())
+                .unwrap_or(0)
+        ),
+        "edit_custom_machine" => {
+            let mut bits = Vec::new();
+            for (key, verb) in [
+                ("upsert_parts", "parts"),
+                ("upsert_tracks", "tracks"),
+                ("upsert_cylinders", "cylinders"),
+                ("remove", "remove"),
+            ] {
+                let n = names(key);
+                if !n.is_empty() {
+                    bits.push(format!("{verb} {}", list(n)));
+                }
+            }
+            bits.join("; ")
+        }
+        "render_view" | "compare_photo" => {
+            let mut s = args["photo"]
+                .as_str()
+                .map(|p| format!("{p} "))
+                .unwrap_or_default();
+            if let Some(y) = args["yaw_deg"].as_f64() {
+                s.push_str(&format!("yaw {y:.0}"));
+            }
+            s
+        }
+        "get_photo" => args["name"].as_str().unwrap_or("").to_owned(),
+        "knowledge_article" => args["id"].as_str().unwrap_or("").to_owned(),
+        "knowledge_search" => args["query"].as_str().unwrap_or("").to_owned(),
+        _ => String::new(),
+    };
+    if s.trim().is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", s.trim())
+    }
+}
+
 /// MCP content blocks to API tool_result content.
 fn to_api_content(blocks: Vec<Value>) -> Vec<Value> {
     blocks
@@ -246,6 +308,29 @@ pub fn respond(
                 vs_research::cost::entry(&v, model, "chat"),
             );
             let content = v["content"].as_array().cloned().unwrap_or_default();
+            // Claude's notes between steps go in the activity log.
+            for b in &content {
+                if b["type"] == "text" {
+                    if let Some(note) = b["text"].as_str().map(str::trim).filter(|s| !s.is_empty())
+                    {
+                        if content.iter().any(|c| c["type"] == "tool_use") {
+                            let _ =
+                                runs::step(project_path, RunKind::Chat, &format!("note: {note}"));
+                        }
+                    }
+                }
+                if b["type"] == "server_tool_use" {
+                    let q = b["input"]["query"]
+                        .as_str()
+                        .or(b["input"]["url"].as_str())
+                        .unwrap_or("");
+                    let _ = runs::step(
+                        project_path,
+                        RunKind::Chat,
+                        &format!("{}: {q}", b["name"].as_str().unwrap_or("web")),
+                    );
+                }
+            }
             for b in &content {
                 if b["type"] == "text" {
                     if let Some(t) = b["text"].as_str() {
@@ -278,7 +363,7 @@ pub fn respond(
                             let _ = runs::step(
                                 project_path,
                                 RunKind::Chat,
-                                &format!("{name}: {first}"),
+                                &format!("{name}{}: {first}", summarize(name, &args)),
                             );
                             json!({ "type": "tool_result", "tool_use_id": c["id"], "content": to_api_content(blocks) })
                         }
@@ -287,7 +372,7 @@ pub fn respond(
                             let _ = runs::step(
                                 project_path,
                                 RunKind::Chat,
-                                &format!("{name} failed: {line}"),
+                                &format!("{name}{} failed: {line}", summarize(name, &args)),
                             );
                             json!({ "type": "tool_result", "tool_use_id": c["id"], "content": e, "is_error": true })
                         }

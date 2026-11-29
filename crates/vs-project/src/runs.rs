@@ -57,7 +57,7 @@ pub fn step(project: &Path, kind: RunKind, step: &str) -> Result<()> {
     let Some(mut m) = load(project, kind) else {
         return Ok(());
     };
-    m.steps.push(step.chars().take(200).collect());
+    m.steps.push(step.chars().take(400).collect());
     if m.steps.len() > 200 {
         m.steps.drain(..m.steps.len() - 200);
     }
