@@ -1,16 +1,18 @@
-//! Operator's cab interior: suspension seat with stitched upholstery
-//! panels, armrest consoles with two-axis joysticks, travel levers with
-//! pedals, safety lock lever, display monitor, floor mat and trim.
+//! Operator's cab interior: suspension seat with puffy, piped and stitched
+//! upholstery, moulded armrest consoles with two-axis joysticks in rubber
+//! bellows, travel levers with pedals, safety lock lever, display monitor,
+//! floor mat and trim.
 //!
-//! Human-sized (not scaled with the machine). Joysticks, levers and the
-//! safety lever are real joints so the game can drive them from input.
+//! Human-sized (not scaled with the machine). Soft and moulded parts are
+//! generated as smooth meshes (`smooth`), so nothing reads as a box.
+//! Joysticks, levers and the safety lever are real joints.
 
-use vs_kernel::{Kernel, ShapeId, Transform};
+use glam::{Quat, Vec3};
+use vs_kernel::Kernel;
 use vs_scene::Joint;
 
-use crate::builder::{
-    ball, block, block_at, side_prism, soften, tube, BuildResult, Ctx, NodeBuilder,
-};
+use crate::builder::{BuildResult, Ctx, NodeBuilder};
+use crate::smooth::{bellows, lathe, place, rounded, rounded_rect, sweep, Soft};
 
 /// The cab's inside box, in the parent node's frame: `x` forward, `y`
 /// left; `z0` is the top of the floor.
@@ -36,87 +38,98 @@ pub struct InteriorMaterials {
     pub chrome: usize,
 }
 
-/// A box of `size` with its centre at `c`, pitched by `pitch` about Y
-/// (positive leans its top backward, toward -X) and turned by `yaw`.
-fn tilted<K: Kernel>(
-    k: &mut K,
-    c: [f64; 3],
-    size: [f64; 3],
-    pitch: f64,
-    yaw: f64,
-) -> BuildResult<ShapeId> {
-    let s = k.make_box(size)?;
-    let s = k.transform(
-        s,
-        &Transform::translation([-size[0] / 2.0, -size[1] / 2.0, -size[2] / 2.0]),
-    )?;
-    let s = k.transform(s, &Transform::rotation([0.0, 1.0, 0.0], -pitch))?;
-    let s = if yaw != 0.0 {
-        k.transform(s, &Transform::rotation([0.0, 0.0, 1.0], yaw))?
-    } else {
-        s
-    };
-    Ok(k.transform(s, &Transform::translation(c))?)
+fn v(p: [f64; 3]) -> Vec3 {
+    Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32)
 }
 
-fn cushion<K: Kernel>(
-    k: &mut K,
-    c: [f64; 3],
-    size: [f64; 3],
-    pitch: f64,
-    r: f64,
-) -> BuildResult<ShapeId> {
-    let b = tilted(k, c, size, pitch, 0.0)?;
-    Ok(soften(k, b, r))
+/// A soft or moulded block of `size` centred at `at`, turned by `rot`.
+fn soft(nb: &mut NodeBuilder, mat: usize, size: [f32; 3], s: Soft, rot: Quat, at: Vec3) {
+    nb.add_mesh(mat, place(rounded(size, s), rot, at));
+}
+
+/// An upholstered cushion: crowned, bulging, with piping round its face.
+/// `size` is (length, width, thickness); the crowned face is local +Z.
+fn cushion(
+    nb: &mut NodeBuilder,
+    m: &InteriorMaterials,
+    size: [f32; 3],
+    crown: f32,
+    rot: Quat,
+    at: Vec3,
+) {
+    let r = (size[2] * 0.42).min(0.04);
+    soft(
+        nb,
+        m.seat,
+        size,
+        Soft::cushion(r, crown, size[2] * 0.08),
+        rot,
+        at,
+    );
+    // Piping welt just inside the rounded edge of the face.
+    let ring = rounded_rect(
+        size[0] * 0.5 - r * 0.45,
+        size[1] * 0.5 - r * 0.45,
+        r * 0.9,
+        size[2] * 0.5 - r * 0.32,
+        6,
+    );
+    nb.add_mesh(m.seat, place(sweep(&ring, true, 0.0045, 8), rot, at));
 }
 
 /// Joystick parts in the stick's own frame (pivot at the origin, +Z up).
-fn joystick<K: Kernel>(
-    k: &mut K,
-    nb: &mut NodeBuilder,
-    m: &InteriorMaterials,
-    side: f64,
-) -> BuildResult<()> {
-    // Rubber boot: stacked rings tapering up.
-    for (i, (r, h)) in [
-        (0.034, 0.012),
-        (0.03, 0.012),
-        (0.026, 0.012),
-        (0.021, 0.012),
-    ]
-    .iter()
-    .enumerate()
-    {
-        // Starts 2 cm above the pivot so it clears the bezel at full tilt.
-        let z = 0.02 + i as f64 * 0.011;
-        nb.add(m.rubber, tube(k, [0.0, 0.0, z], [0.0, 0.0, z + h], *r)?);
-    }
-    nb.add(m.metal, tube(k, [0.0, 0.0, 0.04], [0.0, 0.0, 0.1], 0.008)?);
-    // Grip: leaned forward, thumb side toward the seat.
-    let grip = tilted(k, [0.008, 0.0, 0.15], [0.048, 0.042, 0.11], -0.17, 0.0)?;
-    nb.add(m.plastic, soften(k, grip, 0.018));
-    // Top rocker and buttons.
-    nb.add(
+fn joystick(nb: &mut NodeBuilder, m: &InteriorMaterials, side: f32) {
+    // Rubber bellows boot, clear of the bezel at full tilt.
+    nb.add_mesh(
         m.rubber,
-        tube(k, [0.014, 0.0, 0.205], [0.014, 0.0, 0.212], 0.014)?,
+        place(
+            bellows(0.034, 0.016, 0.05, 4, 0.004),
+            Quat::IDENTITY,
+            Vec3::new(0.0, 0.0, 0.02),
+        ),
     );
-    for (dx, dy) in [(-0.006, 0.012), (0.006, 0.012)] {
-        nb.add(
+    let shaft = lathe(&[(0.0, 0.0), (0.008, 0.0), (0.008, 0.06), (0.0, 0.06)], 16);
+    nb.add_mesh(
+        m.metal,
+        place(shaft, Quat::IDENTITY, Vec3::new(0.0, 0.0, 0.05)),
+    );
+    // Ergonomic grip: swells under the palm, leaned forward.
+    let grip = lathe(
+        &[
+            (0.0, 0.0),
+            (0.014, 0.0),
+            (0.016, 0.012),
+            (0.021, 0.04),
+            (0.025, 0.07),
+            (0.024, 0.095),
+            (0.019, 0.112),
+            (0.01, 0.12),
+            (0.0, 0.122),
+        ],
+        28,
+    );
+    let lean = Quat::from_rotation_y(0.17);
+    nb.add_mesh(m.plastic, place(grip, lean, Vec3::new(0.0, 0.0, 0.1)));
+    // Thumb buttons on the top, a trigger on the front.
+    let top = lean * Vec3::new(0.0, 0.0, 0.118) + Vec3::new(0.0, 0.0, 0.1);
+    for (dx, dy) in [(0.008, 0.009), (-0.004, 0.011)] {
+        let cap = lathe(
+            &[
+                (0.0, 0.0),
+                (0.0055, 0.0),
+                (0.0055, 0.004),
+                (0.004, 0.006),
+                (0.0, 0.0065),
+            ],
+            14,
+        );
+        nb.add_mesh(
             m.metal,
-            tube(
-                k,
-                [0.01 + dx, -side * dy, 0.2],
-                [0.01 + dx, -side * dy, 0.206],
-                0.005,
-            )?,
+            place(cap, lean, top + Vec3::new(dx, -side * dy, -0.006)),
         );
     }
-    // Trigger on the front.
-    nb.add(
-        m.rubber,
-        block_at(k, [0.035, 0.0, 0.16], [0.012, 0.016, 0.03], 0.0)?,
-    );
-    Ok(())
+    let trig = rounded([0.014, 0.018, 0.03], Soft::round(0.006));
+    nb.add_mesh(m.rubber, place(trig, lean, Vec3::new(0.03, 0.0, 0.165)));
 }
 
 /// Add the interior under `parent` (the node the cab belongs to).
@@ -129,238 +142,276 @@ pub fn operator_cab<K: Kernel>(
     let (x0, y0, z0, l, w, h) = (f.x0, f.y0, f.z0, f.length, f.width, f.height);
     let sx = x0 + l * 0.42;
     let sy = y0 + w * 0.5;
+    let id = Quat::IDENTITY;
     let mut nb = NodeBuilder::new("cab_interior", Some(parent), [0.0, 0.0, 0.0], Joint::Fixed);
-    let k = &mut *ctx.k;
 
     // ---- Floor mat and trim ------------------------------------------------
-    nb.add(
+    let mat_len = l - 0.16;
+    soft(
+        &mut nb,
         m.floor,
-        block(k, [x0 + 0.06, y0 + 0.05, z0], [l - 0.16, w - 0.1, 0.012])?,
+        [mat_len as f32, (w - 0.1) as f32, 0.014],
+        Soft::round(0.006),
+        id,
+        v([x0 + 0.06 + mat_len / 2.0, sy, z0 + 0.007]),
     );
-    // Rear wall trim with two air vents.
-    nb.add(
+    soft(
+        &mut nb,
         m.plastic,
-        block(k, [x0 + 0.032, y0 + 0.03, z0], [0.02, w - 0.06, 0.95])?,
+        [0.025, (w - 0.06) as f32, 0.95],
+        Soft::round(0.01),
+        id,
+        v([x0 + 0.045, sy, z0 + 0.475]),
     );
     for vy in [sy - 0.22, sy + 0.22] {
-        nb.add(
+        soft(
+            &mut nb,
             m.rubber,
-            block_at(k, [x0 + 0.054, vy, z0 + 0.82], [0.006, 0.16, 0.07], 0.0)?,
+            [0.012, 0.17, 0.08],
+            Soft::round(0.005),
+            id,
+            v([x0 + 0.06, vy, z0 + 0.82]),
         );
         for i in 0..4 {
-            nb.add(
+            soft(
+                &mut nb,
                 m.plastic,
-                block_at(
-                    k,
-                    [x0 + 0.058, vy, z0 + 0.795 + i as f64 * 0.017],
-                    [0.008, 0.15, 0.006],
-                    0.0,
-                )?,
+                [0.012, 0.155, 0.007],
+                Soft::round(0.003),
+                id,
+                v([x0 + 0.066, vy, z0 + 0.795 + i as f64 * 0.017]),
             );
         }
     }
-    // Headliner under the roof.
-    nb.add(
+    soft(
+        &mut nb,
         m.plastic,
-        block(
-            k,
-            [x0 + 0.06, y0 + 0.06, z0 + h - 0.16],
-            [l * 0.7, w - 0.12, 0.012],
-        )?,
+        [(l * 0.7) as f32, (w - 0.12) as f32, 0.016],
+        Soft::round(0.007),
+        id,
+        v([x0 + 0.06 + l * 0.35, sy, z0 + h - 0.152]),
     );
 
     // ---- Seat ------------------------------------------------------------------
-    // Suspension: base, scissor bellows, slide rails.
-    nb.add(
+    // Suspension: base plate, bellows, slide rails, seat pan shell.
+    soft(
+        &mut nb,
         m.metal,
-        block_at(k, [sx, sy, z0 + 0.03], [0.4, 0.36, 0.04], 0.0)?,
+        [0.4, 0.36, 0.04],
+        Soft::round(0.01),
+        id,
+        v([sx, sy, z0 + 0.03]),
     );
-    nb.add(
+    nb.add_mesh(
         m.rubber,
-        tube(k, [sx, sy, z0 + 0.05], [sx, sy, z0 + 0.22], 0.16)?,
+        place(
+            bellows(0.155, 0.15, 0.17, 5, 0.012),
+            id,
+            v([sx, sy, z0 + 0.05]),
+        ),
     );
     for dy in [-0.15, 0.15] {
-        nb.add(
+        soft(
+            &mut nb,
             m.metal,
-            block_at(k, [sx, sy + dy, z0 + 0.235], [0.46, 0.03, 0.025], 0.0)?,
+            [0.46, 0.03, 0.025],
+            Soft::round(0.006),
+            id,
+            v([sx, sy + dy, z0 + 0.235]),
         );
     }
-    // Seat pan shell.
-    let pan = block_at(k, [sx + 0.01, sy, z0 + 0.28], [0.5, 0.5, 0.07], 0.0)?;
-    nb.add(m.plastic, soften(k, pan, 0.02));
-    // Cushion: centre panel between two raised side bolsters, front roll.
-    let ct = z0 + 0.315;
-    nb.add(
-        m.seat,
-        cushion(
-            k,
-            [sx + 0.02, sy, ct + 0.045],
-            [0.4, 0.29, 0.09],
-            0.0,
-            0.025,
-        )?,
-    );
-    for dy in [-0.19, 0.19] {
-        nb.add(
-            m.seat,
-            cushion(
-                k,
-                [sx + 0.01, sy + dy, ct + 0.06],
-                [0.44, 0.095, 0.12],
-                0.0,
-                0.03,
-            )?,
-        );
-    }
-    nb.add(
-        m.seat,
-        cushion(k, [sx + 0.235, sy, ct + 0.05], [0.07, 0.29, 0.1], 0.0, 0.03)?,
-    );
-    // Backrest, leaned back 14 degrees: centre panel, bolsters, lumbar roll.
-    let lean: f64 = 0.24;
-    let bx = sx - 0.2;
-    let bz = ct + 0.36;
-    let off = |dz: f64| bx - dz * lean.sin();
-    nb.add(
+    soft(
+        &mut nb,
         m.plastic,
-        cushion(k, [off(0.0) - 0.06, sy, bz], [0.05, 0.48, 0.6], lean, 0.02)?,
+        [0.5, 0.5, 0.07],
+        Soft::round(0.03),
+        id,
+        v([sx + 0.01, sy, z0 + 0.28]),
     );
-    nb.add(
-        m.seat,
-        cushion(k, [off(0.0), sy, bz], [0.08, 0.3, 0.56], lean, 0.025)?,
+    // Cushion: crowned centre between raised, inward-leaning bolsters.
+    let ct = (z0 + 0.315) as f32;
+    let (sxf, syf) = (sx as f32, sy as f32);
+    cushion(
+        &mut nb,
+        m,
+        [0.42, 0.29, 0.085],
+        0.014,
+        id,
+        Vec3::new(sxf + 0.02, syf, ct + 0.045),
     );
-    for dy in [-0.19, 0.19] {
-        nb.add(
-            m.seat,
-            cushion(
-                k,
-                [off(0.0) + 0.012, sy + dy, bz],
-                [0.1, 0.095, 0.58],
-                lean,
-                0.03,
-            )?,
-        );
-    }
-    nb.add(
-        m.seat,
+    for side in [-1.0f32, 1.0] {
+        let tilt = Quat::from_rotation_x(side * 0.18);
         cushion(
-            k,
-            [off(-0.17) + 0.03, sy, bz - 0.17],
-            [0.05, 0.28, 0.1],
-            lean,
-            0.02,
-        )?,
-    );
-    // Headrest on two posts.
-    let hz = bz + 0.38;
-    for dy in [-0.07, 0.07] {
-        nb.add(
-            m.chrome,
-            tube(
-                k,
-                [off(0.29) - 0.01, sy + dy, bz + 0.27],
-                [off(0.33) - 0.01, sy + dy, hz - 0.05],
-                0.007,
-            )?,
+            &mut nb,
+            m,
+            [0.44, 0.1, 0.12],
+            0.01,
+            tilt,
+            Vec3::new(sxf + 0.01, syf + side * 0.19, ct + 0.06),
         );
     }
-    nb.add(
-        m.seat,
-        cushion(k, [off(0.38), sy, hz], [0.08, 0.27, 0.17], lean, 0.03)?,
+    // Backrest, leaned back 14 degrees: shell, centre panel, bolsters, lumbar.
+    let lean = 0.24f32;
+    let back = Quat::from_rotation_y(-lean) * Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
+    let up = Vec3::new(-lean.sin(), 0.0, lean.cos());
+    let fwd = Vec3::new(lean.cos(), 0.0, lean.sin());
+    let bc = Vec3::new(sxf - 0.2, syf, ct + 0.36);
+    nb.add_mesh(
+        m.plastic,
+        place(
+            rounded([0.62, 0.5, 0.05], Soft::round(0.022)),
+            back,
+            bc - fwd * 0.06,
+        ),
     );
+    cushion(&mut nb, m, [0.56, 0.3, 0.08], 0.016, back, bc);
+    for side in [-1.0f32, 1.0] {
+        let turn = Quat::from_axis_angle(up, -side * 0.22);
+        cushion(
+            &mut nb,
+            m,
+            [0.58, 0.1, 0.1],
+            0.01,
+            turn * back,
+            bc + Vec3::new(0.0, side * 0.19, 0.0) + fwd * 0.015,
+        );
+    }
+    cushion(
+        &mut nb,
+        m,
+        [0.1, 0.28, 0.05],
+        0.008,
+        back,
+        bc - up * 0.17 + fwd * 0.04,
+    );
+    // Headrest on two chrome posts.
+    let hc = bc + up * 0.38;
+    for dy in [-0.07f32, 0.07] {
+        let side = Vec3::new(0.0, dy, 0.0);
+        let post = [
+            bc + up * 0.27 + side - fwd * 0.01,
+            hc - up * 0.05 + side - fwd * 0.01,
+        ];
+        nb.add_mesh(m.chrome, sweep(&post, false, 0.007, 12));
+    }
+    cushion(&mut nb, m, [0.17, 0.27, 0.08], 0.012, back, hc);
 
     // ---- Armrest consoles -----------------------------------------------------
     let console_top = z0 + 0.62;
     let mut pivots = Vec::new();
     for side in [-1.0f64, 1.0] {
         let cy = sy + side * 0.37;
-        let profile = [
-            [sx - 0.25, z0 + 0.3],
-            [sx + 0.36, z0 + 0.3],
-            [sx + 0.4, console_top - 0.05],
-            [sx + 0.33, console_top],
-            [sx - 0.25, console_top],
-        ];
-        let c = side_prism(k, &profile, cy - 0.08, 0.16)?;
-        nb.add(m.plastic, soften(k, c, 0.012));
-        // Padded armrest on the rear part.
-        nb.add(
-            m.seat,
-            cushion(
-                k,
-                [sx - 0.07, cy, console_top + 0.035],
-                [0.3, 0.115, 0.06],
-                0.0,
-                0.02,
-            )?,
+        // Moulded console: lower body plus a raised, sloped front pod.
+        soft(
+            &mut nb,
+            m.plastic,
+            [0.62, 0.16, 0.3],
+            Soft::round(0.035),
+            id,
+            v([sx + 0.05, cy, z0 + 0.465]),
         );
-        // Joystick bezel and a small switch panel.
+        let pod = Quat::from_rotation_y(0.12);
+        soft(
+            &mut nb,
+            m.plastic,
+            [0.2, 0.15, 0.06],
+            Soft::round(0.022),
+            pod,
+            v([sx + 0.25, cy, console_top - 0.012]),
+        );
+        // Padded armrest.
+        cushion(
+            &mut nb,
+            m,
+            [0.3, 0.115, 0.06],
+            0.008,
+            id,
+            v([sx - 0.07, cy, console_top + 0.035]),
+        );
+        // Joystick bezel and switches.
         let px = sx + 0.24;
-        nb.add(
-            m.rubber,
-            tube(
-                k,
-                [px, cy, console_top - 0.005],
-                [px, cy, console_top + 0.006],
-                0.045,
-            )?,
+        let bezel = lathe(
+            &[
+                (0.0, 0.0),
+                (0.046, 0.0),
+                (0.046, 0.008),
+                (0.04, 0.012),
+                (0.0, 0.012),
+            ],
+            32,
         );
+        nb.add_mesh(m.rubber, place(bezel, id, v([px, cy, console_top + 0.012])));
         for i in 0..3 {
-            nb.add(
+            let cap = lathe(
+                &[
+                    (0.0, 0.0),
+                    (0.008, 0.0),
+                    (0.008, 0.006),
+                    (0.006, 0.009),
+                    (0.0, 0.0095),
+                ],
+                14,
+            );
+            nb.add_mesh(
                 m.metal,
-                tube(
-                    k,
-                    [sx + 0.12 + i as f64 * 0.03, cy - side * 0.045, console_top],
-                    [
+                place(
+                    cap,
+                    id,
+                    v([
                         sx + 0.12 + i as f64 * 0.03,
                         cy - side * 0.045,
-                        console_top + 0.008,
-                    ],
-                    0.008,
-                )?,
+                        console_top + 0.012,
+                    ]),
+                ),
             );
         }
-        pivots.push((side, [px, cy, console_top + 0.006]));
+        pivots.push((side, [px, cy, console_top + 0.024]));
     }
+
     // ---- Monitor on the front right pillar ---------------------------------------
-    let mon = [x0 + l - 0.14, y0 + 0.16, z0 + 1.0];
-    let dir = (mon[1] - sy).atan2(mon[0] - sx);
-    nb.add(
-        m.metal,
-        tube(
-            k,
-            [x0 + l - 0.06, y0 + 0.06, z0 + 0.92],
-            [mon[0], mon[1], mon[2] - 0.06],
-            0.012,
-        )?,
+    let mon = v([x0 + l - 0.14, y0 + 0.16, z0 + 1.0]);
+    let dir = (mon.y - syf).atan2(mon.x - sxf);
+    let turn = Quat::from_rotation_z(dir);
+    let arm = [
+        v([x0 + l - 0.06, y0 + 0.06, z0 + 0.92]),
+        mon - Vec3::new(0.0, 0.0, 0.06),
+    ];
+    nb.add_mesh(m.metal, sweep(&arm, false, 0.012, 12));
+    let knuckle = lathe(
+        &[
+            (0.0, -0.02),
+            (0.016, -0.014),
+            (0.02, 0.0),
+            (0.016, 0.014),
+            (0.0, 0.02),
+        ],
+        16,
     );
-    nb.add(m.metal, ball(k, [mon[0], mon[1], mon[2] - 0.06], 0.018)?);
-    let housing = block_at(k, mon, [0.035, 0.24, 0.17], dir)?;
-    nb.add(m.plastic, soften(k, housing, 0.008));
-    let (s, c) = dir.sin_cos();
-    let face = -0.0185;
-    nb.add(
-        m.screen,
-        block_at(
-            k,
-            [mon[0] + c * face, mon[1] + s * face, mon[2]],
-            [0.003, 0.215, 0.145],
-            dir,
-        )?,
-    );
-    // Keypad under the screen.
-    nb.add(
+    nb.add_mesh(m.metal, place(knuckle, id, mon - Vec3::new(0.0, 0.0, 0.06)));
+    soft(
+        &mut nb,
         m.plastic,
-        block_at(
-            k,
-            [
-                mon[0] + c * (face + 0.004),
-                mon[1] + s * (face + 0.004),
-                mon[2] - 0.1,
-            ],
-            [0.02, 0.2, 0.03],
-            dir,
-        )?,
+        [0.04, 0.245, 0.175],
+        Soft::round(0.012),
+        turn,
+        mon,
+    );
+    let facing = turn * Vec3::new(-1.0, 0.0, 0.0);
+    soft(
+        &mut nb,
+        m.screen,
+        [0.004, 0.212, 0.142],
+        Soft::round(0.0015),
+        turn,
+        mon + facing * 0.0195,
+    );
+    soft(
+        &mut nb,
+        m.plastic,
+        [0.024, 0.2, 0.032],
+        Soft::round(0.008),
+        turn,
+        mon + facing * 0.004 - Vec3::new(0.0, 0.0, 0.105),
     );
     ctx.push(nb)?;
 
@@ -390,10 +441,10 @@ pub fn operator_cab<K: Kernel>(
                 default: 0.0,
             },
         );
-        joystick(&mut *ctx.k, &mut stick, m, side)?;
+        joystick(&mut stick, m, side as f32);
         ctx.push(stick)?;
     }
-    // Travel levers with their pedals, side by side in front of the seat.
+    // Travel levers with their pedals.
     for (side, name) in [(1.0f64, "left"), (-1.0, "right")] {
         let px = x0 + l - 0.3;
         let py = sy + side * 0.1;
@@ -408,37 +459,61 @@ pub fn operator_cab<K: Kernel>(
                 default: 0.0,
             },
         );
-        let k = &mut *ctx.k;
-        lever.add(m.metal, tube(k, [0.0, 0.0, 0.0], [-0.06, 0.0, 0.6], 0.011)?);
-        let grip = tube(k, [-0.06, 0.0, 0.56], [-0.075, 0.0, 0.7], 0.017)?;
-        lever.add(m.rubber, grip);
-        lever.add(m.rubber, ball(k, [-0.075, 0.0, 0.7], 0.017)?);
-        // Pedal: a ribbed plate leaning back, on the lever's hinge.
-        lever.add(
-            m.metal,
-            block_at(k, [0.06, 0.0, 0.0], [0.06, 0.03, 0.03], 0.0)?,
+        let rod_top = Vec3::new(-0.06, 0.0, 0.58);
+        lever.add_mesh(m.metal, sweep(&[Vec3::ZERO, rod_top], false, 0.011, 14));
+        let grip = lathe(
+            &[
+                (0.0, 0.0),
+                (0.014, 0.0),
+                (0.018, 0.02),
+                (0.018, 0.11),
+                (0.014, 0.135),
+                (0.0, 0.142),
+            ],
+            24,
         );
-        let pedal = tilted(k, [0.1, 0.0, 0.045], [0.2, 0.09, 0.014], -0.6, 0.0)?;
-        lever.add(m.rubber, pedal);
+        let tilt = Quat::from_rotation_y(-(0.06f32).atan2(0.58));
+        lever.add_mesh(
+            m.rubber,
+            place(grip, tilt, rod_top - Vec3::new(-0.003, 0.0, 0.03)),
+        );
+        // Pedal on the lever's hinge: a moulded pad with ribs.
+        soft(
+            &mut lever,
+            m.metal,
+            [0.06, 0.03, 0.03],
+            Soft::round(0.008),
+            id,
+            Vec3::new(0.06, 0.0, 0.0),
+        );
+        let pad = Quat::from_rotation_y(0.6);
+        soft(
+            &mut lever,
+            m.rubber,
+            [0.2, 0.09, 0.016],
+            Soft::round(0.006),
+            pad,
+            Vec3::new(0.1, 0.0, 0.045),
+        );
         for i in 0..5 {
-            let t = -0.08 + i as f64 * 0.04;
-            let rib = tilted(
-                k,
-                [0.1 + t * 0.6f64.cos(), 0.0, 0.054 + t * 0.6f64.sin()],
-                [0.008, 0.08, 0.006],
-                -0.6,
-                0.0,
-            )?;
-            lever.add(m.rubber, rib);
+            let t = -0.08 + i as f32 * 0.04;
+            let at = Vec3::new(0.1 + t * 0.6f32.cos(), 0.0, 0.055 - t * 0.6f32.sin());
+            soft(
+                &mut lever,
+                m.rubber,
+                [0.008, 0.08, 0.008],
+                Soft::round(0.0035),
+                pad,
+                at,
+            );
         }
         ctx.push(lever)?;
     }
-    // Hinge pivot block on the floor for the levers.
     // Safety lock lever on the front of the left console (door side).
     let mut lock = NodeBuilder::new(
         "safety_lever",
         Some(parent),
-        [sx + 0.36, sy + 0.37 + 0.09, z0 + 0.42],
+        [sx + 0.38, sy + 0.37 + 0.09, z0 + 0.42],
         Joint::Revolute {
             axis: [0.0, 1.0, 0.0],
             min: 0.0,
@@ -446,12 +521,21 @@ pub fn operator_cab<K: Kernel>(
             default: 0.0,
         },
     );
-    let k = &mut *ctx.k;
-    lock.add(
+    lock.add_mesh(
         m.metal,
-        tube(k, [0.0, 0.0, 0.0], [-0.02, 0.0, 0.22], 0.009)?,
+        sweep(&[Vec3::ZERO, Vec3::new(-0.02, 0.0, 0.22)], false, 0.009, 12),
     );
-    lock.add(m.rubber, ball(k, [-0.02, 0.0, 0.24], 0.022)?);
+    let knob = lathe(
+        &[
+            (0.0, -0.022),
+            (0.016, -0.016),
+            (0.022, 0.0),
+            (0.016, 0.016),
+            (0.0, 0.022),
+        ],
+        18,
+    );
+    lock.add_mesh(m.rubber, place(knob, id, Vec3::new(-0.02, 0.0, 0.24)));
     ctx.push(lock)?;
     Ok(())
 }
