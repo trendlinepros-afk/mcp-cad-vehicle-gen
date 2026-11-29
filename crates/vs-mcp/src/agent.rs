@@ -143,7 +143,9 @@ fn to_api_content(blocks: Vec<Value>) -> Vec<Value> {
 fn trim_images(messages: &mut [Value]) {
     let mut seen = 0;
     for m in messages.iter_mut().rev() {
-        let Some(blocks) = m["content"].as_array_mut() else {
+        // get_mut, never m["..."] on a mutable Value: indexing inserts a
+        // null key, which the API rejects as an extra input.
+        let Some(blocks) = m.get_mut("content").and_then(|c| c.as_array_mut()) else {
             continue;
         };
         for b in blocks.iter_mut().rev() {
@@ -155,7 +157,7 @@ fn trim_images(messages: &mut [Value]) {
                 }
                 continue;
             }
-            let Some(inner) = b["content"].as_array_mut() else {
+            let Some(inner) = b.get_mut("content").and_then(|c| c.as_array_mut()) else {
                 continue;
             };
             for c in inner.iter_mut().rev() {
@@ -193,6 +195,15 @@ pub fn respond(
     let tools = tool_defs();
     let system = json!([{ "type": "text", "text": system(&project, &pins), "cache_control": { "type": "ephemeral" } }]);
     let previous_author = std::mem::replace(&mut server.author, "claude (chat)".into());
+    // Mark the run so it can be resumed if the app closes before it ends.
+    use vs_project::runs::{self, RunKind};
+    let request = convo
+        .unanswered()
+        .iter()
+        .map(|m| m.text.clone())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let _ = runs::start(project_path, RunKind::Chat, &request);
     let result = (|| {
         let mut reply = String::new();
         for _ in 0..MAX_ROUNDS {
@@ -203,6 +214,9 @@ pub fn respond(
                 "thinking": { "type": "adaptive" },
                 "output_config": { "effort": "high" },
                 "fallbacks": "default",
+                // Automatic caching: each round re-reads the growing conversation
+                // (fetched pages, renders) at the cache-read price, not in full.
+                "cache_control": { "type": "ephemeral" },
                 "system": system,
                 "tools": tools,
                 "messages": messages,
@@ -253,9 +267,28 @@ pub fn respond(
                     }
                     let r = match server.call(name, &args) {
                         Ok(blocks) => {
+                            let first = blocks
+                                .iter()
+                                .find_map(|b| b["text"].as_str())
+                                .unwrap_or("done")
+                                .lines()
+                                .next()
+                                .unwrap_or("")
+                                .to_owned();
+                            let _ = runs::step(
+                                project_path,
+                                RunKind::Chat,
+                                &format!("{name}: {first}"),
+                            );
                             json!({ "type": "tool_result", "tool_use_id": c["id"], "content": to_api_content(blocks) })
                         }
                         Err(e) => {
+                            let line = e.lines().next().unwrap_or("").to_owned();
+                            let _ = runs::step(
+                                project_path,
+                                RunKind::Chat,
+                                &format!("{name} failed: {line}"),
+                            );
                             json!({ "type": "tool_result", "tool_use_id": c["id"], "content": e, "is_error": true })
                         }
                     };
@@ -276,15 +309,20 @@ pub fn respond(
         Ok(reply)
     })();
     server.author = previous_author;
-    let reply = result?;
-    chat::post(
-        project_path,
-        Role::Assistant,
-        &reply,
-        vec![],
-        "claude (chat)",
-    )
-    .map_err(|e| e.to_string())
+    // The run ended (even with an error): nothing left to resume. The reply
+    // is saved first, so a power cut never loses it.
+    let posted = result.and_then(|reply| {
+        chat::post(
+            project_path,
+            Role::Assistant,
+            &reply,
+            vec![],
+            "claude (chat)",
+        )
+        .map_err(|e| e.to_string())
+    });
+    runs::finish(project_path, RunKind::Chat);
+    posted
 }
 
 #[cfg(test)]
@@ -334,6 +372,18 @@ mod tests {
         for d in defs.iter().filter(|d| d.get("type").is_none()) {
             assert_eq!(d["input_schema"]["type"], "object");
         }
+    }
+
+    #[test]
+    fn trimming_adds_no_fields_to_blocks() {
+        let mut msgs = vec![
+            json!({ "role": "user", "content": [{ "type": "text", "text": "build it" }] }),
+            json!({ "role": "assistant", "content": [{ "type": "text", "text": "ok" }, { "type": "tool_use", "id": "t", "name": "x", "input": {} }] }),
+            json!({ "role": "user", "content": "plain" }),
+        ];
+        let before = msgs.clone();
+        trim_images(&mut msgs);
+        assert_eq!(msgs, before);
     }
 
     #[test]

@@ -187,6 +187,15 @@ export interface SceneMaterial {
   layers: Layers;
 }
 
+/** A run the app closed in the middle of (power cut, crash). */
+export interface RunMarker {
+  kind: "chat" | "research";
+  started: string;
+  updated: string;
+  request: string;
+  steps: string[];
+}
+
 /** A project's spec research: running in the background, or how it ended. */
 export interface ResearchJob {
   path: string;
@@ -298,6 +307,10 @@ export const api = {
   setApiKey: (key: string) => invoke<void>("set_api_key", { key }),
   startResearch: (path: string) => invoke<ResearchJob>("start_research", { path }),
   researchStatus: (path: string) => invoke<ResearchJob | null>("research_status", { path }),
+  interruptedRuns: (path: string) =>
+    invoke<{ chat: RunMarker | null; research: RunMarker | null }>("interrupted_runs", { path }),
+  dismissRun: (path: string, kind: "chat" | "research") => invoke<void>("dismiss_run", { path, kind }),
+  chatRunning: (path: string) => invoke<boolean>("chat_running", { path }),
   loadSpec: (path: string) => invoke<MachineSpec | null>("load_spec", { path }),
   projectStamp: (path: string) => invoke<number>("project_stamp", { path }),
   mcpInfo: () => invoke<McpInfo>("mcp_info"),

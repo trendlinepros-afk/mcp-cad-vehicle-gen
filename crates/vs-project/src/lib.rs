@@ -19,6 +19,7 @@
 pub mod chat;
 pub mod photos;
 pub mod pins;
+pub mod runs;
 pub mod usage;
 
 use std::fs;

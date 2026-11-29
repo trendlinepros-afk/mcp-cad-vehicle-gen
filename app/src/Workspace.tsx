@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api, type BakeIndex, type ResearchJob, type UsageSummary, type Violation, type Field, type MachineDoc, type Pin, type PickHit, type PinView, type Project } from "./api";
 import { Chat } from "./Chat";
-import { Photos, addImages, clipboardImages } from "./Photos";
+import { Photos, addImages } from "./Photos";
 import { Pins } from "./Pins";
 import { Properties } from "./Properties";
 import { Research } from "./Research";
@@ -32,7 +32,6 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
   const [tab, setTab] = useState<Tab>("photos");
   const [attach, setAttach] = useState<number | null>(null);
   const [request, setRequest] = useState<{ text: string; key: number } | null>(null);
-  const [hasKey, setHasKey] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [bake, setBake] = useState<BakeIndex | null>(null);
   const [bakeStale, setBakeStale] = useState(false);
@@ -76,7 +75,6 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
     api.listPins(project.path).then(setPins);
     api.listPhotos(project.path).then((p) => setPhotoCount(p.length));
     api.loadTexture(project.path).then((t) => setTextured(!!t));
-    api.apiKeyStatus().then(setHasKey);
     api.projectUsage(project.path).then(setUsage).catch(() => {});
   }, [project.path, version, texVersion]);
 
@@ -188,16 +186,6 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
     { tab: "texture", label: "3 Texture", done: !!bake, detail: bake ? "baked" : bakeStale ? "rebake" : textured ? "bake" : machine ? "to do" : "after model" },
   ];
 
-  const pastePhotos = async () => {
-    try {
-      const r = await addImages(project.path, await clipboardImages());
-      setNotice(r.added ? `Added ${r.added} photo${r.added === 1 ? "" : "s"}.` : "No image on the clipboard.");
-      changed();
-    } catch {
-      setNotice("Clipboard access was blocked: press Ctrl+V instead.");
-    }
-  };
-
   return (
     <div className="workspace">
       <header className="ws-header">
@@ -254,44 +242,6 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
       <div className="ws-body">
         <div className="ws-center">
           <Viewport sceneJson={sceneJson} pins={pins} focus={focus} onDropPin={dropPin} onSelectPin={focusPin} textures={textures}>
-            {machine === null && (
-              <div className="vp-empty">
-                <h3>No model yet</h3>
-                <p className="muted small">
-                  Claude designs every model from scratch, part by part, from your reference photos (and the real machine's
-                  specs, if you give the make and model). Nothing is imported or started from a stock machine.
-                </p>
-                <ol>
-                  <li>
-                    <strong>Add reference photos</strong> · {photoCount} so far
-                    <div className="row">
-                      <button className="primary" onClick={pastePhotos}>Paste</button>
-                      <button onClick={() => setTab("photos")}>Browse…</button>
-                    </div>
-                  </li>
-                  <li>
-                    <strong>Real machine?</strong> Enter make and model to look up exact specs and more photos.
-                    <div className="row">
-                      <button onClick={() => setTab("model")}>Make and model…</button>
-                    </div>
-                  </li>
-                  <li>
-                    <strong>Build it</strong>
-                    <div className="row">
-                      <button className="primary" disabled={photoCount === 0} onClick={() => ask("Design the model from scratch, part by part, from the reference photos and the spec.")}>
-                        Build from photos with Claude
-                      </button>
-                    </div>
-                    {!hasKey && (
-                      <p className="muted small">
-                        No API key: the request waits in the chat for Claude over MCP (Claude Desktop or Claude Code), or add a
-                        key in Settings.
-                      </p>
-                    )}
-                  </li>
-                </ol>
-              </div>
-            )}
             <Chat
               path={project.path}
               pins={pins}

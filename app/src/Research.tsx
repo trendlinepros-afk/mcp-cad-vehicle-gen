@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type MachineSpec, type Project, type ResearchJob } from "./api";
+import { api, type MachineSpec, type Project, type ResearchJob, type RunMarker } from "./api";
 
 /** Real-machine identity and researched specs. Research runs through the
  * Claude API when a key is set; over MCP, Claude fills the spec itself. */
@@ -23,6 +23,11 @@ export function Research({
   const [spec, setSpec] = useState<MachineSpec | null>(null);
   const [hasKey, setHasKey] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Research the app closed in the middle of. */
+  const [interrupted, setInterrupted] = useState<RunMarker | null>(null);
+  useEffect(() => {
+    api.interruptedRuns(project.path).then((r) => setInterrupted(r.research)).catch(() => {});
+  }, [project.path, job?.running]);
   const busy = !!job?.running;
   const msg = busy
     ? "Claude is finding the spec sheet and 5 to 10 reference photos (outside and cab interior). This takes a few minutes; it keeps going if you switch pages."
@@ -95,6 +100,26 @@ export function Research({
           </table>
           {spec.notes && <p className="muted small">{spec.notes}</p>}
         </>
+      )}
+      {interrupted && !busy && (
+        <div className="chat-resume small">
+          <strong>Research stopped when the app closed.</strong>
+          <div className="row">
+            {hasKey && named && (
+              <button className="primary" onClick={research}>
+                Resume research
+              </button>
+            )}
+            <button
+              onClick={() => {
+                api.dismissRun(project.path, "research");
+                setInterrupted(null);
+              }}
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
       )}
       {msg && <p className="small muted">{msg}</p>}
     </fieldset>

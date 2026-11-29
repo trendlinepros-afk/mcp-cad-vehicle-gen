@@ -153,6 +153,9 @@ pub async fn research(
             "thinking": { "type": "adaptive" },
             "output_config": { "effort": "high" },
             "fallbacks": "default",
+            // Automatic caching: each round re-reads the growing conversation
+            // (fetched pages, renders) at the cache-read price, not in full.
+            "cache_control": { "type": "ephemeral" },
             "system": system_prompt(),
             "tools": tools,
             "messages": messages,
