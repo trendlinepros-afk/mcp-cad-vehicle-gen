@@ -116,11 +116,14 @@ pub(crate) fn build<K: Kernel>(ctx: &mut Ctx<K>, p: &Params, l: &Layout) -> Buil
             let zt = 2.0 * g.r - g.t_s - g.rail - 0.22 * s; // below the carrier rollers
             let x0 = -g.xc + g.r_p * 0.55;
             let x1 = g.xc - g.r_p * 0.55;
+            // The end chamfers must fit under the top edge, or the outline
+            // crosses itself (short tracks leave little height).
+            let ch = (0.12 * s).min(0.5 * (zt - zb));
             let frame = [
-                [x0, zb + 0.12 * s],
+                [x0, zb + ch],
                 [x0 + 0.35 * s, zb],
                 [x1 - 0.35 * s, zb],
-                [x1, zb + 0.12 * s],
+                [x1, zb + ch],
                 [x1, zt],
                 [x0, zt],
             ];

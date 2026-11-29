@@ -1,3 +1,4 @@
+import type React from "react";
 import { useEffect, useRef, useState } from "react";
 import init, { Viewport as WasmViewport } from "./pkg/vs_viewport_web.js";
 import type { PickHit, Pin, PinStatus, PinView } from "../api";
@@ -41,10 +42,12 @@ export interface ViewportProps {
   focus?: { pin: Pin; key: number } | null;
   onDropPin?: (hit: PickHit, note: string, view: PinView) => void;
   onSelectPin?: (pin: Pin) => void;
+  /** Overlays drawn over the 3D view (chat, empty state). */
+  children?: React.ReactNode;
 }
 
 /** The 3D workspace: orbit, pan, zoom, pose joints, click a spot, drop pins. */
-export function Viewport({ sceneJson, pins = [], focus, onDropPin, onSelectPin }: ViewportProps) {
+export function Viewport({ sceneJson, pins = [], focus, onDropPin, onSelectPin, children }: ViewportProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const vpRef = useRef<WasmViewport | null>(null);
   const dirty = useRef(true);
@@ -119,9 +122,10 @@ export function Viewport({ sceneJson, pins = [], focus, onDropPin, onSelectPin }
     const load = () => {
       const vp = vpRef.current;
       if (!vp) return false;
-      if (sceneJson) {
+      {
         try {
-          vp.set_scene_json(sceneJson);
+          // No model: an empty scene clears the view.
+          vp.set_scene_json(sceneJson ?? '{"nodes":[],"materials":[]}');
         } catch (e) {
           setError(String(e));
           return true;
@@ -344,6 +348,7 @@ export function Viewport({ sceneJson, pins = [], focus, onDropPin, onSelectPin }
         spot · double-click: fit
       </div>
       {error && <div className="vp-error">{error}</div>}
+      {children}
     </div>
   );
 }

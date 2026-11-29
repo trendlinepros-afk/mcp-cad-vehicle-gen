@@ -305,6 +305,7 @@ pub fn build<K: Kernel>(k: &mut K, m: &CustomMachine) -> BuildResult<Scene> {
             wear: mm.wear,
             opacity: mm.opacity,
             finish: mm.finish,
+            layers: Default::default(),
         })
         .collect();
     let mut scene = ctx.finish(materials)?;

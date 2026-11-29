@@ -12,6 +12,8 @@ use vs_project::{MachineClass, Project, MACHINE_FILE};
 struct AppState {
     projects_root: PathBuf,
     worker: Mutex<vs_build::Worker>,
+    /// The tool layer the chat assistant drives (same tools as MCP).
+    tools: Mutex<Option<vs_mcp::tools::Server>>,
 }
 
 #[derive(Serialize)]
@@ -124,7 +126,10 @@ fn project_stamp(path: PathBuf) -> u64 {
         vs_project::PROJECT_FILE,
         MACHINE_FILE,
         vs_project::SPEC_FILE,
+        vs_project::TEXTURE_FILE,
         vs_project::pins::PINS_FILE,
+        vs_project::chat::CHAT_FILE,
+        "photos/sources.json",
     ]
     .iter()
     .filter_map(|f| {
@@ -204,8 +209,18 @@ fn mcp_info() -> McpInfo {
 
 /// Look up the machine's real dimensions from its make and model, and save
 /// them (with sources) in the project's spec.json.
+#[derive(Serialize)]
+struct ResearchResult {
+    spec: vs_research::MachineSpec,
+    /// Reference photos downloaded into the project.
+    photos_saved: Vec<String>,
+    photos_skipped: usize,
+    /// Whether a model was built from the spec (excavators without one yet).
+    built: bool,
+}
+
 #[tauri::command]
-async fn research_spec(path: PathBuf) -> Result<vs_research::MachineSpec, String> {
+async fn research_spec(path: PathBuf) -> Result<ResearchResult, String> {
     let project = Project::open(&path).map_err(|e| e.to_string())?;
     let (Some(make), Some(model)) = (project.meta.make.clone(), project.meta.model.clone()) else {
         return Err("enter the machine's make and model first".into());
@@ -220,7 +235,32 @@ async fn research_spec(path: PathBuf) -> Result<vs_research::MachineSpec, String
     let spec =
         vs_research::claude::research(&key, &req, vs_research::claude::DEFAULT_MODEL).await?;
     vs_project::write_json(&path.join(vs_project::SPEC_FILE), &spec).map_err(|e| e.to_string())?;
-    Ok(spec)
+    // Reference photos of the real machine to build from: up to 10.
+    let have = vs_project::photos::list(&path).len();
+    let got = vs_research::images::download(
+        &path,
+        &spec.reference_images,
+        10usize.saturating_sub(have),
+        "research",
+    )
+    .await;
+    // Excavators get their model straight from the spec.
+    let mut built = false;
+    if project.meta.machine_class == MachineClass::Excavator && !path.join(MACHINE_FILE).is_file() {
+        let (params, _) =
+            vs_research::apply::excavator_params(&spec, &excavator::Params::default());
+        if params.validate().is_ok() {
+            vs_project::write_json(&path.join(MACHINE_FILE), &Machine::Excavator { params })
+                .map_err(|e| e.to_string())?;
+            built = true;
+        }
+    }
+    Ok(ResearchResult {
+        spec,
+        photos_skipped: got.skipped.len(),
+        photos_saved: got.saved,
+        built,
+    })
 }
 
 /// The researched spec saved in the project, if any.
@@ -292,28 +332,159 @@ fn machine_presets() -> Vec<Preset> {
         .collect()
 }
 
-/// The project's machine, or a default one for classes with a generator.
-/// `None` when the class has no generator yet.
+/// The project's model. `None` for a new project: models are built from
+/// the photos and spec (research, chat or MCP), never a stock machine.
 #[tauri::command]
 fn load_machine(path: PathBuf) -> Result<Option<Machine>, String> {
     let file = path.join(MACHINE_FILE);
-    if file.is_file() {
-        return vs_project::read_json(&file)
-            .map(Some)
-            .map_err(|e| e.to_string());
+    if !file.is_file() {
+        return Ok(None);
     }
-    let project = Project::open(&path).map_err(|e| e.to_string())?;
-    Ok(match project.meta.machine_class {
-        MachineClass::Excavator => Machine::Excavator {
-            params: excavator::Params::default(),
-        },
-        // Everything else starts as an empty custom assembly that Claude
-        // builds from parts (over MCP or the in-app chat).
-        _ => Machine::Custom {
-            params: Default::default(),
-        },
+    vs_project::read_json(&file)
+        .map(Some)
+        .map_err(|e| e.to_string())
+}
+
+/// Remove the model (start again from the photos).
+#[tauri::command]
+fn clear_machine(path: PathBuf) -> Result<(), String> {
+    for f in [MACHINE_FILE, vs_project::TEXTURE_FILE] {
+        let p = path.join(f);
+        if p.is_file() {
+            std::fs::remove_file(&p).map_err(|e| e.to_string())?;
+        }
     }
-    .into())
+    Ok(())
+}
+
+// ---- Photos -----------------------------------------------------------------
+
+#[tauri::command]
+fn list_photos(path: PathBuf) -> Vec<vs_project::photos::Photo> {
+    vs_project::photos::list(&path)
+}
+
+/// Add a photo the user pasted or picked (base64 bytes).
+#[tauri::command]
+fn add_photo(path: PathBuf, name: String, data: String) -> Result<String, String> {
+    use base64::Engine;
+    let b64 = data.split_once("base64,").map(|(_, d)| d).unwrap_or(&data);
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(b64.trim())
+        .map_err(|e| format!("not image data: {e}"))?;
+    vs_research::images::check_image(&bytes)?;
+    let stem = std::path::Path::new(&name)
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "photo".into());
+    vs_project::photos::add(
+        &path,
+        &stem,
+        &bytes,
+        vs_project::photos::PhotoSource {
+            origin: "user".into(),
+            url: None,
+            page_url: None,
+            view: None,
+            caption: None,
+            added: chrono_now(),
+        },
+    )
+    .map_err(|e| e.to_string())
+}
+
+fn chrono_now() -> vs_project::photos::Timestamp {
+    vs_project::photos::now()
+}
+
+#[tauri::command]
+fn delete_photo(path: PathBuf, name: String) -> Result<(), String> {
+    vs_project::photos::remove(&path, &name).map_err(|e| e.to_string())
+}
+
+/// A photo as a data URL; `max` shrinks it (thumbnails).
+#[tauri::command]
+fn read_photo(path: PathBuf, name: String, max: Option<u32>) -> Result<String, String> {
+    let bytes = vs_project::photos::read(&path, &name).map_err(|e| e.to_string())?;
+    let (data, mime) = vs_mcp::tools::downscale(&bytes, max.unwrap_or(2400))?;
+    Ok(format!("data:{mime};base64,{data}"))
+}
+
+// ---- Chat ---------------------------------------------------------------------
+
+#[tauri::command]
+fn load_chat(path: PathBuf) -> Vec<vs_project::chat::ChatMessage> {
+    vs_project::chat::load(&path).messages
+}
+
+#[tauri::command]
+fn post_chat(
+    path: PathBuf,
+    text: String,
+    pins: Vec<u32>,
+) -> Result<vs_project::chat::ChatMessage, String> {
+    if text.trim().is_empty() {
+        return Err("type a message first".into());
+    }
+    vs_project::chat::post(&path, vs_project::chat::Role::User, &text, pins, "user")
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn clear_chat(path: PathBuf) -> Result<(), String> {
+    vs_project::chat::clear(&path).map_err(|e| e.to_string())
+}
+
+/// Answer the chat's waiting messages with Claude over the API. Emits
+/// `chat-progress` events (tool names) while it works.
+#[tauri::command]
+async fn run_chat(
+    app: tauri::AppHandle,
+    path: PathBuf,
+) -> Result<vs_project::chat::ChatMessage, String> {
+    use tauri::Emitter;
+    let key = api_key()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let mut guard = state.tools.lock().map_err(|_| "chat is busy")?;
+        let server =
+            guard.get_or_insert_with(|| vs_mcp::tools::Server::new(state.projects_root.clone()));
+        let mut progress = |step: &str| {
+            let _ = app.emit("chat-progress", step.to_string());
+        };
+        vs_mcp::agent::respond(
+            &key,
+            vs_research::claude::DEFAULT_MODEL,
+            server,
+            &path,
+            &mut progress,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+// ---- Texture step ---------------------------------------------------------------
+
+#[tauri::command]
+fn load_texture(path: PathBuf) -> Option<vs_scene::texture::TextureSet> {
+    vs_project::read_json(&path.join(vs_project::TEXTURE_FILE)).ok()
+}
+
+#[tauri::command]
+fn save_texture(path: PathBuf, texture: vs_scene::texture::TextureSet) -> Result<(), String> {
+    vs_project::write_json(&path.join(vs_project::TEXTURE_FILE), &texture)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn clear_texture(path: PathBuf) -> Result<(), String> {
+    let f = path.join(vs_project::TEXTURE_FILE);
+    if f.is_file() {
+        std::fs::remove_file(f).map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -335,19 +506,148 @@ struct BuildResult {
 
 /// Build the machine (on the OpenCascade worker when available).
 #[tauri::command]
-async fn build_scene(app: tauri::AppHandle, machine: Machine) -> Result<BuildResult, String> {
+async fn build_scene(
+    app: tauri::AppHandle,
+    machine: Machine,
+    path: Option<PathBuf>,
+) -> Result<BuildResult, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let mut worker = state.worker.lock().map_err(|_| "worker lock poisoned")?;
         let built = worker.build(&machine)?;
+        // The texture step's result, once it has run.
+        let texture: Option<vs_scene::texture::TextureSet> =
+            path.and_then(|p| vs_project::read_json(&p.join(vs_project::TEXTURE_FILE)).ok());
+        let scene = match texture {
+            Some(t) => {
+                let mut s: vs_scene::Scene =
+                    serde_json::from_str(&built.scene_json).map_err(|e| e.to_string())?;
+                t.apply(&mut s);
+                serde_json::to_string(&s).map_err(|e| e.to_string())?
+            }
+            None => built.scene_json,
+        };
         Ok(BuildResult {
-            scene: built.scene_json,
+            scene,
             kernel: built.kernel,
             worker_problem: worker.last_problem.clone(),
         })
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+// ---- Updates ----------------------------------------------------------------
+//
+// Reads the latest GitHub Release directly, so updates work whether or not
+// the release was signed for Tauri's updater.
+
+const RELEASES: &str =
+    "https://api.github.com/repos/trendlinepros-afk/mcp-cad-vehicle-gen/releases/latest";
+
+#[derive(Serialize)]
+struct UpdateInfo {
+    current: String,
+    latest: String,
+    available: bool,
+    notes: String,
+    /// The Windows installer to download.
+    url: Option<String>,
+    size: u64,
+}
+
+fn version_parts(v: &str) -> Vec<u64> {
+    v.trim_start_matches('v')
+        .split(['.', '-', '+'])
+        .map_while(|p| p.parse().ok())
+        .collect()
+}
+
+fn newer(latest: &str, current: &str) -> bool {
+    version_parts(latest) > version_parts(current)
+}
+
+fn http() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .user_agent("VehicleStudio-updater")
+        .timeout(std::time::Duration::from_secs(600))
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn check_update(app: tauri::AppHandle) -> Result<UpdateInfo, String> {
+    let current = app.package_info().version.to_string();
+    let resp = http()?
+        .get(RELEASES)
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(|e| format!("couldn't reach GitHub: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("GitHub answered {}", resp.status()));
+    }
+    let v: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+    let latest = v["tag_name"]
+        .as_str()
+        .unwrap_or("")
+        .trim_start_matches('v')
+        .to_owned();
+    let asset = v["assets"].as_array().into_iter().flatten().find(|a| {
+        a["name"]
+            .as_str()
+            .is_some_and(|n| n.ends_with("-setup.exe"))
+    });
+    Ok(UpdateInfo {
+        available: !latest.is_empty() && newer(&latest, &current),
+        notes: v["body"].as_str().unwrap_or("").to_owned(),
+        url: asset.and_then(|a| a["browser_download_url"].as_str().map(str::to_owned)),
+        size: asset.and_then(|a| a["size"].as_u64()).unwrap_or(0),
+        current,
+        latest,
+    })
+}
+
+/// Download the installer (emitting `update-progress` 0-100), start it,
+/// and quit so it can replace the app. The installer restarts the app.
+#[tauri::command]
+async fn install_update(app: tauri::AppHandle, url: String) -> Result<(), String> {
+    use tauri::Emitter;
+    if !url
+        .starts_with("https://github.com/trendlinepros-afk/mcp-cad-vehicle-gen/releases/download/")
+    {
+        return Err("refusing to install from an unexpected address".into());
+    }
+    let mut resp = http()?
+        .get(&url)
+        .send()
+        .await
+        .map_err(|e| format!("download failed: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("download failed: HTTP {}", resp.status()));
+    }
+    let total = resp.content_length().unwrap_or(0);
+    let mut bytes = Vec::with_capacity(total as usize);
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|e| format!("download failed: {e}"))?
+    {
+        bytes.extend_from_slice(&chunk);
+        if let Some(pct) = (bytes.len() as u64 * 100).checked_div(total) {
+            let _ = app.emit("update-progress", pct as u32);
+        }
+    }
+    let file =
+        std::env::temp_dir().join(url.rsplit('/').next().unwrap_or("vehicle-studio-setup.exe"));
+    std::fs::write(&file, &bytes).map_err(|e| format!("couldn't save the installer: {e}"))?;
+    // NSIS: /P passive (progress only), /R restart the app when done.
+    std::process::Command::new(&file)
+        .args(["/P", "/R"])
+        .spawn()
+        .map_err(|e| format!("couldn't start the installer: {e}"))?;
+    app.exit(0);
+    Ok(())
 }
 
 // ---- Knowledge base -----------------------------------------------------
@@ -420,6 +720,7 @@ pub fn run() {
             app.manage(AppState {
                 projects_root,
                 worker: Mutex::new(vs_build::Worker::new(dll_dir)),
+                tools: Mutex::new(None),
             });
             Ok(())
         })
@@ -443,14 +744,39 @@ pub fn run() {
             machine_fields,
             machine_presets,
             load_machine,
+            clear_machine,
+            list_photos,
+            add_photo,
+            delete_photo,
+            read_photo,
+            load_chat,
+            post_chat,
+            clear_chat,
+            run_chat,
+            load_texture,
+            save_texture,
+            clear_texture,
             save_machine,
             build_scene,
             knowledge_search,
             knowledge_article,
             knowledge_index,
             knowledge_classes,
-            calc_cylinder
+            calc_cylinder,
+            check_update,
+            install_update
         ])
         .run(tauri::generate_context!())
         .expect("error while running Vehicle Studio");
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn compares_versions() {
+        assert!(super::newer("0.1.15", "0.1.14"));
+        assert!(super::newer("v0.2.0", "0.1.99"));
+        assert!(!super::newer("0.1.14", "0.1.14"));
+        assert!(!super::newer("0.1.9", "0.1.14"));
+    }
 }

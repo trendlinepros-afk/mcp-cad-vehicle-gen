@@ -20,6 +20,7 @@ vs-scene = { path = "crates/vs-scene" }
 vs-knowledge = { path = "crates/vs-knowledge" }
 vs-fit = { path = "crates/vs-fit" }
 vs-research = { path = "crates/vs-research" }
+vs-mcp = { path = "crates/vs-mcp" }
 vs-build = { path = "crates/vs-build" }
 vs-parts = { path = "crates/vs-parts" }
 vs-render = { path = "crates/vs-render" }

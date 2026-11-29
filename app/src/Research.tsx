@@ -7,11 +7,14 @@ export function Research({
   project,
   machine,
   onMachine,
+  onChanged,
   specVersion,
 }: {
   project: Project;
-  machine: MachineDoc;
+  machine: MachineDoc | null;
   onMachine: (m: MachineDoc) => void;
+  /** Research changed project files (photos, maybe the model). */
+  onChanged: () => void;
   specVersion: number;
 }) {
   const [identity, setIdentity] = useState({
@@ -32,12 +35,18 @@ export function Research({
   const saveIdentity = () => api.setIdentity(project.path, identity.make, identity.model, identity.variant);
   const research = async () => {
     setBusy(true);
-    setMsg("Claude is searching for the spec sheet. This takes a minute or two…");
+    setMsg("Claude is finding the spec sheet and 5 to 10 reference photos (outside and cab interior). This takes a few minutes…");
     try {
       await saveIdentity();
-      const s = await api.researchSpec(project.path);
-      setSpec(s);
-      setMsg(`Found ${s.values.length} values.`);
+      const r = await api.researchSpec(project.path);
+      setSpec(r.spec);
+      const n = r.photos_saved.length;
+      setMsg(
+        `Found ${r.spec.values.length} values and ${n} reference photo${n === 1 ? "" : "s"}` +
+          (n < 5 ? ` (fewer than 5 usable: paste or browse more in Photos)` : "") +
+          (r.built ? ". Built the model from the spec." : "."),
+      );
+      onChanged();
     } catch (e) {
       setMsg(String(e));
     } finally {
@@ -45,6 +54,7 @@ export function Research({
     }
   };
   const apply = async () => {
+    if (!machine) return;
     try {
       const r = await api.applySpec(project.path, machine);
       onMachine(r.machine);
@@ -94,7 +104,7 @@ export function Research({
             </tbody>
           </table>
           {spec.notes && <p className="muted small">{spec.notes}</p>}
-          {machine.family === "excavator" && <button onClick={apply}>Apply to model</button>}
+          {machine?.family === "excavator" && <button onClick={apply}>Apply to model</button>}
         </>
       )}
       {msg && <p className="small muted">{msg}</p>}

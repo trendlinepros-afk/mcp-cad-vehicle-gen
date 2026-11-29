@@ -1,0 +1,322 @@
+//! The app's chat box over the Claude API: the same tools as the MCP
+//! server, driven by a tool-use loop. Reads the conversation from the
+//! project's chat.json, answers what's waiting, and posts the reply there.
+
+use std::path::Path;
+
+use serde_json::{json, Value};
+use vs_project::chat::{self, ChatMessage, Role};
+use vs_project::pins::Pin;
+use vs_project::Project;
+
+use crate::tools::Server;
+
+/// Tools the chat assistant doesn't need: it works on the open project
+/// and its reply is posted for it.
+const HIDDEN: &[&str] = &["list_projects", "create_project", "get_chat", "post_chat"];
+const MAX_ROUNDS: usize = 40;
+/// Older screenshots are dropped from the request to keep it small.
+const KEEP_IMAGES: usize = 4;
+
+fn pin_line(p: &Pin) -> String {
+    format!(
+        "#{} on `{}` ({:?}): {}{}",
+        p.number,
+        p.part,
+        p.status,
+        p.note,
+        if p.plan.is_empty() {
+            String::new()
+        } else {
+            format!(" | plan: {}", p.plan)
+        }
+    )
+}
+
+fn system(project: &Project, pins: &[Pin]) -> String {
+    let m = &project.meta;
+    let photos = vs_project::photos::list(&project.path).len();
+    let has_model = project.path.join(vs_project::MACHINE_FILE).is_file();
+    let textured = project.path.join(vs_project::TEXTURE_FILE).is_file();
+    let pins_text = if pins.is_empty() {
+        "none".to_string()
+    } else {
+        pins.iter().map(pin_line).collect::<Vec<_>>().join("\n")
+    };
+    format!(
+        "{}\n\nYou are the assistant in Vehicle Studio's chat box. The open project is at `{}`: pass exactly \
+that path as `project` to every tool. Project: \"{}\", class {:?}, make {:?}, model {:?} (make and model are for \
+research only, never for names). {photos} reference photos; model built: {has_model}; textured: {textured}.\n\
+Pins on the machine:\n{pins_text}\n\
+The app shows your changes live. Look before you change things (get_pin, get_photo, render_view), and render to \
+check after. Reply briefly and concretely: what you changed, what you found, what the user should check. \
+Refer to pins as #number.",
+        crate::INSTRUCTIONS,
+        project.path.display(),
+        m.name,
+        m.machine_class,
+        m.make,
+        m.model,
+    )
+}
+
+/// The chat as API messages: alternating roles, starting with the user,
+/// with the pins each user message mentions spelled out.
+fn history(msgs: &[ChatMessage], pins: &[Pin]) -> Vec<Value> {
+    let mut out: Vec<(Role, String)> = Vec::new();
+    for m in msgs.iter().rev().take(30).rev() {
+        let mut text = m.text.clone();
+        if m.role == Role::User && !m.pins.is_empty() {
+            let lines: Vec<String> = m
+                .pins
+                .iter()
+                .filter_map(|n| pins.iter().find(|p| p.number == *n))
+                .map(pin_line)
+                .collect();
+            if !lines.is_empty() {
+                text.push_str(&format!("\n\n[Pins referred to]\n{}", lines.join("\n")));
+            }
+        }
+        match out.last_mut() {
+            Some((r, t)) if *r == m.role => {
+                t.push_str("\n\n");
+                t.push_str(&text);
+            }
+            _ => out.push((m.role, text)),
+        }
+    }
+    while out.first().is_some_and(|(r, _)| *r == Role::Assistant) {
+        out.remove(0);
+    }
+    out.into_iter()
+        .map(|(r, t)| {
+            json!({ "role": if r == Role::User { "user" } else { "assistant" }, "content": t })
+        })
+        .collect()
+}
+
+fn tool_defs() -> Vec<Value> {
+    let mut v: Vec<Value> = crate::tools::list()
+        .into_iter()
+        .filter(|t| !HIDDEN.contains(&t["name"].as_str().unwrap_or("")))
+        .map(|t| {
+            json!({
+                "name": t["name"], "description": t["description"], "input_schema": t["inputSchema"],
+            })
+        })
+        .collect();
+    v.push(json!({ "type": "web_search_20260209", "name": "web_search", "max_uses": 10 }));
+    v.push(json!({ "type": "web_fetch_20260209", "name": "web_fetch", "max_uses": 10 }));
+    if let Some(last) = v.last_mut() {
+        last["cache_control"] = json!({ "type": "ephemeral" });
+    }
+    v
+}
+
+/// MCP content blocks to API tool_result content.
+fn to_api_content(blocks: Vec<Value>) -> Vec<Value> {
+    blocks
+        .into_iter()
+        .map(|b| match b["type"].as_str() {
+            Some("image") => json!({ "type": "image", "source": {
+                "type": "base64", "media_type": b["mimeType"], "data": b["data"] } }),
+            _ => json!({ "type": "text", "text": b["text"].as_str().unwrap_or("") }),
+        })
+        .collect()
+}
+
+/// Replace all but the newest `KEEP_IMAGES` images with a note.
+fn trim_images(messages: &mut [Value]) {
+    let mut seen = 0;
+    for m in messages.iter_mut().rev() {
+        let Some(blocks) = m["content"].as_array_mut() else {
+            continue;
+        };
+        for b in blocks.iter_mut().rev() {
+            let Some(inner) = b["content"].as_array_mut() else {
+                continue;
+            };
+            for c in inner.iter_mut().rev() {
+                if c["type"] == "image" {
+                    seen += 1;
+                    if seen > KEEP_IMAGES {
+                        *c = json!({ "type": "text", "text": "[older image omitted]" });
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Answer the chat's waiting messages. `progress` hears about each step
+/// ("render_view", ...). Returns the posted reply.
+pub fn respond(
+    api_key: &str,
+    model: &str,
+    server: &mut Server,
+    project_path: &Path,
+    progress: &mut dyn FnMut(&str),
+) -> Result<ChatMessage, String> {
+    let project = Project::open(project_path).map_err(|e| e.to_string())?;
+    let convo = chat::load(project_path);
+    if convo.unanswered().is_empty() {
+        return Err("nothing waiting for a reply".into());
+    }
+    let pins = vs_project::pins::load(project_path).pins;
+    let mut messages = history(&convo.messages, &pins);
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(900))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let tools = tool_defs();
+    let system = json!([{ "type": "text", "text": system(&project, &pins), "cache_control": { "type": "ephemeral" } }]);
+    let previous_author = std::mem::replace(&mut server.author, "claude (chat)".into());
+    let result = (|| {
+        let mut reply = String::new();
+        for _ in 0..MAX_ROUNDS {
+            trim_images(&mut messages);
+            let body = json!({
+                "model": model,
+                "max_tokens": 16000,
+                "thinking": { "type": "adaptive" },
+                "output_config": { "effort": "high" },
+                "fallbacks": "default",
+                "system": system,
+                "tools": tools,
+                "messages": messages,
+            });
+            progress("thinking");
+            let resp = client
+                .post(vs_research::claude::API)
+                .header("x-api-key", api_key)
+                .header("anthropic-version", vs_research::claude::VERSION)
+                .header("anthropic-beta", vs_research::claude::BETA)
+                .json(&body)
+                .send()
+                .map_err(|e| format!("network error: {e}"))?;
+            let status = resp.status();
+            let v: Value = resp.json().map_err(|e| format!("bad response: {e}"))?;
+            if !status.is_success() {
+                let msg = v["error"]["message"].as_str().unwrap_or("unknown error");
+                return Err(match status.as_u16() {
+                    401 => "the Claude API key was rejected; check it in settings".to_string(),
+                    429 => format!("rate limited by the Claude API: {msg}"),
+                    _ => format!("Claude API error {status}: {msg}"),
+                });
+            }
+            let content = v["content"].as_array().cloned().unwrap_or_default();
+            for b in &content {
+                if b["type"] == "text" {
+                    if let Some(t) = b["text"].as_str() {
+                        reply = t.to_owned();
+                    }
+                }
+            }
+            messages.push(json!({ "role": "assistant", "content": content }));
+            let calls: Vec<&Value> = content.iter().filter(|b| b["type"] == "tool_use").collect();
+            if !calls.is_empty() {
+                let mut results = Vec::new();
+                for c in calls {
+                    let name = c["name"].as_str().unwrap_or("");
+                    progress(name);
+                    let mut args = c["input"].clone();
+                    // The assistant works on the open project only.
+                    if args.get("project").is_some() {
+                        args["project"] = json!(project_path.display().to_string());
+                    }
+                    let r = match server.call(name, &args) {
+                        Ok(blocks) => {
+                            json!({ "type": "tool_result", "tool_use_id": c["id"], "content": to_api_content(blocks) })
+                        }
+                        Err(e) => {
+                            json!({ "type": "tool_result", "tool_use_id": c["id"], "content": e, "is_error": true })
+                        }
+                    };
+                    results.push(r);
+                }
+                messages.push(json!({ "role": "user", "content": results }));
+                continue;
+            }
+            match v["stop_reason"].as_str().unwrap_or("") {
+                "pause_turn" => continue,
+                "refusal" => return Err("Claude declined this request".into()),
+                _ => break,
+            }
+        }
+        if reply.trim().is_empty() {
+            reply = "Done.".into();
+        }
+        Ok(reply)
+    })();
+    server.author = previous_author;
+    let reply = result?;
+    chat::post(
+        project_path,
+        Role::Assistant,
+        &reply,
+        vec![],
+        "claude (chat)",
+    )
+    .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn msg(role: Role, text: &str, pins: Vec<u32>) -> ChatMessage {
+        ChatMessage {
+            id: String::new(),
+            role,
+            text: text.into(),
+            pins,
+            author: String::new(),
+            at: chrono::Utc::now(),
+        }
+    }
+
+    #[test]
+    fn history_alternates_and_spells_out_pins() {
+        let pin: Pin = serde_json::from_value(json!({
+            "id": "a", "number": 2, "part": "boom", "local": [0,0,0], "world": [0,0,0], "normal": [0,0,1],
+            "note": "weld seam missing", "author": "user", "created": "2026-01-01T00:00:00Z", "updated": "2026-01-01T00:00:00Z"
+        }))
+        .unwrap();
+        let h = history(
+            &[
+                msg(Role::Assistant, "hello", vec![]),
+                msg(Role::User, "look at #2", vec![2]),
+                msg(Role::User, "and the bucket", vec![]),
+            ],
+            &[pin],
+        );
+        assert_eq!(h.len(), 1);
+        assert_eq!(h[0]["role"], "user");
+        let t = h[0]["content"].as_str().unwrap();
+        assert!(t.contains("weld seam missing") && t.contains("and the bucket"));
+    }
+
+    #[test]
+    fn tools_are_api_shaped() {
+        let defs = tool_defs();
+        assert!(defs.iter().any(|d| d["name"] == "get_pin"));
+        assert!(!defs.iter().any(|d| d["name"] == "post_chat"));
+        for d in defs.iter().filter(|d| d.get("type").is_none()) {
+            assert_eq!(d["input_schema"]["type"], "object");
+        }
+    }
+
+    #[test]
+    fn old_images_are_trimmed() {
+        let img = json!({ "type": "image", "source": {} });
+        let mut msgs: Vec<Value> = (0..6)
+            .map(|_| json!({ "role": "user", "content": [{ "type": "tool_result", "content": [img.clone()] }] }))
+            .collect();
+        trim_images(&mut msgs);
+        let kept = msgs
+            .iter()
+            .filter(|m| m["content"][0]["content"][0]["type"] == "image")
+            .count();
+        assert_eq!(kept, KEEP_IMAGES);
+    }
+}

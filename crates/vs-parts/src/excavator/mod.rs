@@ -260,6 +260,7 @@ fn materials(p: &Params) -> Vec<Material> {
         wear,
         opacity: 1.0,
         finish: Finish::Paint,
+        layers: Default::default(),
     };
     let mut list = vec![
         m("M_Paint", p.paint, 0.42, 0.0, 0.3),

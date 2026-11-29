@@ -16,6 +16,8 @@
 //! Every write goes to a temporary file in the same folder and is then renamed
 //! over the target, so a crash mid-write never leaves a half-written file.
 
+pub mod chat;
+pub mod photos;
 pub mod pins;
 
 use std::fs;
@@ -30,6 +32,8 @@ pub const PROJECT_FILE: &str = "project.json";
 pub const SPEC_FILE: &str = "spec.json";
 /// The parametric machine: generator family and its parameters.
 pub const MACHINE_FILE: &str = "machine.json";
+/// The texture step's result (vs_scene::texture::TextureSet).
+pub const TEXTURE_FILE: &str = "texture.json";
 pub const SUBDIRS: [&str; 4] = ["photos", "versions", "exports", "cache"];
 /// Bumped when the on-disk layout changes incompatibly.
 pub const FORMAT_VERSION: u32 = 1;
@@ -56,7 +60,7 @@ pub enum ProjectError {
 
 pub type Result<T> = std::result::Result<T, ProjectError>;
 
-fn io_err(path: &Path) -> impl FnOnce(std::io::Error) -> ProjectError + '_ {
+pub(crate) fn io_err(path: &Path) -> impl FnOnce(std::io::Error) -> ProjectError + '_ {
     move |source| ProjectError::Io {
         path: path.to_owned(),
         source,

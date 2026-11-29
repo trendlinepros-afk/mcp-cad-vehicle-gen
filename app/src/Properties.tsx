@@ -25,10 +25,18 @@ export function Properties({
   useEffect(() => {
     api.machinePresets().then(setPresets).catch(() => setPresets([]));
   }, []);
-  const groups = [...new Set(fields.map((f) => f.group))];
+  const groups = [...new Set(fields.map((f) => f.group)), "Colours"];
+  const [group, setGroup] = useState(groups[0]);
   const set = (key: string, value: number | boolean | Rgb) => onChange({ ...params, [key]: value });
   return (
     <div className="properties">
+      <div className="pills">
+        {groups.map((g) => (
+          <button key={g} className={g === group ? "active" : ""} onClick={() => setGroup(g)}>
+            {g}
+          </button>
+        ))}
+      </div>
       {presets.length > 0 && (
         <label className="prop preset">
           <span>Start from</span>
@@ -50,7 +58,7 @@ export function Properties({
           </select>
         </label>
       )}
-      {groups.map((g) => (
+      {groups.filter((g) => g === group && g !== "Colours").map((g) => (
         <fieldset key={g}>
           <legend>{g}</legend>
           {fields
@@ -95,28 +103,9 @@ export function Properties({
           )}
         </fieldset>
       ))}
+      {group === "Colours" && (
       <fieldset>
-        <legend>Appearance</legend>
-        <label className="prop">
-          <span>Condition</span>
-          <input
-            type="range"
-            min={0}
-            max={1}
-            step={0.01}
-            value={params.condition as number}
-            onChange={(e) => set("condition", Number(e.target.value))}
-          />
-          <span className="muted small" style={{ gridColumn: "span 2" }}>
-            {(params.condition as number) < 0.15
-              ? "New"
-              : (params.condition as number) < 0.5
-                ? "Working"
-                : (params.condition as number) < 0.8
-                  ? "Worn"
-                  : "Derelict"}
-          </span>
-        </label>
+        <legend>Base colours (wear and dirt come in the Texture step)</legend>
         {COLOURS.map(({ key, label }) => (
           <label key={key} className="prop colour">
             <span>{label}</span>
@@ -124,6 +113,7 @@ export function Properties({
           </label>
         ))}
       </fieldset>
+      )}
     </div>
   );
 }
