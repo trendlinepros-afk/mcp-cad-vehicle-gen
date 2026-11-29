@@ -111,6 +111,26 @@ fn main() {
         ("bucket", Some((bucket, 2.6)), 0.4, 0.15),
         ("track", Some((track, 3.2)), 1.4, 0.15),
     ];
+    // Joint close-ups: every cylinder's two pins.
+    let origin = |n: &str| {
+        let i = scene.nodes.iter().position(|x| x.name == n).unwrap();
+        world[i].transform_point3(Vec3::ZERO)
+    };
+    let joints: Vec<(String, Vec3)> = [
+        "stick_cylinder_barrel",
+        "stick_cylinder_rod",
+        "boom_cylinder_l_barrel",
+        "boom_cylinder_l_rod",
+        "bucket_cylinder_barrel",
+        "bucket_cylinder_rod",
+    ]
+    .iter()
+    .map(|n| (format!("joint_{n}"), origin(n)))
+    .collect();
+    let mut views = views;
+    for (n, p) in &joints {
+        views.push((n.as_str(), Some((*p, 1.4)), 1.1, 0.25));
+    }
     for (name, close, yaw, pitch) in views {
         let mut camera = Camera {
             yaw,

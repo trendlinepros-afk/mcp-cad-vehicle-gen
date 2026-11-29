@@ -239,7 +239,10 @@ struct Edges {
 const EDGE_REACH: f32 = 0.05;
 
 impl Edges {
-    fn new(m: &MeshData) -> Self {
+    /// `buried(p)`: is `p` inside the part's material? Used to drop edges
+    /// that aren't really exposed: a boss flush with a plate, or a part
+    /// sunk inside another, has edges that no one can see or rub.
+    fn new(m: &MeshData, buried: &dyn Fn(Vec3) -> bool) -> Self {
         let pos = |i: u32| Vec3::from(m.positions[i as usize]);
         let mut weld: HashMap<[i64; 3], u32> = HashMap::new();
         let w: Vec<u32> = m
@@ -294,7 +297,18 @@ impl Edges {
             let Some(far) = far else { continue };
             let (a, b) = (pos(shared[0]), pos(shared[1]));
             if n1.dot(pos(far) - a) < -1e-6 {
-                segs.push((a, b));
+                // Just off each adjacent face, beside the edge: if either
+                // point is inside material, the edge is buried or flush.
+                let mid = (a + b) * 0.5;
+                let exposed = [(t1, n1), (t2, n2)].iter().all(|(t, n)| {
+                    let c = (pos(t[0]) + pos(t[1]) + pos(t[2])) / 3.0;
+                    let into = (c - mid) - *n * (c - mid).dot(*n);
+                    let into = into.normalize_or_zero() * 0.0025;
+                    !buried(mid + into + *n * 0.0015)
+                });
+                if exposed {
+                    segs.push((a, b));
+                }
             }
         }
         let cell = EDGE_REACH * 2.0;
@@ -541,7 +555,21 @@ pub fn bake(
             }
         }
         let border = border_field(&g);
-        let edges = Edges::new(m);
+        // The whole part as a solid, for telling exposed edges from buried.
+        let part = Bvh::new(
+            scene.nodes[job.node]
+                .surfaces
+                .iter()
+                .filter(|s| scene.materials[s.material].opacity >= 0.9)
+                .flat_map(|s| {
+                    s.mesh
+                        .indices
+                        .chunks_exact(3)
+                        .map(|t| [0, 1, 2].map(|k| Vec3::from(s.mesh.positions[t[k] as usize])))
+                })
+                .collect(),
+        );
+        let edges = Edges::new(m, &|p| part.inside(p));
         let normal_w = |n: Vec3| job.world.transform_vector3(n).normalize_or(Vec3::Z);
         // Ambient occlusion on a half-resolution grid.
         let half = size.div_ceil(2);
@@ -657,6 +685,7 @@ pub fn bake(
                     chart_uv: Vec2::new(local.x, 1.0 - local.y),
                     chart_size: span * m_per_uv,
                     scale,
+                    texel: texel_m,
                 };
                 Some(shade(&recipe, &ctx))
             })
