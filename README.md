@@ -4,3 +4,35 @@
 
 - [Design document](docs/DESIGN.md)
 - [Design review notes](docs/DESIGN-REVIEW.md)
+
+## Download
+
+Every push to `main` builds a Windows installer on GitHub Actions and publishes it as the [latest release](https://github.com/trendlinepros-afk/mcp-cad-vehicle-gen/releases/latest). Run the `-setup.exe`. Installed copies check for a new release on start-up and offer **Update and restart**.
+
+## Layout
+
+| Path | What it is |
+| --- | --- |
+| `crates/vs-kernel` | The `Kernel` trait all geometry goes through, plus a pure-Rust preview kernel for tests |
+| `crates/vs-project` | Project folders (one per machine), crash-safe writes |
+| `app/` | Tauri 2 shell: React UI in `app/src`, Rust core in `app/src-tauri` |
+| `.github/workflows/release.yml` | Test, then build and publish the Windows installer on every push to `main` |
+| `.github/workflows/ci.yml` | Tests on pull requests and other branches |
+
+## Develop
+
+```sh
+cd app && npm install
+npm run tauri dev        # run the app
+cargo test --workspace   # from the repo root
+```
+
+## One-time setup: signed auto-update
+
+Tauri's updater only installs releases signed with your own key. Until the key is set, releases still publish installers, but installed apps can't update themselves.
+
+1. On any machine with Node: `npx @tauri-apps/cli signer generate -w vehicle-studio.key` (choose a password).
+2. In the repo on GitHub, go to **Settings → Secrets and variables → Actions**:
+   - **Secrets:** `TAURI_SIGNING_PRIVATE_KEY` = contents of `vehicle-studio.key`, and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` = the password.
+   - **Variables:** `TAURI_UPDATER_PUBKEY` = contents of `vehicle-studio.key.pub`.
+3. Keep the private key safe and out of the repo. If it's lost, installed copies can't verify new updates.

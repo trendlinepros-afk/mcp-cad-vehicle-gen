@@ -1,0 +1,49 @@
+import { invoke } from "@tauri-apps/api/core";
+
+export type MachineClass =
+  | "excavator" | "dozer" | "loader" | "truck" | "trailer" | "wash_plant" | "crane" | "other";
+
+export const MACHINE_CLASSES: { value: MachineClass; label: string }[] = [
+  { value: "excavator", label: "Excavator" },
+  { value: "dozer", label: "Dozer" },
+  { value: "loader", label: "Loader" },
+  { value: "truck", label: "Truck" },
+  { value: "trailer", label: "Trailer" },
+  { value: "wash_plant", label: "Wash plant" },
+  { value: "crane", label: "Crane" },
+  { value: "other", label: "Other" },
+];
+
+export interface ProjectMeta {
+  format_version: number;
+  id: string;
+  name: string;
+  machine_class: MachineClass;
+  created: string;
+  modified: string;
+}
+
+export interface Project {
+  path: string;
+  meta: ProjectMeta;
+}
+
+export interface ProjectList {
+  projects: Project[];
+  broken: { path: string; error: string }[];
+}
+
+export interface AppInfo {
+  version: string;
+  projects_root: string;
+  kernel: string;
+}
+
+export const api = {
+  appInfo: () => invoke<AppInfo>("app_info"),
+  listProjects: () => invoke<ProjectList>("list_projects"),
+  createProject: (name: string, machineClass: MachineClass) =>
+    invoke<Project>("create_project", { name, machineClass }),
+  renameProject: (path: string, name: string) =>
+    invoke<Project>("rename_project", { path, name }),
+};
