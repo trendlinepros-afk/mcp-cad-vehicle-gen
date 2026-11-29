@@ -258,13 +258,6 @@ export function Chat({
           <div className="muted small chat-empty">
             Ask for changes in plain words: "the boom is too thin, match photo 3", "fix #2". Drop a pin on the model and
             attach it, or write its number like #2. Paste a screenshot (Ctrl+V) to show Claude what you mean.
-            <div className="chat-suggest">
-              <button onClick={() => send("Design the model from scratch, part by part, from the reference photos and the spec.")}>Build from photos</button>
-              <button onClick={() => send("Run the texture step: study the photos and paint and weather the model to match them.")}>
-                Texture it
-              </button>
-              <button onClick={() => send("Match the model to the photos: for each reference photo use compare_photo, match the camera, then fix every difference in shape and detail (pin what you can't fix).")}>Match to photos</button>
-            </div>
           </div>
         )}
         {messages.map((m) => (
@@ -312,6 +305,16 @@ export function Chat({
         {error && <div className="error-text small">{error}</div>}
       </div>
       <div className="chat-compose">
+        {/* Quick requests, always at hand (not only in an empty chat). */}
+        {!busy && (
+          <div className="chat-suggest">
+            <button onClick={() => send("Design the model from scratch, part by part, from the reference photos and the spec.")}>Build from photos</button>
+            <button onClick={() => send("Match the model to the photos: for each reference photo use compare_photo, match the camera, then fix every difference in shape and detail (pin what you can't fix).")}>
+              Match to photos
+            </button>
+            <button onClick={() => send("Run the texture step: study the photos and paint and weather the model to match them.")}>Texture it</button>
+          </div>
+        )}
         {(attached.length > 0 || open.length > 0) && (
           <div className="chat-pins">
             {attached.map((n) => (

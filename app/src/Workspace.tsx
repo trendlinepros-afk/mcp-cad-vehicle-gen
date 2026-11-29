@@ -336,6 +336,18 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
             )}
             {tab === "model" && (
               <>
+                {machine === null && (
+                  <div className="build-card">
+                    <strong>Build the model</strong>
+                    <p className="muted small">
+                      Claude designs it from scratch, part by part, from the {photoCount} reference photo{photoCount === 1 ? "" : "s"}
+                      {" "}and the researched specs. It takes a while; you can keep working and switch pages.
+                    </p>
+                    <button className="primary" disabled={photoCount === 0} onClick={() => ask("Design the model from scratch, part by part, from the reference photos and the spec.")}>
+                      Build from photos with Claude
+                    </button>
+                  </div>
+                )}
                 <Research project={project} specVersion={version} job={research} onStarted={setResearch} />
                 {machine?.family === "excavator" && (
                   <Properties
