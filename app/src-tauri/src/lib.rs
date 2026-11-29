@@ -1,16 +1,19 @@
 //! Vehicle Studio desktop shell. The UI talks to the core through the
 //! commands below; each returns structured data or a readable error string.
 
-use std::path::PathBuf;
+mod worker;
 
-use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+use serde::Serialize;
 use tauri::Manager;
-use vs_kernel::preview::PreviewKernel;
-use vs_parts::excavator;
+use vs_parts::{excavator, Machine};
 use vs_project::{MachineClass, Project, MACHINE_FILE};
 
 struct AppState {
     projects_root: PathBuf,
+    worker: Mutex<worker::Worker>,
 }
 
 #[derive(Serialize)]
@@ -70,13 +73,6 @@ fn rename_project(path: PathBuf, name: String) -> Result<Project, String> {
     Ok(project)
 }
 
-/// The parametric machine stored in a project's `machine.json`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "family", rename_all = "snake_case")]
-enum MachineDoc {
-    Excavator { params: excavator::Params },
-}
-
 #[derive(Serialize)]
 struct FamilyInfo {
     family: &'static str,
@@ -95,7 +91,7 @@ fn machine_fields() -> Vec<FamilyInfo> {
 /// The project's machine, or a default one for classes with a generator.
 /// `None` when the class has no generator yet.
 #[tauri::command]
-fn load_machine(path: PathBuf) -> Result<Option<MachineDoc>, String> {
+fn load_machine(path: PathBuf) -> Result<Option<Machine>, String> {
     let file = path.join(MACHINE_FILE);
     if file.is_file() {
         return vs_project::read_json(&file)
@@ -104,7 +100,7 @@ fn load_machine(path: PathBuf) -> Result<Option<MachineDoc>, String> {
     }
     let project = Project::open(&path).map_err(|e| e.to_string())?;
     Ok(match project.meta.machine_class {
-        MachineClass::Excavator => Some(MachineDoc::Excavator {
+        MachineClass::Excavator => Some(Machine::Excavator {
             params: excavator::Params::default(),
         }),
         _ => None,
@@ -112,21 +108,37 @@ fn load_machine(path: PathBuf) -> Result<Option<MachineDoc>, String> {
 }
 
 #[tauri::command]
-fn save_machine(path: PathBuf, machine: MachineDoc) -> Result<(), String> {
+fn save_machine(path: PathBuf, machine: Machine) -> Result<(), String> {
     let mut project = Project::open(&path).map_err(|e| e.to_string())?;
     vs_project::write_json(&path.join(MACHINE_FILE), &machine).map_err(|e| e.to_string())?;
     project.touch().map_err(|e| e.to_string())
 }
 
-/// Build the machine and return its scene as JSON for the viewport.
+#[derive(Serialize)]
+struct BuildResult {
+    /// The scene as JSON, passed straight to the viewport.
+    scene: String,
+    /// Which kernel built it: "opencascade 7.x" or "preview".
+    kernel: String,
+    /// Why OpenCascade wasn't used, if it should have been.
+    worker_problem: Option<String>,
+}
+
+/// Build the machine (on the OpenCascade worker when available).
 #[tauri::command]
-fn build_scene(machine: MachineDoc) -> Result<String, String> {
-    let scene = match &machine {
-        MachineDoc::Excavator { params } => {
-            excavator::build(&mut PreviewKernel::new(), params).map_err(|e| e.to_string())?
-        }
-    };
-    serde_json::to_string(&scene).map_err(|e| e.to_string())
+async fn build_scene(app: tauri::AppHandle, machine: Machine) -> Result<BuildResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let mut worker = state.worker.lock().map_err(|_| "worker lock poisoned")?;
+        let built = worker.build(&machine)?;
+        Ok(BuildResult {
+            scene: built.scene_json,
+            kernel: built.kernel,
+            worker_problem: worker.last_problem.clone(),
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -140,7 +152,11 @@ pub fn run() {
                 .document_dir()
                 .or_else(|_| app.path().app_data_dir())?
                 .join("Vehicle Studio");
-            app.manage(AppState { projects_root });
+            let dll_dir = app.path().resource_dir().ok().map(|d| d.join("occt"));
+            app.manage(AppState {
+                projects_root,
+                worker: Mutex::new(worker::Worker::new(dll_dir)),
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

@@ -41,8 +41,58 @@ jobs:
       - name: Install frontend dependencies
         working-directory: app
         run: npm ci
+      # OpenCascade: core modules only, shared libraries (LGPL), built once and cached.
+      - name: Cache OpenCascade
+        id: occt-cache
+        uses: actions/cache@v4
+        with:
+          path: C:\occt
+          key: occt-7.8.1-win64-core-exceptions-v1
+      - name: Build OpenCascade
+        if: steps.occt-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          curl.exe -sSfL -o occt.tar.gz https://github.com/Open-Cascade-SAS/OCCT/archive/refs/tags/V7_8_1.tar.gz
+          tar -xzf occt.tar.gz
+          $src = (Get-ChildItem -Directory -Filter "OCCT-*" | Select-Object -First 1).FullName
+          cmake -S $src -B occt-build -G "Visual Studio 17 2022" -A x64 `
+            -DINSTALL_DIR=C:/occt -DBUILD_LIBRARY_TYPE=Shared `
+            -DBUILD_RELEASE_DISABLE_EXCEPTIONS=OFF `
+            -DBUILD_MODULE_ApplicationFramework=OFF -DBUILD_MODULE_DataExchange=OFF `
+            -DBUILD_MODULE_DETools=OFF -DBUILD_MODULE_Draw=OFF -DBUILD_MODULE_Visualization=OFF `
+            -DUSE_FREETYPE=OFF -DUSE_TK=OFF -DUSE_TCL=OFF -DBUILD_DOC_Overview=OFF
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build occt-build --config Release --target INSTALL --parallel
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Locate OpenCascade
+        shell: pwsh
+        run: |
+          $find = { param($f) (Get-ChildItem C:\occt -Recurse -Filter $f | Select-Object -First 1).DirectoryName }
+          "OCCT_INCLUDE_DIR=$(& $find Standard_Version.hxx)" >> $env:GITHUB_ENV
+          "OCCT_LIB_DIR=$(& $find TKernel.lib)" >> $env:GITHUB_ENV
+          "OCCT_BIN_DIR=$(& $find TKernel.dll)" >> $env:GITHUB_ENV
+      - name: Build and stage the geometry worker
+        shell: pwsh
+        run: |
+          cargo build --release -p vs-worker
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force app/src-tauri/binaries, app/src-tauri/occt | Out-Null
+          Copy-Item target/release/vs-worker.exe app/src-tauri/binaries/vs-worker-x86_64-pc-windows-msvc.exe
+          Copy-Item "$env:OCCT_BIN_DIR\TK*.dll" app/src-tauri/occt/
+          # MSVC runtime, app-local, so machines without the VC++ redistributable work.
+          Copy-Item C:\Windows\System32\msvcp140.dll, C:\Windows\System32\vcruntime140.dll, C:\Windows\System32\vcruntime140_1.dll app/src-tauri/occt/
+      - name: Smoke-test the worker with only the bundled DLLs
+        shell: pwsh
+        run: |
+          $env:PATH = "$PWD\app\src-tauri\occt;C:\Windows\System32"
+          $out = '{"id":1,"op":"hello"}' | app/src-tauri/binaries/vs-worker-x86_64-pc-windows-msvc.exe
+          Write-Output $out
+          if ($out -notmatch 'opencascade 7') { throw "worker handshake failed" }
+          $build = '{"id":2,"op":"build","machine":{"family":"excavator","params":{}}}' | app/src-tauri/binaries/vs-worker-x86_64-pc-windows-msvc.exe
+          if ($build -notmatch '"scene"') { throw "worker build failed: $build" }
       - name: Stamp version and updater config
         env:
+          BUNDLE_OCCT: "true"
           HAS_SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
           UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
         run: node scripts/set-release-config.mjs

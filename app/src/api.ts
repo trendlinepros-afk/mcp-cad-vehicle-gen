@@ -60,6 +60,12 @@ export interface FamilyInfo {
   fields: Field[];
 }
 
+export interface BuildResult {
+  scene: string;
+  kernel: string;
+  worker_problem: string | null;
+}
+
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   listProjects: () => invoke<ProjectList>("list_projects"),
@@ -70,5 +76,5 @@ export const api = {
   machineFields: () => invoke<FamilyInfo[]>("machine_fields"),
   loadMachine: (path: string) => invoke<MachineDoc | null>("load_machine", { path }),
   saveMachine: (path: string, machine: MachineDoc) => invoke<void>("save_machine", { path, machine }),
-  buildScene: (machine: MachineDoc) => invoke<string>("build_scene", { machine }),
+  buildScene: (machine: MachineDoc) => invoke<BuildResult>("build_scene", { machine }),
 };
