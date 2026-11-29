@@ -31,6 +31,9 @@ HARD BUILD RULES (enforced on every save, bake and export; a model that breaks t
 (1) no clipping: no part may pass through another, at rest or anywhere in its range of motion; joint ranges stop where parts \
 would meet, as real end stops and cylinder strokes do; the only allowed overlaps are real ones: a child's hinge pin through \
 its parent, and declared contacts (pin through a lug or bearing, rod sliding in its barrel, meshing links or gears). \
+This holds inside a single part too: no piece of a part may go in one side of another piece and out the other (a shaft out \
+the top of its grip, a bracket through a panel, a rail through a post); pieces may only sink into what they are fixed to, \
+short round pins may cross plates and lugs, and faces of different materials may not lie in the same plane (they flicker). \
 (2) everything attaches: every piece must touch the machine, directly or through other pieces, the way the real part is \
 fastened: lights on brackets, glass in its frame, steps on brackets, doors on hinge pins that reach the frame. check_rules \
 shows where a model stands. Read knowledge_article \"components/assembly-and-attachment-rules\" before building.\n\

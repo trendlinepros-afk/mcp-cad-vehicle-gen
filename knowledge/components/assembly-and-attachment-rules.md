@@ -30,6 +30,23 @@ Allowed overlaps (and only these):
   - `meshes`: parts that interlock or roll on each other, such as track links, rollers on a chain,
     or gears.
 
+**Inside a single part, too.** A part is made of pieces (each closed shell of its mesh). No piece may
+go in one side of another piece and come out the other: a shaft out of the top of its grip, a
+bracket through a panel, a handrail post through its rail, a plate through the bucket's shell into
+the bowl. What is allowed:
+
+- A piece **sunk into** what it is fixed to, from one side only (a post welded into a deck, a
+  bracket into a body side, a boss into a plate, a pedestal into the floor mat).
+- A short, round **pin, bolt or shaft across a plate, lug or a part's side walls**, or through a
+  round boss on its own axis. A rod longer than about 14 diameters is a line or a bar, not a pin,
+  and must not pass through. A shaft that runs along a handle's length and out of its end is not
+  a pin either.
+- Slivers along a shared corner that stand less than 3 mm clear.
+
+**Faces of different materials may not lie in the same plane** (for example louvre bars sharing
+the recess's floor, or a collar's end level with a post top): they flicker on screen. Set one a
+couple of millimetres proud or recessed.
+
 **Joint travel stops before parts meet.** On a real machine, cylinder stroke and end stops limit
 every joint before metal reaches metal. The builders search each joint's range and stop it just
 short of contact. If a joint can barely move, the geometry is wrong. Fix the parts, not the limit.
@@ -44,6 +61,10 @@ Common causes of clipping and the real-life fix:
 | Frame runs into a wheel | The frame stops short of the wheel; a fork, yoke or bracket carries the wheel's axle |
 | Upper or counterweight dips into the tracks | The tail stays above the track top at every swing angle |
 | Pedal or lever presses into the floor | Stop its travel before it reaches the floor |
+| A rail runs straight through its posts | Weld the rail between the posts: each run ends just inside a post's wall |
+| A leg or brace passes through a guard plate to reach the frame | End it welded to the guard's face, and leave out brackets where it meets |
+| Plates (ears, straps) pass through a shell into the inside | Keep them on the outer face, sunk part way into the shell |
+| Trim or a rail dives into a rounded corner and out again | Run it concentric with the corner radius |
 
 ## Rule 2: everything attaches
 

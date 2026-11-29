@@ -492,12 +492,15 @@ pub(crate) fn build<K: Kernel>(ctx: &mut Ctx<K>, p: &Params, l: &Layout) -> Buil
         1.0,
         cz0 + ch * 0.48,
     )?;
+    // With a falling-object guard, the rail stands outboard of the guard's
+    // side bar instead of running through it.
+    let grab_y = if p.front_guard { hw + 0.015 } else { hw - 0.03 };
     up.add(
         DARK,
         tube(
             k,
-            [cx0 + cl + 0.04, hw - 0.03, cz0 + 0.15 * ch],
-            [cx0 + cl + 0.04, hw - 0.03, cz0 + 0.75 * ch],
+            [cx0 + cl + 0.04, grab_y, cz0 + 0.15 * ch],
+            [cx0 + cl + 0.04, grab_y, cz0 + 0.75 * ch],
             0.014,
         )?,
     );
@@ -507,8 +510,8 @@ pub(crate) fn build<K: Kernel>(ctx: &mut Ctx<K>, p: &Params, l: &Layout) -> Buil
             FRAME,
             tube(
                 k,
-                [cx0 + cl + 0.04, hw - 0.03, cz0 + zf * ch],
-                [cx0 + cl - 0.02, hw - 0.03, cz0 + zf * ch],
+                [cx0 + cl + 0.04, grab_y, cz0 + zf * ch],
+                [cx0 + cl - 0.02, grab_y, cz0 + zf * ch],
                 0.012,
             )?,
         );
@@ -583,7 +586,10 @@ pub(crate) fn build<K: Kernel>(ctx: &mut Ctx<K>, p: &Params, l: &Layout) -> Buil
                 centre,
             ),
         );
-        let rail = rounded_rect(rl / 2.0 - 0.01, rw / 2.0 - 0.01, 0.03, -0.018, 6);
+        // Concentric with the roof's corners (radius 0.028 less the inset),
+        // so the rail stands proud all the way round instead of diving into
+        // the corners and out again.
+        let rail = rounded_rect(rl / 2.0 - 0.008, rw / 2.0 - 0.008, 0.02, -0.018, 6);
         let rail: Vec<glam::Vec3> = rail.into_iter().map(|p| p + centre).collect();
         up.add_mesh(FRAME, sweep(&rail, true, 0.008, 8));
     }
