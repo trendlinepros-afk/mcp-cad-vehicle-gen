@@ -22,6 +22,7 @@ rust::String occt_version();
 
 std::unique_ptr<Shape> make_box(double dx, double dy, double dz);
 std::unique_ptr<Shape> make_cylinder(double radius, double height);
+std::unique_ptr<Shape> make_sphere(double radius);
 // Closed polygon in the XY plane (x0, y0, x1, y1, ...) extruded along +Z.
 std::unique_ptr<Shape> extrude_polygon(rust::Slice<const double> xy, double height);
 // Rotation quaternion (x, y, z, w) then translation (tx, ty, tz).

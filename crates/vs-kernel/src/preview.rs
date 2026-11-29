@@ -20,6 +20,8 @@ enum Solid {
         height: f64,
         placement: Transform,
     },
+    /// A sphere, then placed.
+    Sphere { radius: f64, placement: Transform },
     /// A cylinder along +Z, then placed.
     Cylinder {
         radius: f64,
@@ -158,6 +160,34 @@ fn prism_mesh(profile: &[[f64; 2]], height: f64) -> Mesh {
     m
 }
 
+fn sphere_mesh(radius: f64, params: &TessellationParams) -> Mesh {
+    let seg = cylinder_segments(radius, params).max(8);
+    let rings = (seg / 2).max(4);
+    let mut m = Mesh::default();
+    for i in 0..=rings {
+        let phi = std::f64::consts::PI * i as f64 / rings as f64;
+        for j in 0..=seg {
+            let th = TAU * j as f64 / seg as f64;
+            let n = [phi.sin() * th.cos(), phi.sin() * th.sin(), phi.cos()];
+            m.positions.push([
+                (n[0] * radius) as f32,
+                (n[1] * radius) as f32,
+                (n[2] * radius) as f32,
+            ]);
+            m.normals.push([n[0] as f32, n[1] as f32, n[2] as f32]);
+        }
+    }
+    let w = seg as u32 + 1;
+    for i in 0..rings as u32 {
+        for j in 0..seg as u32 {
+            let (a, b) = (i * w + j, i * w + j + 1);
+            let (c, d) = (a + w, b + w);
+            m.indices.extend([a, c, b, b, c, d]);
+        }
+    }
+    m
+}
+
 fn cylinder_segments(radius: f64, params: &TessellationParams) -> usize {
     // Chord sagitta r(1 - cos(θ/2)) <= linear deflection, and θ <= angular deflection.
     let by_angle = (TAU / params.angular_deflection.max(1e-3)).ceil();
@@ -193,6 +223,14 @@ impl Kernel for PreviewKernel {
         Ok(self.insert(Solid::Cylinder {
             radius,
             height,
+            placement: Transform::IDENTITY,
+        }))
+    }
+
+    fn make_sphere(&mut self, radius: f64) -> KernelResult<ShapeId> {
+        require_positive("radius", radius)?;
+        Ok(self.insert(Solid::Sphere {
+            radius,
             placement: Transform::IDENTITY,
         }))
     }
@@ -243,6 +281,10 @@ impl Kernel for PreviewKernel {
                 height,
                 placement: compose(t, &placement),
             },
+            Solid::Sphere { radius, placement } => Solid::Sphere {
+                radius,
+                placement: compose(t, &placement),
+            },
         };
         Ok(self.insert(solid))
     }
@@ -261,6 +303,9 @@ impl Kernel for PreviewKernel {
 
     fn tessellate(&self, shape: ShapeId, params: &TessellationParams) -> KernelResult<Mesh> {
         Ok(match self.get(shape)? {
+            Solid::Sphere { radius, placement } => {
+                sphere_mesh(*radius, params).transformed(placement)
+            }
             Solid::Prism {
                 profile,
                 height,
@@ -285,6 +330,16 @@ impl Kernel for PreviewKernel {
 
     fn measure(&self, shape: ShapeId) -> KernelResult<Measure> {
         let solid = self.get(shape)?;
+        if let Solid::Sphere { radius, placement } = solid {
+            let c = placement.translation;
+            return Ok(Measure {
+                volume: 4.0 / 3.0 * std::f64::consts::PI * radius.powi(3),
+                bounds: Aabb {
+                    min: [c[0] - radius, c[1] - radius, c[2] - radius],
+                    max: [c[0] + radius, c[1] + radius, c[2] + radius],
+                },
+            });
+        }
         let (volume, placement, corners): (f64, &Transform, Vec<Vec3>) = match solid {
             Solid::Prism {
                 profile,
@@ -319,6 +374,7 @@ impl Kernel for PreviewKernel {
                     bounds: Aabb { min, max },
                 });
             }
+            Solid::Sphere { .. } => unreachable!("handled above"),
         };
         let bounds = Aabb::from_points(corners.into_iter().map(|c| placement.apply_point(c)))
             .expect("prism has corners");

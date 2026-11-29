@@ -116,6 +116,34 @@ pub fn rod_x<K: Kernel>(
     Ok(k.transform(s, &Transform::translation([x0, y, 0.0]))?)
 }
 
+/// Cylinder of `radius` from point `a` to point `b` (any direction).
+pub fn tube<K: Kernel>(k: &mut K, a: [f64; 3], b: [f64; 3], radius: f64) -> BuildResult<ShapeId> {
+    let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+    if len < 1e-9 {
+        return Err(BuildError::Param("tube endpoints coincide".into()));
+    }
+    let s = k.make_cylinder(radius, len)?;
+    // Rotate +Z onto d: axis = Z x d, angle = acos(d.z / len).
+    let axis = [-d[1], d[0], 0.0];
+    let al = (axis[0] * axis[0] + axis[1] * axis[1]).sqrt();
+    let s = if al > 1e-12 {
+        let angle = (d[2] / len).clamp(-1.0, 1.0).acos();
+        k.transform(s, &Transform::rotation(axis, angle))?
+    } else if d[2] < 0.0 {
+        k.transform(s, &Transform::rotation([1.0, 0.0, 0.0], PI))?
+    } else {
+        s
+    };
+    Ok(k.transform(s, &Transform::translation(a))?)
+}
+
+/// Sphere of `radius` at `c`.
+pub fn ball<K: Kernel>(k: &mut K, c: [f64; 3], radius: f64) -> BuildResult<ShapeId> {
+    let s = k.make_sphere(radius)?;
+    Ok(k.transform(s, &Transform::translation(c))?)
+}
+
 /// Vertical cylinder standing on (x, y, z_min).
 pub fn post_z<K: Kernel>(
     k: &mut K,
@@ -307,6 +335,29 @@ mod tests {
         let b = k.measure(s).unwrap().bounds;
         assert!((b.min[1] + 0.5).abs() < 1e-9 && (b.max[1] - 0.5).abs() < 1e-9);
         assert!((b.min[0] - 0.95).abs() < 1e-9 && (b.max[2] - 2.05).abs() < 1e-9);
+    }
+
+    #[test]
+    fn tube_connects_its_endpoints() {
+        let mut k = PreviewKernel::new();
+        for (a, b) in [
+            ([0.0, 0.0, 0.0], [1.0, 2.0, 3.0]),
+            ([1.0, 1.0, 1.0], [1.0, 1.0, -2.0]),
+            ([0.0, 0.0, 0.0], [0.0, 0.0, 2.0]),
+        ] {
+            let s = tube(&mut k, a, b, 0.01).unwrap();
+            let bb = k.measure(s).unwrap().bounds;
+            for i in 0..3 {
+                assert!(
+                    (bb.min[i] - a[i].min(b[i])).abs() < 0.011,
+                    "{a:?} {b:?} {bb:?}"
+                );
+                assert!(
+                    (bb.max[i] - a[i].max(b[i])).abs() < 0.011,
+                    "{a:?} {b:?} {bb:?}"
+                );
+            }
+        }
     }
 
     #[test]

@@ -98,6 +98,8 @@ pub trait Kernel {
     fn make_box(&mut self, size: Vec3) -> KernelResult<ShapeId>;
     /// Cylinder along +Z with its base centred on the origin.
     fn make_cylinder(&mut self, radius: f64, height: f64) -> KernelResult<ShapeId>;
+    /// Sphere centred on the origin.
+    fn make_sphere(&mut self, radius: f64) -> KernelResult<ShapeId>;
     /// Extrude a closed XY profile along +Z.
     fn extrude(&mut self, profile: &Profile, height: f64) -> KernelResult<ShapeId>;
 
