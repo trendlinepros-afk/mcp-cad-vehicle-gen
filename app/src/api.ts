@@ -91,6 +91,86 @@ export interface MachineSpec {
   values: SpecValue[];
   extras: SpecValue[];
   notes: string;
+  reference_images?: { image_url: string; page_url: string; view: string; caption: string }[];
+}
+
+export interface PhotoSource {
+  origin: string;
+  url?: string | null;
+  page_url?: string | null;
+  view?: string | null;
+  caption?: string | null;
+  added: string;
+}
+
+export interface Photo {
+  name: string;
+  path: string;
+  bytes: number;
+  source?: PhotoSource | null;
+}
+
+export interface ChatMessage {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+  pins: number[];
+  author: string;
+  at: string;
+}
+
+export type Finish = "paint" | "bare_steel" | "glass" | "rubber" | "chrome";
+
+export interface Layers {
+  chips: number;
+  rust: number;
+  dust: number;
+  mud: number;
+  fade: number;
+  streaks: number;
+}
+
+export interface MaterialTexture {
+  name: string;
+  color?: Rgb | null;
+  roughness?: number | null;
+  metallic?: number | null;
+  finish?: Finish | null;
+  wear?: number | null;
+  layers?: Layers | null;
+}
+
+export interface TextureSet {
+  condition?: number | null;
+  materials: MaterialTexture[];
+  notes: string;
+}
+
+/** A material slot as built (linear colour). */
+export interface SceneMaterial {
+  name: string;
+  base_color: Rgb;
+  roughness: number;
+  metallic: number;
+  wear: number;
+  finish: Finish;
+  layers: Layers;
+}
+
+export interface ResearchResult {
+  spec: MachineSpec;
+  photos_saved: string[];
+  photos_skipped: number;
+  built: boolean;
+}
+
+export interface UpdateInfo {
+  current: string;
+  latest: string;
+  available: boolean;
+  notes: string;
+  url: string | null;
+  size: number;
 }
 
 export type PinStatus = "open" | "planned" | "fixed" | "wont_fix";
@@ -160,7 +240,7 @@ export const api = {
     invoke<Project>("set_identity", { path, make, model, variant }),
   apiKeyStatus: () => invoke<boolean>("api_key_status"),
   setApiKey: (key: string) => invoke<void>("set_api_key", { key }),
-  researchSpec: (path: string) => invoke<MachineSpec>("research_spec", { path }),
+  researchSpec: (path: string) => invoke<ResearchResult>("research_spec", { path }),
   loadSpec: (path: string) => invoke<MachineSpec | null>("load_spec", { path }),
   applySpec: (path: string, machine: MachineDoc) =>
     invoke<{ machine: MachineDoc; applied: { param: string; value: number; from: string; detail: string }[] }>("apply_spec", { path, machine }),
@@ -191,5 +271,19 @@ export const api = {
       pressureMpa,
       flowLpm,
     }),
-  buildScene: (machine: MachineDoc) => invoke<BuildResult>("build_scene", { machine }),
+  buildScene: (machine: MachineDoc, path: string) => invoke<BuildResult>("build_scene", { machine, path }),
+  clearMachine: (path: string) => invoke<void>("clear_machine", { path }),
+  listPhotos: (path: string) => invoke<Photo[]>("list_photos", { path }),
+  addPhoto: (path: string, name: string, data: string) => invoke<string>("add_photo", { path, name, data }),
+  deletePhoto: (path: string, name: string) => invoke<void>("delete_photo", { path, name }),
+  readPhoto: (path: string, name: string, max?: number) => invoke<string>("read_photo", { path, name, max }),
+  loadChat: (path: string) => invoke<ChatMessage[]>("load_chat", { path }),
+  postChat: (path: string, text: string, pins: number[]) => invoke<ChatMessage>("post_chat", { path, text, pins }),
+  clearChat: (path: string) => invoke<void>("clear_chat", { path }),
+  runChat: (path: string) => invoke<ChatMessage>("run_chat", { path }),
+  loadTexture: (path: string) => invoke<TextureSet | null>("load_texture", { path }),
+  saveTexture: (path: string, texture: TextureSet) => invoke<void>("save_texture", { path, texture }),
+  clearTexture: (path: string) => invoke<void>("clear_texture", { path }),
+  checkUpdate: () => invoke<UpdateInfo>("check_update"),
+  installUpdate: (url: string) => invoke<void>("install_update", { url }),
 };

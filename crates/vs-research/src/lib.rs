@@ -8,6 +8,7 @@
 
 pub mod apply;
 pub mod claude;
+pub mod images;
 
 use serde::{Deserialize, Serialize};
 
@@ -51,6 +52,22 @@ pub struct MachineSpec {
     pub extras: Vec<SpecValue>,
     /// Configuration chosen (boom/stick/shoe options) and anything uncertain.
     pub notes: String,
+    /// Photos of this exact model found during research, to build from.
+    #[serde(default)]
+    pub reference_images: Vec<ReferenceImage>,
+}
+
+/// A photo of the machine found on the web.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReferenceImage {
+    /// Direct link to the image file.
+    pub image_url: String,
+    /// The page it appears on.
+    pub page_url: String,
+    /// Viewing angle: "front-left 3/4", "left side", "rear", "top", "bucket close-up"...
+    pub view: String,
+    #[serde(default)]
+    pub caption: String,
 }
 
 impl MachineSpec {

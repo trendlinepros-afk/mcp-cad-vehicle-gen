@@ -9,6 +9,8 @@
 use glam::{Mat4, Quat, Vec3};
 use serde::{Deserialize, Serialize};
 
+pub mod texture;
+
 /// Physically based material, linear-space colour.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Material {
@@ -27,6 +29,41 @@ pub struct Material {
     /// primer and bare steel; steel rusts; glass only gets dirty).
     #[serde(default)]
     pub finish: Finish,
+    /// How strongly each weathering layer shows on this material, set by
+    /// the texture step (1 = as the condition suggests).
+    #[serde(default)]
+    pub layers: Layers,
+}
+
+/// Weathering layer strengths for one material (0 none, 1 normal, up to 3).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Layers {
+    /// Paint chips on edges, through primer to bare steel.
+    pub chips: f32,
+    /// Rust in chips and on bare steel.
+    pub rust: f32,
+    /// Dust settled on upward faces.
+    pub dust: f32,
+    /// Mud and splash, heaviest low down.
+    pub mud: f32,
+    /// Sun fading of paint on upward faces.
+    pub fade: f32,
+    /// Rain streaks and fine scratches.
+    pub streaks: f32,
+}
+
+impl Default for Layers {
+    fn default() -> Self {
+        Self {
+            chips: 1.0,
+            rust: 1.0,
+            dust: 1.0,
+            mud: 1.0,
+            fade: 1.0,
+            streaks: 1.0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -218,6 +255,10 @@ pub struct Scene {
     /// 0.7 = worn, 1 = derelict. Scales chips, scratches, fading, dirt, rust.
     #[serde(default = "working")]
     pub condition: f32,
+    /// False until the texture step has run: the model is shown in clean
+    /// factory finish, with no weathering.
+    #[serde(default)]
+    pub textured: bool,
 }
 
 fn working() -> f32 {
@@ -674,6 +715,7 @@ mod tests {
             paths: vec![],
             hoses: vec![],
             condition: 0.35,
+            textured: false,
             materials: vec![Material {
                 name: "paint".into(),
                 base_color: [1.0, 0.5, 0.0],
@@ -682,6 +724,7 @@ mod tests {
                 wear: 0.0,
                 opacity: 1.0,
                 finish: Finish::Paint,
+                layers: Layers::default(),
             }],
             nodes: vec![
                 Node {

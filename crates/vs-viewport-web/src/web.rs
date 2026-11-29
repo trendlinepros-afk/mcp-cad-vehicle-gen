@@ -86,7 +86,7 @@ impl Viewport {
         if !keep_pose {
             self.pose = scene.default_pose();
         }
-        let first = self.renderer.scene().is_none();
+        let first = self.renderer.scene().is_none_or(|s| s.nodes.is_empty());
         self.renderer.set_scene(scene);
         if first {
             self.frame_all();

@@ -171,9 +171,14 @@ struct Object {
     model: [[f32; 4]; 4],
     base_color: [f32; 4],
     params: [f32; 4],
-    /// x: machine condition (0 new .. 1 derelict), y: finish code.
+    /// x: machine condition (0 new .. 1 derelict), y: finish code,
+    /// z: 1 once textured (weathering on), w: unused.
     extra: [f32; 4],
-    _pad: [f32; 36], // to OBJECT_STRIDE bytes
+    /// Weathering layer strengths: chips, rust, dust, mud.
+    layers: [f32; 4],
+    /// fade, streaks.
+    layers2: [f32; 4],
+    _pad: [f32; 28], // to OBJECT_STRIDE bytes
 }
 
 /// Direction toward the key light (front-left, high), as in the catalog photos.
@@ -287,7 +292,7 @@ impl Renderer {
         });
         let object_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("object"),
-            entries: &[uniform_entry(true, 112)],
+            entries: &[uniform_entry(true, 144)],
         });
         let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("shadow"),
@@ -727,7 +732,9 @@ impl Renderer {
             base_color: [0.3, 0.3, 0.31, 1.0],
             params: [1.0, 0.0, 1.0, 0.0],
             extra: [0.0; 4],
-            _pad: [0.0; 36],
+            layers: [0.0; 4],
+            layers2: [0.0; 4],
+            _pad: [0.0; 28],
         });
         if let Some(scene) = &self.scene {
             for s in self.surfaces.iter().chain(&hoses) {
@@ -741,8 +748,15 @@ impl Renderer {
                     model: model.to_cols_array_2d(),
                     base_color: [m.base_color[0], m.base_color[1], m.base_color[2], m.opacity],
                     params: [m.roughness, m.metallic, 0.0, m.wear],
-                    extra: [scene.condition, m.finish.code(), 0.0, 0.0],
-                    _pad: [0.0; 36],
+                    extra: [
+                        scene.condition,
+                        m.finish.code(),
+                        if scene.textured { 1.0 } else { 0.0 },
+                        0.0,
+                    ],
+                    layers: [m.layers.chips, m.layers.rust, m.layers.dust, m.layers.mud],
+                    layers2: [m.layers.fade, m.layers.streaks, 0.0, 0.0],
+                    _pad: [0.0; 28],
                 });
             }
         }
@@ -755,7 +769,9 @@ impl Renderer {
                 base_color: [m.color[0], m.color[1], m.color[2], 1.0],
                 params: [1.0, 0.0, 2.0, 0.0],
                 extra: [0.0; 4],
-                _pad: [0.0; 36],
+                layers: [0.0; 4],
+                layers2: [0.0; 4],
+                _pad: [0.0; 28],
             });
         }
         self.ensure_objects(objects.len() as u64);

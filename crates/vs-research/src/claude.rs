@@ -7,10 +7,10 @@ use serde_json::{json, Value};
 use crate::{MachineSpec, ResearchRequest, SpecValue, SPEC_KEYS};
 
 pub const DEFAULT_MODEL: &str = "claude-opus-5-5";
-const API: &str = "https://api.anthropic.com/v1/messages";
-const VERSION: &str = "2026-10-21";
+pub const API: &str = "https://api.anthropic.com/v1/messages";
+pub const VERSION: &str = "2026-10-21";
 // Server-side refusal fallback, routed by the API ("default").
-const BETA: &str = "server-side-fallback-2026-07-01";
+pub const BETA: &str = "server-side-fallback-2026-07-01";
 
 fn system_prompt() -> String {
     format!(
@@ -27,6 +27,14 @@ fn system_prompt() -> String {
          - Report values with a standard key below in `values`. Put anything else useful for modelling (enclosure door sizes, \
            radiator or flange dimensions, hose sizes, skid or trailer dimensions) in `extras` with a short snake_case key \
            and its unit.\n\
+         - Also find 5 to 10 photographs of this exact model (or the closest series) to build the 3D replica from. \
+           Cover different angles: front-left and front-right 3/4, both sides, rear, a high or top view, and close-ups of \
+           the working end (bucket, blade or attachment), cab and undercarriage or wheels, plus at least two of the \
+           operator's cab interior (seat, joysticks and consoles, display screen, floor) when the machine has a cab. \
+           Prefer real photos over renders \
+           or line drawings, large images (800 px or more), and pictures where the whole machine is visible. Give the direct \
+           image file URL (as found in the fetched page, e.g. ending .jpg, .png or .webp, or an image CDN link), the page it \
+           is on, and its viewing angle. Never invent URLs.\n\
          - When you are done, call `report_spec` exactly once.\n\
          Keys and units:\n{}",
         SPEC_KEYS
@@ -46,7 +54,7 @@ fn report_tool() -> Value {
         "input_schema": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["class", "notes", "values", "extras"],
+            "required": ["class", "notes", "values", "extras", "reference_images"],
             "properties": {
                 "class": {
                     "type": "string",
@@ -69,6 +77,20 @@ fn report_tool() -> Value {
                             "source_url": { "type": "string" },
                             "quote": { "type": "string" },
                             "confidence": { "type": "number" }
+                        }
+                    }
+                },
+                "reference_images": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["image_url", "page_url", "view", "caption"],
+                        "properties": {
+                            "image_url": { "type": "string" },
+                            "page_url": { "type": "string" },
+                            "view": { "type": "string" },
+                            "caption": { "type": "string" }
                         }
                     }
                 },
@@ -118,8 +140,8 @@ pub async fn research(
     );
     let mut messages = vec![json!({ "role": "user", "content": ask })];
     let tools = json!([
-        { "type": "web_search_20260209", "name": "web_search", "max_uses": 8 },
-        { "type": "web_fetch_20260209", "name": "web_fetch", "max_uses": 8 },
+        { "type": "web_search_20260209", "name": "web_search", "max_uses": 12 },
+        { "type": "web_fetch_20260209", "name": "web_fetch", "max_uses": 14 },
         report_tool(),
     ]);
     let mut nudged = false;
@@ -216,6 +238,8 @@ pub(crate) fn parse_report(req: &ResearchRequest, input: &Value) -> Result<Machi
         values,
         extras,
         notes: input["notes"].as_str().unwrap_or("").to_owned(),
+        reference_images: serde_json::from_value(input["reference_images"].clone())
+            .unwrap_or_default(),
     })
 }
 

@@ -60,19 +60,16 @@ pub(crate) fn build<K: Kernel>(ctx: &mut Ctx<K>, p: &Params, l: &Layout) -> Buil
     // ---- Counterweight: curved rear seen from above ---------------------
     let half_angle = (hw / p.tail_radius).min(0.999).asin();
     let mut cw = vec![[l.x_cw, -hw]];
-    cw.extend(
-        arc(
-            [0.0, 0.0],
-            p.tail_radius,
-            PI + half_angle,
-            PI - half_angle,
-            24,
-        )
-        .into_iter()
-        .rev(),
-    );
+    cw.extend(arc(
+        [0.0, 0.0],
+        p.tail_radius,
+        PI + half_angle,
+        PI - half_angle,
+        24,
+    ));
     cw.push([l.x_cw, hw]);
-    let cw_top = top + 0.04 * s;
+    // A solid casting from below the frame up to the engine hood's level.
+    let cw_top = top + 0.2 * s;
     let c = top_prism(k, &cw, -0.3 * s, cw_top + 0.3 * s)?;
     up.add(PAINT, soften(k, c, 0.09 * s));
     // Lifting eyes and a dark lower band.
@@ -608,16 +605,17 @@ pub(crate) fn build<K: Kernel>(ctx: &mut Ctx<K>, p: &Params, l: &Layout) -> Buil
             );
         }
     }
-    // Mirrors: left on the cab's front pillar, right on the front handrail post.
+    // Mirrors, glass turned in toward the operator: left clamped to the
+    // cab's front pillar, right clamped to the top of the front handrail post.
     mirror(
         k,
         &mut up,
         DARK,
         DARK,
         MIRROR,
-        [cx0 + cl - 0.02, hw + 0.01, cz0 + ch * 0.8],
-        [cx0 + cl + 0.22, hw + 0.32, cz0 + ch * 0.92],
-        -0.35,
+        [cx0 + cl - 0.03, cy0 + cw_ + 0.02, cz0 + ch * 0.62],
+        [cx0 + cl + 0.1, cy0 + cw_ + 0.3, cz0 + ch * 0.98],
+        0.35,
     )?;
     mirror(
         k,
@@ -625,9 +623,9 @@ pub(crate) fn build<K: Kernel>(ctx: &mut Ctx<K>, p: &Params, l: &Layout) -> Buil
         DARK,
         DARK,
         MIRROR,
-        [p.upper_front - 0.05, rail_y, top + 1.0],
-        [p.upper_front + 0.25, rail_y - 0.3, top + 1.3],
-        0.35,
+        [p.upper_front - 0.05, rail_y, top + 0.95],
+        [p.upper_front + 0.1, rail_y - 0.3, top + 1.4],
+        -0.35,
     )?;
     let _ = GLASS;
     ctx.push(up)

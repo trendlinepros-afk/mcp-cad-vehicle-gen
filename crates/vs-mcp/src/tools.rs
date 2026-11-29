@@ -5,8 +5,9 @@ use std::path::{Path, PathBuf};
 use base64::Engine;
 use serde_json::{json, Value};
 use vs_parts::{custom::CustomMachine, excavator, Machine};
-use vs_project::{MachineClass, Project, MACHINE_FILE, SPEC_FILE};
+use vs_project::{MachineClass, Project, MACHINE_FILE, SPEC_FILE, TEXTURE_FILE};
 use vs_research::{MachineSpec, SpecValue};
+use vs_scene::texture::{MaterialTexture, TextureSet};
 
 /// Projects live where the app keeps them (Documents/Vehicle Studio), or
 /// in VEHICLE_STUDIO_PROJECTS.
@@ -49,8 +50,14 @@ pub fn list() -> Vec<Value> {
         tool("get_project", "Project details: class, make/model, photos, whether a spec and a machine exist.", json!({ "project": p }), &["project"]),
         tool("set_identity", "Set or clear the real machine's make, model and variant (used only for research, never in the model).",
             json!({ "project": p, "make": { "type": "string" }, "model": { "type": "string" }, "variant": { "type": "string" } }), &["project"]),
-        tool("add_photo", "Copy a reference photo (local file path) into the project.", json!({ "project": p, "path": { "type": "string" } }), &["project", "path"]),
-        tool("list_photos", "List the project's reference photos (full paths).", json!({ "project": p }), &["project"]),
+        tool("add_photo", "Copy a reference photo (local file path) into the project.",
+            json!({ "project": p, "path": { "type": "string" }, "view": { "type": "string", "description": "front, side, rear, three-quarter, detail..." }, "caption": { "type": "string" } }), &["project", "path"]),
+        tool("add_photo_url", "Download a reference photo of the real machine from the web into the project (at least 400 px; prefer large, clear photos at varied angles: aim for 5 to 10 in all).",
+            json!({ "project": p, "url": { "type": "string", "description": "Direct image URL." }, "page_url": { "type": "string" },
+                    "view": { "type": "string" }, "caption": { "type": "string" } }), &["project", "url"]),
+        tool("list_photos", "List the project's reference photos: name, size, and where each came from (user, research, claude) with its view.", json!({ "project": p }), &["project"]),
+        tool("get_photo", "Look at one reference photo (downscaled to 1568 px). Study the photos before modelling and again before texturing.",
+            json!({ "project": p, "name": { "type": "string", "description": "Photo name from list_photos." } }), &["project", "name"]),
         tool("get_spec", "The researched specification saved in the project, with sources.", json!({ "project": p }), &["project"]),
         tool(
             "set_spec",
@@ -89,6 +96,40 @@ pub fn list() -> Vec<Value> {
             json!({ "project": p, "yaw_deg": { "type": "number" }, "pitch_deg": { "type": "number" }, "zoom": { "type": "number" },
                     "width": { "type": "integer" }, "height": { "type": "integer" }, "pose": { "type": "object" } }),
             &["project"],
+        ),
+        tool(
+            "get_texture",
+            "The texture step's current settings and the model's material slots (colour as sRGB, roughness, metallic, finish, wear). Texturing comes after the model is right.",
+            json!({ "project": p }),
+            &["project"],
+        ),
+        tool(
+            "set_texture",
+            "The texture step: paint and weather the finished model to match the photos. Per material slot (names from get_texture): color (sRGB 0-1, sampled from the photos under neutral light), roughness, metallic, finish (paint, bare_steel, glass, rubber, chrome), wear (0 clean..1 filthy), and layers {chips, rust, dust, mud, fade, streaks} (0 none, 1 normal, up to 3). condition sets overall age (0 new, 0.35 working, 0.7 worn, 1 derelict). Entries merge by name unless replace is true. Say what you based it on in notes.",
+            json!({ "project": p, "condition": { "type": "number" }, "notes": { "type": "string" }, "replace": { "type": "boolean" },
+                    "materials": { "type": "array", "items": { "type": "object", "properties": {
+                        "name": { "type": "string" },
+                        "color": { "type": "array", "items": { "type": "number" } },
+                        "roughness": { "type": "number" }, "metallic": { "type": "number" },
+                        "finish": { "type": "string", "enum": ["paint", "bare_steel", "glass", "rubber", "chrome"] },
+                        "wear": { "type": "number" },
+                        "layers": { "type": "object", "properties": {
+                            "chips": { "type": "number" }, "rust": { "type": "number" }, "dust": { "type": "number" },
+                            "mud": { "type": "number" }, "fade": { "type": "number" }, "streaks": { "type": "number" } } }
+                    }, "required": ["name"] } } }),
+            &["project"],
+        ),
+        tool(
+            "get_chat",
+            "The conversation in the app's chat box, with details of any pins the messages refer to. Messages after your last reply are waiting for you: answer them with post_chat.",
+            json!({ "project": p, "limit": { "type": "integer" } }),
+            &["project"],
+        ),
+        tool(
+            "post_chat",
+            "Reply in the app's chat box (the user sees it there). Mention pins as #number.",
+            json!({ "project": p, "text": { "type": "string" }, "pins": { "type": "array", "items": { "type": "integer" } } }),
+            &["project", "text"],
         ),
         tool(
             "list_pins",
@@ -144,6 +185,8 @@ fn s<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
 
 pub struct Server {
     root: PathBuf,
+    /// Who chat replies and pins are signed as: "claude (mcp)" or "claude (chat)".
+    pub author: String,
     worker: Option<vs_build::Worker>,
     renderer: Option<vs_render::Renderer>,
 }
@@ -152,6 +195,7 @@ impl Server {
     pub fn new(root: PathBuf) -> Self {
         Self {
             root,
+            author: "claude (mcp)".into(),
             worker: None,
             renderer: None,
         }
@@ -168,25 +212,43 @@ impl Server {
         Project::open(&path).map_err(|e| format!("no project `{name}`: {e}"))
     }
 
+    /// The project's model. New projects have none: it is built from the
+    /// photos and spec, never a stock machine.
     fn machine(&self, p: &Project) -> Result<Machine, String> {
         let file = p.path.join(MACHINE_FILE);
         if file.is_file() {
             return vs_project::read_json(&file).map_err(|e| e.to_string());
         }
-        Ok(match p.meta.machine_class {
-            MachineClass::Excavator => Machine::Excavator {
+        Err("No model yet. Build it first from the photos and spec: excavators with apply_spec / set_machine_params (or use_preset as a starting point), anything else with set_custom_machine.".into())
+    }
+
+    /// The model, or the excavator generator's neutral starting point when
+    /// Claude is about to set its dimensions.
+    fn machine_or_start(&self, p: &Project) -> Result<Machine, String> {
+        match self.machine(p) {
+            Ok(m) => Ok(m),
+            Err(_) if p.meta.machine_class == MachineClass::Excavator => Ok(Machine::Excavator {
                 params: Default::default(),
-            },
-            _ => Machine::Custom {
-                params: Default::default(),
-            },
-        })
+            }),
+            Err(e) => Err(e),
+        }
     }
 
     fn build(&mut self, m: &Machine) -> Result<(String, String), String> {
         let w = self.worker.get_or_insert_with(vs_build::Worker::default);
         let b = w.build(m)?;
         Ok((b.scene_json, b.kernel))
+    }
+
+    /// Build and apply the project's texture step, if it has run.
+    fn build_scene(&mut self, p: &Project) -> Result<(vs_scene::Scene, String), String> {
+        let m = self.machine(p)?;
+        let (json, kernel) = self.build(&m)?;
+        let mut scene: vs_scene::Scene = serde_json::from_str(&json).map_err(|e| e.to_string())?;
+        if let Ok(t) = vs_project::read_json::<TextureSet>(&p.path.join(TEXTURE_FILE)) {
+            t.apply(&mut scene);
+        }
+        Ok((scene, kernel))
     }
 
     /// Validate by building, then save; the app picks the change up live.
@@ -256,11 +318,16 @@ impl Server {
             }
             "get_project" => {
                 let p = self.project(args)?;
-                let photos = photos(&p);
+                let photos: Vec<String> = vs_project::photos::list(&p.path)
+                    .into_iter()
+                    .map(|x| x.name)
+                    .collect();
                 Ok(text(pretty(&json!({
                     "path": p.path, "meta": p.meta, "photos": photos,
                     "has_spec": p.path.join(SPEC_FILE).is_file() && vs_project::read_json::<MachineSpec>(&p.path.join(SPEC_FILE)).is_ok(),
                     "has_machine": p.path.join(MACHINE_FILE).is_file(),
+                    "textured": p.path.join(TEXTURE_FILE).is_file(),
+                    "chat_waiting": vs_project::chat::load(&p.path).unanswered().len(),
                 }))))
             }
             "set_identity" => {
@@ -273,15 +340,148 @@ impl Server {
             "add_photo" => {
                 let p = self.project(args)?;
                 let src = PathBuf::from(s(args, "path")?);
-                let name = src.file_name().ok_or("not a file path")?;
-                let dst = p.path.join("photos").join(name);
-                std::fs::copy(&src, &dst)
-                    .map_err(|e| format!("couldn't copy {}: {e}", src.display()))?;
-                Ok(text(format!("Added {}.", dst.display())))
+                let bytes = std::fs::read(&src)
+                    .map_err(|e| format!("couldn't read {}: {e}", src.display()))?;
+                let stem = src
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "photo".into());
+                let name = vs_project::photos::add(
+                    &p.path,
+                    &stem,
+                    &bytes,
+                    source("user", None, None, args),
+                )
+                .map_err(|e| e.to_string())?;
+                Ok(text(format!("Added {name}.")))
+            }
+            "add_photo_url" => {
+                let p = self.project(args)?;
+                let url = s(args, "url")?;
+                let bytes = fetch_image(url)?;
+                vs_research::images::check_image(&bytes)?;
+                let name = vs_project::photos::add(
+                    &p.path,
+                    "ref",
+                    &bytes,
+                    source("claude", Some(url), args["page_url"].as_str(), args),
+                )
+                .map_err(|e| e.to_string())?;
+                Ok(text(format!("Added {name}.")))
             }
             "list_photos" => {
                 let p = self.project(args)?;
-                Ok(text(pretty(&photos(&p))))
+                let list = vs_project::photos::list(&p.path);
+                if list.is_empty() {
+                    return Ok(text("No photos yet. The user can paste or browse photos in the app's Photos tab; you can add some with add_photo_url."));
+                }
+                Ok(text(pretty(&list)))
+            }
+            "get_photo" => {
+                let p = self.project(args)?;
+                let name = s(args, "name")?;
+                let bytes = vs_project::photos::read(&p.path, name).map_err(|e| e.to_string())?;
+                let (data, mime) = downscale(&bytes, 1568)?;
+                let info = vs_project::photos::list(&p.path)
+                    .into_iter()
+                    .find(|x| x.name == name)
+                    .map(|x| pretty(&x.source))
+                    .unwrap_or_default();
+                Ok(vec![
+                    json!({ "type": "image", "data": data, "mimeType": mime }),
+                    json!({ "type": "text", "text": format!("{name}\n{info}") }),
+                ])
+            }
+            "get_texture" => {
+                let p = self.project(args)?;
+                let m = self.machine(&p)?;
+                let (json, _) = self.build(&m)?;
+                let scene: vs_scene::Scene =
+                    serde_json::from_str(&json).map_err(|e| e.to_string())?;
+                let slots: Vec<Value> = scene.materials.iter().map(|m| json!({
+                    "name": m.name,
+                    "color": m.base_color.map(vs_scene::texture::linear_to_srgb).map(|c| (c * 1000.0).round() / 1000.0),
+                    "roughness": m.roughness, "metallic": m.metallic, "finish": m.finish, "wear": m.wear,
+                })).collect();
+                let current: Option<TextureSet> =
+                    vs_project::read_json(&p.path.join(TEXTURE_FILE)).ok();
+                Ok(text(pretty(&json!({
+                    "textured": current.is_some(),
+                    "texture": current,
+                    "model_materials": slots,
+                    "condition_from_model": scene.condition,
+                }))))
+            }
+            "set_texture" => {
+                let mut p = self.project(args)?;
+                let m = self.machine(&p)?;
+                let (json, _) = self.build(&m)?;
+                let scene: vs_scene::Scene =
+                    serde_json::from_str(&json).map_err(|e| e.to_string())?;
+                let file = p.path.join(TEXTURE_FILE);
+                let mut t: TextureSet = if args["replace"].as_bool() == Some(true) {
+                    TextureSet::default()
+                } else {
+                    vs_project::read_json(&file).unwrap_or_default()
+                };
+                if let Some(c) = args["condition"].as_f64() {
+                    t.condition = Some(c as f32);
+                }
+                if let Some(n) = args["notes"].as_str() {
+                    t.notes = n.to_owned();
+                }
+                let incoming: Vec<MaterialTexture> =
+                    serde_json::from_value(args.get("materials").cloned().unwrap_or(json!([])))
+                        .map_err(|e| format!("materials: {e}"))?;
+                for m in incoming {
+                    match t.materials.iter_mut().find(|x| x.name == m.name) {
+                        Some(x) => *x = m,
+                        None => t.materials.push(m),
+                    }
+                }
+                t.validate(&scene)?;
+                vs_project::write_json(&file, &t).map_err(|e| e.to_string())?;
+                p.touch().map_err(|e| e.to_string())?;
+                Ok(text(format!(
+                    "Texture saved ({} materials). The app shows it now; render_view to check against the photos.",
+                    t.materials.len()
+                )))
+            }
+            "get_chat" => {
+                let p = self.project(args)?;
+                let chat = vs_project::chat::load(&p.path);
+                let n = args["limit"].as_u64().unwrap_or(20) as usize;
+                let start = chat.messages.len().saturating_sub(n);
+                let pins = vs_project::pins::load(&p.path).pins;
+                let mut referenced: Vec<u32> = chat.messages[start..]
+                    .iter()
+                    .flat_map(|m| m.pins.clone())
+                    .collect();
+                referenced.sort();
+                referenced.dedup();
+                let pin_info: Vec<&vs_project::pins::Pin> = pins
+                    .iter()
+                    .filter(|x| referenced.contains(&x.number))
+                    .collect();
+                Ok(text(pretty(&json!({
+                    "messages": &chat.messages[start..],
+                    "waiting_for_reply": chat.unanswered().len(),
+                    "referenced_pins": pin_info,
+                }))))
+            }
+            "post_chat" => {
+                let p = self.project(args)?;
+                let pins: Vec<u32> =
+                    serde_json::from_value(args["pins"].clone()).unwrap_or_default();
+                vs_project::chat::post(
+                    &p.path,
+                    vs_project::chat::Role::Assistant,
+                    s(args, "text")?,
+                    pins,
+                    &self.author,
+                )
+                .map_err(|e| e.to_string())?;
+                Ok(text("Posted in the app's chat."))
             }
             "get_spec" => {
                 let p = self.project(args)?;
@@ -330,6 +530,8 @@ impl Server {
                     values: parse("values", true)?,
                     extras: parse("extras", false)?,
                     notes: args["notes"].as_str().unwrap_or("").to_owned(),
+                    reference_images: serde_json::from_value(args["reference_images"].clone())
+                        .unwrap_or_default(),
                 };
                 vs_project::write_json(&p.path.join(SPEC_FILE), &spec)
                     .map_err(|e| e.to_string())?;
@@ -343,7 +545,7 @@ impl Server {
                 let mut p = self.project(args)?;
                 let spec: MachineSpec = vs_project::read_json(&p.path.join(SPEC_FILE))
                     .map_err(|_| "no spec yet: research and record it with set_spec")?;
-                let Machine::Excavator { params } = self.machine(&p)? else {
+                let Machine::Excavator { params } = self.machine_or_start(&p)? else {
                     return Err("apply_spec is for excavators; build custom equipment from the spec with set_custom_machine".into());
                 };
                 let (params, applied) = vs_research::apply::excavator_params(&spec, &params);
@@ -360,7 +562,7 @@ impl Server {
             })))),
             "set_machine_params" => {
                 let mut p = self.project(args)?;
-                let Machine::Excavator { params } = self.machine(&p)? else {
+                let Machine::Excavator { params } = self.machine_or_start(&p)? else {
                     return Err("this project is custom equipment: use set_custom_machine".into());
                 };
                 let mut current = serde_json::to_value(&params).map_err(|e| e.to_string())?;
@@ -546,7 +748,7 @@ impl Server {
                         world: world[node].transform_point3(local).to_array(),
                         normal: normal.to_array(),
                         note: s(args, "note")?.to_owned(),
-                        author: "claude (mcp)".into(),
+                        author: self.author.clone(),
                         view: None,
                     },
                 )
@@ -618,10 +820,7 @@ impl Server {
         focus: Option<(String, glam::Vec3, f32, f32, f32)>,
         args: &Value,
     ) -> Result<Vec<Value>, String> {
-        let m = self.machine(p)?;
-        let (scene_json, kernel) = self.build(&m)?;
-        let scene: vs_scene::Scene =
-            serde_json::from_str(&scene_json).map_err(|e| e.to_string())?;
+        let (scene, kernel) = self.build_scene(p)?;
         let mut pose = scene.default_pose();
         if let Some(obj) = args["pose"].as_object() {
             for j in scene.joints() {
@@ -809,13 +1008,60 @@ fn clear_view(
     (yaw, pitch)
 }
 
-fn photos(p: &Project) -> Vec<String> {
-    let mut v: Vec<String> = std::fs::read_dir(p.path.join("photos"))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path().display().to_string())
-        .collect();
-    v.sort();
-    v
+fn source(
+    origin: &str,
+    url: Option<&str>,
+    page: Option<&str>,
+    args: &Value,
+) -> vs_project::photos::PhotoSource {
+    vs_project::photos::PhotoSource {
+        origin: origin.into(),
+        url: url.map(str::to_owned),
+        page_url: page.map(str::to_owned),
+        view: args["view"].as_str().map(str::to_owned),
+        caption: args["caption"].as_str().map(str::to_owned),
+        added: chrono::Utc::now(),
+    }
+}
+
+fn fetch_image(url: &str) -> Result<Vec<u8>, String> {
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Err("url must be http(s)".into());
+    }
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) VehicleStudio/0.1")
+        .build()
+        .map_err(|e| e.to_string())?;
+    let resp = client
+        .get(url)
+        .send()
+        .map_err(|e| format!("download failed: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("download failed: HTTP {}", resp.status()));
+    }
+    let bytes = resp.bytes().map_err(|e| e.to_string())?;
+    if bytes.len() > vs_project::photos::MAX_BYTES {
+        return Err("image too large".into());
+    }
+    Ok(bytes.to_vec())
+}
+
+/// Shrink a photo so its long side is at most `max` px (what Claude sees
+/// best), as base64 JPEG.
+pub fn downscale(bytes: &[u8], max: u32) -> Result<(String, &'static str), String> {
+    let img = image::load_from_memory(bytes).map_err(|e| format!("not a readable image: {e}"))?;
+    let img = if img.width().max(img.height()) > max {
+        img.resize(max, max, image::imageops::FilterType::Triangle)
+    } else {
+        img
+    };
+    let mut out = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 85)
+        .encode_image(&img.to_rgb8())
+        .map_err(|e| e.to_string())?;
+    Ok((
+        base64::engine::general_purpose::STANDARD.encode(&out),
+        "image/jpeg",
+    ))
 }

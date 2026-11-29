@@ -1,18 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type Field, type MachineDoc, type Pin, type PickHit, type PinView, type Project } from "./api";
+import { Chat } from "./Chat";
+import { Photos, addImages, clipboardImages } from "./Photos";
 import { Pins } from "./Pins";
 import { Properties } from "./Properties";
 import { Research } from "./Research";
+import { Texture } from "./Texture";
 import { Viewport } from "./viewport/Viewport";
 
-const NEXT = [
-  { title: "Photo board", phase: 4 },
-  { title: "AI chat", phase: 3 },
-  { title: "Checks", phase: 2 },
-  { title: "Export to Unreal", phase: 5 },
-];
+type Tab = "photos" | "model" | "texture" | "pins";
 
-/** One open machine: viewport, properties and (soon) the other panels. */
+/** One open machine: reference photos → model → texture, with the 3D view,
+ * the chat box and pins. */
 export function Workspace({ project, fields }: { project: Project; fields: Record<string, Field[]> }) {
   const [machine, setMachine] = useState<MachineDoc | null | undefined>(undefined);
   const [sceneJson, setSceneJson] = useState<string | null>(null);
@@ -22,21 +21,40 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
   const buildSeq = useRef(0);
   const loaded = useRef(false);
   const lastStamp = useRef(0);
-  const [specVersion, setSpecVersion] = useState(0);
+  /** Bumped when project files change (here or over MCP): panels reload. */
+  const [version, setVersion] = useState(0);
+  const [texVersion, setTexVersion] = useState(0);
   const [pins, setPins] = useState<Pin[]>([]);
+  const [photoCount, setPhotoCount] = useState(0);
+  const [textured, setTextured] = useState(false);
   const [focus, setFocus] = useState<{ pin: Pin; key: number } | null>(null);
-  const [sideTab, setSideTab] = useState<"pins" | "machine">("machine");
+  const [tab, setTab] = useState<Tab>("photos");
+  const [attach, setAttach] = useState<number | null>(null);
+  const [request, setRequest] = useState<{ text: string; key: number } | null>(null);
+  const [hasKey, setHasKey] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
 
-  const refreshPins = () => api.listPins(project.path).then(setPins);
+  const ask = (text: string) => setRequest({ text, key: Date.now() });
+  const changed = async () => {
+    lastStamp.current = await api.projectStamp(project.path);
+    setVersion((v) => v + 1);
+    loaded.current = false;
+    setMachine(await api.loadMachine(project.path));
+  };
+
   useEffect(() => {
-    refreshPins();
-  }, [project.path, specVersion]);
+    api.listPins(project.path).then(setPins);
+    api.listPhotos(project.path).then((p) => setPhotoCount(p.length));
+    api.loadTexture(project.path).then((t) => setTextured(!!t));
+    api.apiKeyStatus().then(setHasKey);
+  }, [project.path, version, texVersion]);
+
   const dropPin = async (hit: PickHit, note: string, view: PinView) => {
     try {
-      await api.addPin(project.path, { part: hit.part, local: hit.local, world: hit.point, normal: hit.normal, note, author: "user", view });
+      const pin = await api.addPin(project.path, { part: hit.part, local: hit.local, world: hit.point, normal: hit.normal, note, author: "user", view });
       lastStamp.current = await api.projectStamp(project.path);
-      await refreshPins();
-      setSideTab("pins");
+      setPins(await api.listPins(project.path));
+      setAttach(pin.number);
     } catch (e) {
       setProblem(String(e));
     }
@@ -46,8 +64,28 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
   useEffect(() => {
     api
       .loadMachine(project.path)
-      .then((m) => setMachine(m))
+      .then((m) => {
+        setMachine(m);
+        if (m) setTab("model");
+      })
       .catch((e) => setProblem(String(e)));
+  }, [project.path]);
+
+  // Paste images anywhere (outside text fields) to add reference photos.
+  useEffect(() => {
+    const onPaste = async (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "TEXTAREA" || target.tagName === "INPUT")) return;
+      const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith("image/"));
+      if (files.length === 0) return;
+      e.preventDefault();
+      const r = await addImages(project.path, files.map((f) => ({ name: f.name || "pasted.png", blob: f })));
+      setNotice(`Added ${r.added} photo${r.added === 1 ? "" : "s"}${r.errors.length ? ` (${r.errors.join("; ")})` : ""}.`);
+      setTab("photos");
+      changed();
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
   }, [project.path]);
 
   // Pick up edits made outside the app (Claude over MCP) while it's open.
@@ -59,7 +97,7 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
         lastStamp.current = t;
         loaded.current = false; // don't echo the reload back as a save
         setMachine(await api.loadMachine(project.path));
-        setSpecVersion((v) => v + 1);
+        setVersion((v) => v + 1);
       }
     }, 2000);
     return () => clearInterval(timer);
@@ -67,10 +105,13 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
 
   // Rebuild on every change; ignore results that arrive out of order.
   useEffect(() => {
-    if (!machine) return;
+    if (!machine) {
+      setSceneJson(null);
+      return;
+    }
     const seq = ++buildSeq.current;
     api
-      .buildScene(machine)
+      .buildScene(machine, project.path)
       .then((r) => {
         if (seq !== buildSeq.current) return;
         setSceneJson(r.scene);
@@ -78,7 +119,7 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
         setProblem(null);
       })
       .catch((e) => seq === buildSeq.current && setProblem(String(e)));
-  }, [machine]);
+  }, [machine, texVersion]);
 
   // Autosave shortly after the last edit (not on the initial load).
   useEffect(() => {
@@ -104,15 +145,40 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
     return () => clearTimeout(timer);
   }, [machine, project.path]);
 
+  const openPins = pins.filter((p) => p.status === "open" || p.status === "planned").length;
+  const stages: { tab: Tab; label: string; done: boolean; detail: string }[] = [
+    { tab: "photos", label: "1 Reference", done: photoCount > 0, detail: `${photoCount} photo${photoCount === 1 ? "" : "s"}` },
+    { tab: "model", label: "2 Model", done: !!machine, detail: machine ? "built" : "not built" },
+    { tab: "texture", label: "3 Texture", done: textured, detail: textured ? "done" : machine ? "to do" : "after model" },
+  ];
+
+  const pastePhotos = async () => {
+    try {
+      const r = await addImages(project.path, await clipboardImages());
+      setNotice(r.added ? `Added ${r.added} photo${r.added === 1 ? "" : "s"}.` : "No image on the clipboard.");
+      changed();
+    } catch {
+      setNotice("Clipboard access was blocked: press Ctrl+V instead.");
+    }
+  };
+
   return (
     <div className="workspace">
       <header className="ws-header">
-        <div>
+        <div className="ws-title">
           <h2>{project.meta.name}</h2>
-          <p className="muted small">{project.path}</p>
+          <p className="muted small" title={project.path}>{project.path}</p>
         </div>
+        <nav className="stages">
+          {stages.map((s) => (
+            <button key={s.tab} className={`stage ${s.done ? "done" : ""} ${tab === s.tab ? "active" : ""}`} onClick={() => setTab(s.tab)}>
+              <span>{s.label}</span>
+              <span className="muted small">{s.detail}</span>
+            </button>
+          ))}
+        </nav>
         <span className="kernel muted small" title={kernel.problem ?? ""}>
-          {kernel.name && (kernel.name === "preview" ? "Preview geometry (no fillets)" : `CAD kernel: ${kernel.name}`)}
+          {kernel.name && (kernel.name === "preview" ? "Preview geometry" : `CAD: ${kernel.name}`)}
           {kernel.problem && " ⚠"}
         </span>
         <span className={`save ${saveState}`}>
@@ -121,76 +187,142 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
       </header>
       <div className="ws-body">
         <div className="ws-center">
-          <Viewport sceneJson={sceneJson} pins={pins} focus={focus} onDropPin={dropPin} onSelectPin={focusPin} />
+          <Viewport sceneJson={sceneJson} pins={pins} focus={focus} onDropPin={dropPin} onSelectPin={focusPin}>
+            {machine === null && (
+              <div className="vp-empty">
+                <h3>No model yet</h3>
+                <p className="muted small">
+                  Models are built from your reference photos (and the real machine's specs, if you give the make and model),
+                  not from a stock machine.
+                </p>
+                <ol>
+                  <li>
+                    <strong>Add reference photos</strong> · {photoCount} so far
+                    <div className="row">
+                      <button className="primary" onClick={pastePhotos}>Paste</button>
+                      <button onClick={() => setTab("photos")}>Browse…</button>
+                    </div>
+                  </li>
+                  <li>
+                    <strong>Real machine?</strong> Enter make and model to look up exact specs and more photos.
+                    <div className="row">
+                      <button onClick={() => setTab("model")}>Make and model…</button>
+                    </div>
+                  </li>
+                  <li>
+                    <strong>Build it</strong>
+                    <div className="row">
+                      <button className="primary" disabled={photoCount === 0} onClick={() => ask("Build the model from the reference photos.")}>
+                        Build from photos with Claude
+                      </button>
+                    </div>
+                    {!hasKey && (
+                      <p className="muted small">
+                        No API key: the request waits in the chat for Claude over MCP (Claude Desktop or Claude Code), or add a
+                        key in Settings.
+                      </p>
+                    )}
+                  </li>
+                </ol>
+              </div>
+            )}
+            <Chat
+              path={project.path}
+              pins={pins}
+              version={version}
+              attach={attach}
+              onAttached={() => setAttach(null)}
+              onChanged={changed}
+              onFocusPin={focusPin}
+              request={request}
+            />
+          </Viewport>
           {problem && <div className="error" onClick={() => setProblem(null)}>{problem}</div>}
-          <div className="next">
-            {NEXT.map((n) => (
-              <span key={n.title} className="tag">
-                {n.title} · phase {n.phase}
-              </span>
+          {notice && <div className="notice" onClick={() => setNotice(null)}>{notice}</div>}
+        </div>
+        <aside className="ws-side">
+          <div className="tabs">
+            {(
+              [
+                ["photos", `Photos${photoCount ? ` ${photoCount}` : ""}`],
+                ["model", "Model"],
+                ["texture", "Texture"],
+                ["pins", `Pins${openPins ? ` ${openPins}` : ""}`],
+              ] as [Tab, string][]
+            ).map(([t, label]) => (
+              <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>
+                {label}
+              </button>
             ))}
           </div>
-        </div>
-        {machine && (
-          <aside className="ws-side">
-            <div className="tabs">
-              <button className={sideTab === "machine" ? "active" : ""} onClick={() => setSideTab("machine")}>
-                Machine
-              </button>
-              <button className={sideTab === "pins" ? "active" : ""} onClick={() => setSideTab("pins")}>
-                Pins {pins.filter((p) => p.status === "open" || p.status === "planned").length || ""}
-              </button>
-            </div>
-            {sideTab === "pins" ? (
+          <div className="tab-body">
+            {tab === "photos" && <Photos path={project.path} version={version} onChanged={changed} />}
+            {tab === "pins" && (
               <Pins
                 pins={pins}
                 onFocus={focusPin}
                 onUpdate={async (p, change) => {
                   await api.updatePin(project.path, p.id, change);
                   lastStamp.current = await api.projectStamp(project.path);
-                  refreshPins();
+                  setPins(await api.listPins(project.path));
                 }}
                 onDelete={async (p) => {
                   await api.deletePin(project.path, p.id);
                   lastStamp.current = await api.projectStamp(project.path);
-                  refreshPins();
+                  setPins(await api.listPins(project.path));
                 }}
               />
-            ) : (
-            <>
-            <Research project={project} machine={machine} onMachine={setMachine} specVersion={specVersion} />
-            {machine.family === "excavator" ? (
+            )}
+            {tab === "texture" && (
+              <Texture
+                path={project.path}
+                sceneJson={sceneJson}
+                version={version}
+                onChanged={async () => {
+                  lastStamp.current = await api.projectStamp(project.path);
+                  setTexVersion((v) => v + 1);
+                }}
+                onAsk={ask}
+              />
+            )}
+            {tab === "model" && (
               <>
-                <h3>Parameters</h3>
-                <Properties
-                  fields={fields[machine.family] ?? []}
-                  params={machine.params}
-                  onChange={(params) => setMachine({ ...machine, params })}
-                />
-              </>
-            ) : (
-              <>
-                <h3>Parts</h3>
-                {machine.params.parts.length === 0 ? (
-                  <p className="muted small">
-                    Custom equipment is assembled from CAD parts by Claude, from your photos and the spec. Connect Claude
-                    over MCP (Settings) and ask it to build this machine; it appears here as it works.
-                  </p>
-                ) : (
-                  <ul className="parts">
-                    {machine.params.parts.map((p) => (
-                      <li key={p.name}>
-                        <span>{p.name}</span> <span className="muted small">{p.shape.type} · {p.material}</span>
-                      </li>
-                    ))}
-                  </ul>
+                <Research project={project} machine={machine ?? null} onMachine={setMachine} onChanged={changed} specVersion={version} />
+                {machine?.family === "excavator" && (
+                  <Properties
+                    fields={fields[machine.family] ?? []}
+                    params={machine.params}
+                    onChange={(params) => setMachine({ ...machine, params })}
+                  />
+                )}
+                {machine?.family === "custom" && (
+                  <>
+                    <h4>Parts · {machine.params.parts.length}</h4>
+                    <ul className="parts">
+                      {machine.params.parts.map((p) => (
+                        <li key={p.name}>
+                          <span>{p.name}</span> <span className="muted small">{p.shape.type} · {p.material}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+                {machine && (
+                  <button
+                    className="link danger"
+                    onClick={async () => {
+                      if (!confirm("Remove the model and its texture? Photos, spec, pins and chat are kept.")) return;
+                      await api.clearMachine(project.path);
+                      changed();
+                    }}
+                  >
+                    Remove model and start again
+                  </button>
                 )}
               </>
             )}
-            </>
-            )}
-          </aside>
-        )}
+          </div>
+        </aside>
       </div>
     </div>
   );

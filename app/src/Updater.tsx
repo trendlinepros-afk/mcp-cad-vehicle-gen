@@ -1,57 +1,73 @@
 import { useEffect, useState } from "react";
-import { check, type Update } from "@tauri-apps/plugin-updater";
-import { relaunch } from "@tauri-apps/plugin-process";
+import { listen } from "@tauri-apps/api/event";
+import { api, type UpdateInfo } from "./api";
 
 type State =
   | { kind: "idle" }
-  | { kind: "available"; update: Update }
+  | { kind: "checking" }
+  | { kind: "current"; version: string }
+  | { kind: "available"; info: UpdateInfo }
   | { kind: "installing"; percent: number | null }
   | { kind: "error"; message: string };
 
-/** Checks GitHub Releases on start-up and offers a one-click update. */
-export function UpdateBanner() {
+/** "Check for updates" in the sidebar. Also checks quietly on start-up and
+ * offers the update if there is one. */
+export function UpdateCheck() {
   const [state, setState] = useState<State>({ kind: "idle" });
 
+  const check = async (quiet: boolean) => {
+    if (!quiet) setState({ kind: "checking" });
+    try {
+      const info = await api.checkUpdate();
+      if (info.available && info.url) setState({ kind: "available", info });
+      else if (!quiet) setState({ kind: "current", version: info.current });
+    } catch (e) {
+      if (!quiet) setState({ kind: "error", message: String(e) });
+    }
+  };
+
   useEffect(() => {
-    if (import.meta.env.DEV) return;
-    check()
-      .then((update) => update && setState({ kind: "available", update }))
-      // No network or updater not configured: stay quiet, the app works offline.
-      .catch((e) => console.warn("update check failed", e));
+    if (!import.meta.env.DEV) check(true);
+    const un = listen<number>("update-progress", (e) => setState({ kind: "installing", percent: e.payload }));
+    return () => {
+      un.then((f) => f());
+    };
   }, []);
 
-  if (state.kind === "idle") return null;
-
-  const install = async (update: Update) => {
-    let total = 0;
-    let done = 0;
+  const install = async (info: UpdateInfo) => {
     setState({ kind: "installing", percent: null });
     try {
-      await update.downloadAndInstall((event) => {
-        if (event.event === "Started") total = event.data.contentLength ?? 0;
-        if (event.event === "Progress") {
-          done += event.data.chunkLength;
-          setState({ kind: "installing", percent: total ? Math.round((done / total) * 100) : null });
-        }
-      });
-      await relaunch();
+      await api.installUpdate(info.url!);
     } catch (e) {
       setState({ kind: "error", message: String(e) });
     }
   };
 
   return (
-    <div className="banner" role="status">
-      {state.kind === "available" && (
+    <div className="update-box">
+      {state.kind === "available" ? (
         <>
-          <span>Vehicle Studio {state.update.version} is available.</span>
-          <button onClick={() => install(state.update)}>Update and restart</button>
+          <p className="small">
+            <strong>Version {state.info.latest}</strong> is available (you have {state.info.current}).
+          </p>
+          <div className="row">
+            <button className="primary" onClick={() => install(state.info)}>Download and install</button>
+            <button onClick={() => setState({ kind: "idle" })}>Later</button>
+          </div>
+        </>
+      ) : state.kind === "installing" ? (
+        <p className="small">
+          Downloading the update{state.percent !== null ? ` · ${state.percent}%` : "…"} The app restarts when it's installed.
+        </p>
+      ) : (
+        <>
+          <button className="update-btn" onClick={() => check(false)} disabled={state.kind === "checking"}>
+            {state.kind === "checking" ? "Checking…" : "Check for updates"}
+          </button>
+          {state.kind === "current" && <p className="muted small">You're up to date (v{state.version}).</p>}
+          {state.kind === "error" && <p className="error-text small">Couldn't check: {state.message}</p>}
         </>
       )}
-      {state.kind === "installing" && (
-        <span>Downloading update{state.percent !== null ? ` (${state.percent}%)` : ""}…</span>
-      )}
-      {state.kind === "error" && <span>Update failed: {state.message}</span>}
     </div>
   );
 }

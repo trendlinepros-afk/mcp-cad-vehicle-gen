@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, MACHINE_CLASSES, type AppInfo, type Field, type MachineClass, type Project, type ProjectList } from "./api";
-import { UpdateBanner } from "./Updater";
+import { UpdateCheck } from "./Updater";
 import { Workspace } from "./Workspace";
 import { Knowledge } from "./Knowledge";
 import { Settings } from "./Settings";
@@ -62,7 +62,6 @@ export default function App() {
 
   return (
     <div className="app">
-      <UpdateBanner />
       <aside className="sidebar">
         <header>
           <h1>Vehicle Studio</h1>
@@ -122,6 +121,7 @@ export default function App() {
           ))}
         </nav>
 
+        <UpdateCheck />
         <button
           className={showSettings ? "project active" : "project"}
           onClick={() => {

@@ -12,6 +12,9 @@ serde_json.workspace = true
 reqwest = { version = "0.13", default-features = false, features = ["native-tls", "json", "http2"] }
 vs-parts.workspace = true
 vs-knowledge.workspace = true
+vs-project.workspace = true
+chrono.workspace = true
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
 
 [dev-dependencies]
 vs-kernel.workspace = true

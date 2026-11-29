@@ -46,6 +46,41 @@ pub fn srgb_to_linear(c: [f32; 3]) -> [f32; 3] {
     })
 }
 
+/// True when no two non-adjacent edges of the closed outline cross (a
+/// crossing outline makes a broken or hollow solid).
+pub fn is_simple(pts: &[[f64; 2]]) -> bool {
+    let n = pts.len();
+    let cross = |o: [f64; 2], a: [f64; 2], b: [f64; 2]| {
+        (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+    };
+    for i in 0..n {
+        let (a, b) = (pts[i], pts[(i + 1) % n]);
+        for j in (i + 2)..n {
+            if i == 0 && j == n - 1 {
+                continue; // adjacent through the closing edge
+            }
+            let (c, d) = (pts[j], pts[(j + 1) % n]);
+            let (d1, d2) = (cross(a, b, c), cross(a, b, d));
+            let (d3, d4) = (cross(c, d, a), cross(c, d, b));
+            if d1 * d2 < -1e-12 && d3 * d4 < -1e-12 {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn check_outline(pts: &[[f64; 2]]) -> BuildResult<()> {
+    if is_simple(pts) {
+        Ok(())
+    } else {
+        Err(BuildError::Param(format!(
+            "outline crosses itself (first point {:?}); it would make a broken solid",
+            pts.first()
+        )))
+    }
+}
+
 /// Prism from a side profile (u forward, v up), spanning `y_min..y_min+width`.
 pub fn side_prism<K: Kernel>(
     k: &mut K,
@@ -53,6 +88,7 @@ pub fn side_prism<K: Kernel>(
     y_min: f64,
     width: f64,
 ) -> BuildResult<ShapeId> {
+    check_outline(uv)?;
     let s = k.extrude(
         &Profile {
             points: uv.to_vec(),
@@ -72,6 +108,7 @@ pub fn top_prism<K: Kernel>(
     z_min: f64,
     height: f64,
 ) -> BuildResult<ShapeId> {
+    check_outline(xy)?;
     let s = k.extrude(
         &Profile {
             points: xy.to_vec(),
@@ -394,6 +431,7 @@ impl<'k, K: Kernel> Ctx<'k, K> {
             paths: self.paths.clone(),
             hoses: Vec::new(),
             condition: 0.35,
+            textured: false,
         }
     }
 
@@ -408,6 +446,7 @@ impl<'k, K: Kernel> Ctx<'k, K> {
             paths: self.paths,
             hoses: self.hoses,
             condition: 0.35,
+            textured: false,
         };
         scene.validate().map_err(BuildError::Param)?;
         Ok(scene)
@@ -445,6 +484,26 @@ mod tests {
         let b = k.measure(s).unwrap().bounds;
         assert!((b.min[1] + 0.5).abs() < 1e-9 && (b.max[1] - 0.5).abs() < 1e-9);
         assert!((b.min[0] - 0.95).abs() < 1e-9 && (b.max[2] - 2.05).abs() < 1e-9);
+    }
+
+    #[test]
+    fn crossing_outlines_are_rejected() {
+        assert!(is_simple(&[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]));
+        // Bow tie.
+        assert!(!is_simple(&[
+            [0.0, 0.0],
+            [1.0, 1.0],
+            [1.0, 0.0],
+            [0.0, 1.0]
+        ]));
+        let mut k = PreviewKernel::new();
+        assert!(top_prism(
+            &mut k,
+            &[[0.0, 0.0], [1.0, 1.0], [1.0, 0.0], [0.0, 1.0]],
+            0.0,
+            1.0
+        )
+        .is_err());
     }
 
     #[test]

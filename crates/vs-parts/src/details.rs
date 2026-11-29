@@ -5,7 +5,9 @@
 use vs_kernel::Kernel;
 use vs_scene::{Anchor, Hose, Joint};
 
-use crate::builder::{ball, block, block_at, pin_y, rod_x, tube, BuildResult, Ctx, NodeBuilder};
+use crate::builder::{
+    ball, block, block_at, pin_y, rod_x, soften, tube, BuildResult, Ctx, NodeBuilder,
+};
 
 /// Standard handrail: 42 mm tube, posts at every point, top rail at 1.0 m
 /// and a knee rail at 0.5 m.
@@ -57,7 +59,11 @@ pub fn step<K: Kernel>(
     Ok(())
 }
 
-/// Rear-view mirror: arm from `base` to `head`, a housing facing `yaw`.
+/// Rear-view mirror on a two-piece arm. `mount` is on the machine (a
+/// pillar or a handrail post top): a clamp collar sits there, the arm runs
+/// out sideways to an elbow, then up to a ball joint at `joint`, from which
+/// the housing hangs. The glass faces along -X of the housing turned by
+/// `yaw` (toward the operator); the arm never crosses it.
 #[allow(clippy::too_many_arguments)]
 pub fn mirror<K: Kernel>(
     k: &mut K,
@@ -65,26 +71,62 @@ pub fn mirror<K: Kernel>(
     arm_material: usize,
     housing_material: usize,
     glass_material: usize,
-    base: [f64; 3],
-    head: [f64; 3],
+    mount: [f64; 3],
+    joint: [f64; 3],
     yaw: f64,
 ) -> BuildResult<()> {
-    nb.add(arm_material, tube(k, base, head, 0.014)?);
-    nb.add(arm_material, ball(k, head, 0.02)?);
-    let (w, h, d) = (0.26, 0.36, 0.05);
+    const R: f64 = 0.016;
+    // Clamp collar with a bolt boss.
     nb.add(
-        housing_material,
-        block_at(k, [head[0], head[1], head[2] + 0.02], [d, w, h], yaw)?,
+        arm_material,
+        tube(
+            k,
+            [mount[0], mount[1], mount[2] - 0.05],
+            [mount[0], mount[1], mount[2] + 0.05],
+            0.032,
+        )?,
     );
-    // Glass on the face looking along -X of the housing (toward the operator).
-    let (s, c) = yaw.sin_cos();
-    let off = -d / 2.0 - 0.002;
+    let (w, h, d) = (0.24, 0.34, 0.06);
+    let centre = [joint[0], joint[1], joint[2] - 0.035 - h / 2.0];
+    // The arm rises behind the housing (the side away from the glass), so it
+    // never crosses the operator's view of the mirror.
+    let (sy, cy) = yaw.sin_cos();
+    let back = d / 2.0 + 0.045;
+    let riser = [joint[0] + cy * back, joint[1] + sy * back];
+    let start = [
+        mount[0],
+        mount[1] + (riser[1] - mount[1]).signum() * 0.03,
+        mount[2] + 0.02,
+    ];
+    let elbow = [riser[0], riser[1], mount[2] + 0.02];
+    let top = [riser[0], riser[1], joint[2]];
+    nb.add(arm_material, tube(k, start, elbow, R)?);
+    nb.add(arm_material, ball(k, elbow, R * 1.4)?);
+    nb.add(arm_material, tube(k, elbow, top, R)?);
+    nb.add(arm_material, ball(k, top, R * 1.4)?);
+    nb.add(arm_material, tube(k, top, joint, R)?);
+    nb.add(arm_material, ball(k, joint, 0.024)?);
+    // Stem from the ball into the top of the housing.
+    nb.add(
+        arm_material,
+        tube(
+            k,
+            joint,
+            [centre[0], centre[1], centre[2] + h / 2.0 - 0.005],
+            0.012,
+        )?,
+    );
+    let shell = block_at(k, centre, [d, w, h], yaw)?;
+    nb.add(housing_material, soften(k, shell, 0.012));
+    // Glass set into the rear face, inside a thin bezel.
+    let (s, c) = (sy, cy);
+    let off = -d / 2.0 - 0.001;
     nb.add(
         glass_material,
         block_at(
             k,
-            [head[0] + c * off, head[1] + s * off, head[2] + 0.02],
-            [0.004, w - 0.03, h - 0.03],
+            [centre[0] + c * off, centre[1] + s * off, centre[2]],
+            [0.004, w - 0.04, h - 0.04],
             yaw,
         )?,
     );
