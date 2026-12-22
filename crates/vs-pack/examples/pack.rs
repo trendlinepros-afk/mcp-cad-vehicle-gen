@@ -1,0 +1,20 @@
+//! Export a saved machine and game block as a pack (for checking with the
+//! kit's own checker): `cargo run -p vs-pack --example pack -- machine.json game.json out.zip`.
+fn main() {
+    let a: Vec<String> = std::env::args().skip(1).collect();
+    let machine: vs_parts::Machine =
+        serde_json::from_str(&std::fs::read_to_string(&a[0]).unwrap()).unwrap();
+    let vs_parts::Machine::Custom { params: m } = machine else {
+        panic!("a part-by-part machine")
+    };
+    let spec: vs_pack::GameSpec =
+        serde_json::from_str(&std::fs::read_to_string(&a[1]).unwrap()).unwrap();
+    let scene = vs_parts::custom::build(&mut vs_kernel::preview::PreviewKernel::new(), &m).unwrap();
+    match vs_pack::export(&scene, &m, &spec, vs_pack::export::grey_png(512)) {
+        Ok(out) => {
+            std::fs::write(&a[2], &out.zip).unwrap();
+            println!("{}", serde_json::to_string_pretty(&out.report).unwrap());
+        }
+        Err(e) => println!("{e}"),
+    }
+}

@@ -72,3 +72,28 @@ Give every part that moves on the real machine its `hinge`, for example a slewin
 boom about Y, or a door about its hinge line. Put the part's `position` on its pivot. Hinge ranges
 are stopped automatically where parts would meet, as real end stops do. If a joint can barely
 move, the geometry is wrong.
+
+## Into the game (Dirt Digger)
+
+The game needs more than the model: masses, controls, the seat, lamps and hydraulics. They live in the project's game
+block:
+
+1. `get_game_spec` gives a draft worked out from the model and the researched spec. Every guess is listed in
+   `estimated`.
+2. Check each value against the real machine, then save the block with `set_game_spec`.
+3. Run `check_game_pack` until it passes with no warnings. It reports each cylinder's bore, rod, closed length and
+   stroke, with any problem in millimetres.
+4. Run `export_pack`.
+
+Things that make an export work in the game:
+
+- **Build the machine standing on the ground** (z = 0) with its middle at x = y = 0. That point is the model's
+  origin in the game.
+- **Group parts into bodies.** Each hinged part becomes a body. Parts that don't move join the body they hang on.
+  The game takes 24 bodies at most, counting wheels and each cylinder's barrel and rod, so don't make fixed parts
+  hinged.
+- **Give every cylinder a lever** (`boom`, `stick`, `bucket`, `blade`, `tip`, `steer`, `aux1`...), and its real bore
+  and rod.
+- **Turn a full-swing upper with a motor** in the game block's `motors`, not with a cylinder.
+- **Mark the wheels.** On a wheeled machine, list each wheel's part in `wheels`. It becomes the drawn wheel.
+- **Use plain names.** Material and part names must not contain a maker's name or a model number.

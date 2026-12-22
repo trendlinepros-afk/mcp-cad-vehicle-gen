@@ -27,6 +27,10 @@ pick a real scanned texture with search_textures where the default isn't right (
 and weather it (chips, rust, dust, mud, fade, streaks, overall condition) to match what the photos show. Then bake_textures \
 and render to check. compare_photo puts each photo beside the model from the same angle: use it to match shape and finish.\n\
 5. Export: export_model writes a .glb (hierarchy, joints, baked maps) for Unreal.\n\
+6. Dirt Digger: to put the machine in the game, get_game_spec (a draft from the model and spec when there's none: check \
+every estimate against the real machine), correct and save it with set_game_spec, run check_game_pack until it passes \
+with no warnings, then export_pack. The game ages paint itself, so keep paint clean; never put dozers or dozer blades \
+in a pack as the machine; no make, model, downloaded texture or web address may reach the files.\n\
 4. Pins and chat: the user marks issues by dropping numbered pins and talks to you in the app's chat box. get_chat shows waiting \
 messages and the pins they mention; get_pin shows a close-up of a pin. Write your plan with update_pin (status planned), make the \
 change, render to check, mark it fixed, and reply with post_chat. You can drop pins yourself (add_pin) to point things out.\n\
