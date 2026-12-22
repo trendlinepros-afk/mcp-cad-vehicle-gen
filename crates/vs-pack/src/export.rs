@@ -54,6 +54,8 @@ struct BodyPlan {
     /// The part whose origin is the pivot (None: the model's origin).
     pivot: Option<usize>,
     drawn: bool,
+    /// A wheel: turns about the middle of its geometry.
+    wheel: bool,
     mass: Option<f64>,
     /// The hinge turning it (scene node index).
     hinge: Option<usize>,
@@ -127,12 +129,15 @@ fn plan(scene: &Scene, m: &CustomMachine, spec: &GameSpec) -> Result<Plan, Missi
                     pivot: Option<usize>,
                     drawn: bool| {
         let mass = spec.bodies.get(&name).and_then(|b| b.mass_kg);
+        // Drawn by the game block's say-so, or a wheel.
+        let declared = spec.bodies.get(&name).is_some_and(|b| b.drawn);
         bodies.push(BodyPlan {
             name: name.clone(),
             parent,
             pivot,
-            drawn,
-            mass,
+            drawn: drawn || declared,
+            wheel: drawn,
+            mass: if drawn || declared { None } else { mass },
             hinge: None,
         });
         by_name.insert(name, bodies.len() - 1);
@@ -504,7 +509,7 @@ pub fn export(
             && !plan
                 .bodies
                 .iter()
-                .any(|b| b.drawn && b.pivot.and_then(|pv| node_named(&m.parts[pv].name)) == Some(i))
+                .any(|b| b.wheel && b.pivot.and_then(|pv| node_named(&m.parts[pv].name)) == Some(i))
         {
             continue;
         }
@@ -553,7 +558,7 @@ pub fn export(
                 .unwrap_or(origin),
             Some(pv) => {
                 let n = node_named(&m.parts[pv].name).unwrap();
-                if b.drawn {
+                if b.wheel {
                     // A wheel turns about the middle of its geometry.
                     let mut lo = Vec3::splat(f32::MAX);
                     let mut hi = Vec3::splat(f32::MIN);

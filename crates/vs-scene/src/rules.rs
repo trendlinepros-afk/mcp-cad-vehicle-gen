@@ -158,7 +158,7 @@ fn pose_label(scene: &Scene, changed: Option<(usize, &str)>) -> String {
 }
 
 /// A pose to check, and which joint was moved to its "min"/"max" end.
-type Pose<'a> = (Vec<f32>, Option<(usize, &'a str)>);
+pub type Pose<'a> = (Vec<f32>, Option<(usize, &'a str)>);
 
 /// Per-node solids for fast inside tests (object space).
 struct Solids {
@@ -248,7 +248,7 @@ impl Solids {
 }
 
 /// Clipping in the given poses (each with what was moved, for the report).
-fn clipping_in_poses(scene: &Scene, poses: &[Pose], opts: &Options) -> Vec<Violation> {
+pub fn clipping_in_poses(scene: &Scene, poses: &[Pose], opts: &Options) -> Vec<Violation> {
     let rest = scene.default_pose();
     let n = scene.nodes.len();
     let local: Vec<Option<(Vec3, Vec3)>> = (0..n).map(|i| aabb_of(scene, i)).collect();

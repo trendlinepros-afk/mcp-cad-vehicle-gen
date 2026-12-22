@@ -1,0 +1,130 @@
+{
+ "id": "tandem_dump_trailer",
+ "name": "Tandem-Axle Dump Trailer",
+ "kind": "trailer",
+ "shelf": "trailer",
+ "price": 14500,
+ "bodies": {
+  "Chassis": {
+   "mass_kg": 1100,
+   "parts": [
+    "frame"
+   ]
+  },
+  "Bed": {
+   "mass_kg": 700
+  },
+  "Tailgate": {
+   "drawn": true,
+   "parts": [
+    "tailgate"
+   ]
+  }
+ },
+ "com": [
+  -0.3,
+  0.0,
+  0.75
+ ],
+ "machine": {
+  "brake_nm": {
+   "rear": 1800
+  },
+  "park_brake_nm": 1800,
+  "suspension": {
+   "static_front": 0.05,
+   "static_rear": 0.05,
+   "damping": 0.3,
+   "travel": 0.1,
+   "tyre_deflection": 0.02,
+   "wheel_inertia": 1.2
+  }
+ },
+ "cylinders": {
+  "hoist": {
+   "bore": 0.1,
+   "rod": 0.06,
+   "lever": "tip"
+  }
+ },
+ "system_pressure": 17000000,
+ "pump_flow": 0.0006,
+ "wheels": [
+  {
+   "part": "wheel_1l",
+   "axle": "rear"
+  },
+  {
+   "part": "wheel_1r",
+   "axle": "rear"
+  },
+  {
+   "part": "wheel_2l",
+   "axle": "rear"
+  },
+  {
+   "part": "wheel_2r",
+   "axle": "rear"
+  }
+ ],
+ "places": {
+  "HITCH_Ball": {
+   "point": [
+    3.15,
+    0.0,
+    0.5
+   ]
+  },
+  "JACK_Side": {
+   "point": [
+    2.6,
+    0.2,
+    0.9
+   ]
+  },
+  "BED_Floor": {
+   "point": [
+    -2.45,
+    0.0,
+    0.82
+   ],
+   "body": "Bed"
+  }
+ },
+ "sheet": {
+  "hitch": {
+   "node": "HITCH_Ball",
+   "type": "ball",
+   "jack": "JACK_Side",
+   "jack_m": 0.9
+  },
+  "bed": {
+   "node": "BED_Floor",
+   "body": "Bed",
+   "length": 4.0,
+   "width": 1.88,
+   "height": 0.6,
+   "tail_lip": 0.05,
+   "tip": {
+    "pin": "PIN_Bed",
+    "lever": "tip",
+    "max_deg": 45,
+    "tail_open_deg": 6,
+    "control": "hold"
+   },
+   "tailgate": {
+    "body": "Tailgate",
+    "max_deg": 100,
+    "swing": "free",
+    "locked": false
+   }
+  }
+ },
+ "estimated": [
+  "bodies",
+  "com",
+  "machine",
+  "system_pressure",
+  "pump_flow"
+ ]
+}
