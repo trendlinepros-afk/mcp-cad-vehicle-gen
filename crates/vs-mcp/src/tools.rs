@@ -101,9 +101,10 @@ pub fn list() -> Vec<Value> {
         ),
         tool(
             "render_view",
-            "Render the machine as a PNG to compare with the photos. yaw 0 looks from the front (+X), 90 from the left; pitch is degrees above the horizon. pose sets joints by name (degrees, or metres for track travel).",
+            "Render the machine as a PNG to compare with the photos. yaw 0 looks from the front (+X), 90 from the left; pitch is degrees above the horizon. pose sets joints by name (degrees, or metres for track travel). show \"collision\": the game's convex collision shapes as the pack would export them, a colour per body over a ghost of the model (check a bucket's inside is empty, decks and floors flat).",
             json!({ "project": p, "yaw_deg": { "type": "number" }, "pitch_deg": { "type": "number" }, "zoom": { "type": "number" },
-                    "width": { "type": "integer" }, "height": { "type": "integer" }, "pose": { "type": "object" } }),
+                    "width": { "type": "integer" }, "height": { "type": "integer" }, "pose": { "type": "object" },
+                    "show": { "type": "string", "enum": ["model", "collision"] } }),
             &["project"],
         ),
         tool(
@@ -975,7 +976,21 @@ impl Server {
                 let p = self.project(args)?;
                 let prepared = self.build_scene(&p)?;
                 let v = vs_scene::rules::check(&prepared.scene, &Default::default());
-                Ok(text(vs_scene::rules::report(&v)))
+                let mut out = vs_scene::rules::report(&v);
+                // Hydraulic cylinders: real numbers and their checks.
+                if let Ok(Machine::Custom { params }) = self.machine(&p) {
+                    let cyl = vs_pack::cyl::report(&prepared.scene, &params);
+                    if !cyl.is_empty() {
+                        out.push_str("\n\nCylinders:");
+                        for (line, bad) in cyl {
+                            out.push_str(&format!("\n- {line}"));
+                            for b in bad {
+                                out.push_str(&format!("\n  PROBLEM: {b}"));
+                            }
+                        }
+                    }
+                }
+                Ok(text(out))
             }
             "search_textures" => {
                 let lib = self.library();
@@ -1253,7 +1268,31 @@ impl Server {
         args: &Value,
     ) -> Result<(Vec<u8>, String), String> {
         let prepared = self.build_scene(p)?;
-        let (scene, kernel, baked) = (prepared.scene, prepared.kernel, prepared.baked);
+        let (mut scene, kernel, mut baked) = (prepared.scene, prepared.kernel, prepared.baked);
+        // The game's collision shapes, read back from the pack as it would export.
+        let mut collision_note = String::new();
+        if args["show"].as_str() == Some("collision") {
+            let (m, built) = self.custom_scene(p)?;
+            let (spec, _) = self.game_spec(p, &m, &built);
+            let out =
+                vs_pack::export(&built, &m, &spec, vs_pack::export::grey_png(64)).map_err(|e| {
+                    format!(
+                        "can't export to show collision; missing: {}",
+                        e.0.join(", ")
+                    )
+                })?;
+            let (s, counts) = vs_pack::view::collision_scene(&out.zip)?;
+            scene = s;
+            baked = None;
+            collision_note = format!(
+                " Collision (each body a colour, the model ghosted, hinges at 0): {}.",
+                counts
+                    .iter()
+                    .map(|(b, n)| format!("{b} {n}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
         let mut pose = scene.default_pose();
         if let Some(obj) = args["pose"].as_object() {
             for j in scene.joints() {
@@ -1359,15 +1398,19 @@ impl Server {
         names.dedup();
         Ok((
             rgba,
-            format!(
-                "{w}x{h}, built on {kernel}, {tris} triangles, {}. Parts: {}",
-                if textured {
-                    "with baked textures"
-                } else {
-                    "not baked (run bake_textures after the texture step)"
-                },
-                names.join(", ")
-            ),
+            if collision_note.is_empty() {
+                format!(
+                    "{w}x{h}, built on {kernel}, {tris} triangles, {}. Parts: {}",
+                    if textured {
+                        "with baked textures"
+                    } else {
+                        "not baked (run bake_textures after the texture step)"
+                    },
+                    names.join(", ")
+                )
+            } else {
+                format!("{w}x{h}.{collision_note}")
+            },
         ))
     }
 

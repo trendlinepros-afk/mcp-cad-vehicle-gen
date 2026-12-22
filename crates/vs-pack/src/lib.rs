@@ -14,6 +14,7 @@ pub mod glb;
 pub mod hull;
 pub mod spec;
 pub mod tracks;
+pub mod view;
 
 pub use export::{export, missing, Exported, Missing};
 pub use spec::{GameSpec, Kind, GAME_FILE};

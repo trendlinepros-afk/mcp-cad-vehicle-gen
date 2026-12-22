@@ -681,6 +681,23 @@ pub fn export(
             doc.nodes[gn].mesh.push(p);
         }
     }
+    // One primitive per material per body (track shoes, bolts and the like
+    // come from many scene nodes).
+    for gn in &mut doc.nodes {
+        let mut merged: Vec<Prim> = Vec::new();
+        for p in std::mem::take(&mut gn.mesh) {
+            match merged.iter_mut().find(|q| q.material == p.material) {
+                Some(q) => {
+                    let base = q.positions.len() as u32;
+                    q.positions.extend(p.positions);
+                    q.normals.extend(p.normals);
+                    q.indices.extend(p.indices.iter().map(|i| i + base));
+                }
+                None => merged.push(p),
+            }
+        }
+        gn.mesh = merged;
+    }
     // Drawn cylinder barrels and rods: at their body's origin, as the kit's examples.
     let mut barrel_name: HashMap<String, (String, String)> = HashMap::new();
     for (name, ni, body) in &drawn_cyl {

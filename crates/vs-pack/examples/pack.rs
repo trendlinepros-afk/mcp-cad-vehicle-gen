@@ -2,10 +2,11 @@
 //! kit's own checker): `cargo run -p vs-pack --example pack -- machine.json game.json out.zip`.
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
-    let machine: vs_parts::Machine =
-        serde_json::from_str(&std::fs::read_to_string(&a[0]).unwrap()).unwrap();
-    let vs_parts::Machine::Custom { params: m } = machine else {
-        panic!("a part-by-part machine")
+    let text = std::fs::read_to_string(&a[0]).unwrap();
+    // A project's machine.json, or the bare part-by-part machine.
+    let m = match serde_json::from_str::<vs_parts::Machine>(&text) {
+        Ok(vs_parts::Machine::Custom { params }) => params,
+        _ => serde_json::from_str::<vs_parts::custom::CustomMachine>(&text).unwrap(),
     };
     let spec: vs_pack::GameSpec =
         serde_json::from_str(&std::fs::read_to_string(&a[1]).unwrap()).unwrap();
