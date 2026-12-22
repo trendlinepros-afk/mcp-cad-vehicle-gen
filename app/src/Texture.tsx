@@ -25,7 +25,7 @@ const LAYERS: { key: keyof Layers; label: string }[] = [
   { key: "streaks", label: "Streaks, scratches" },
 ];
 const FINISHES: Finish[] = [
-  "paint", "bare_steel", "chrome", "rubber", "glass", "leather", "fabric", "plastic", "floor_mat", "tread_plate", "screen",
+  "paint", "bare_steel", "cast_iron", "chrome", "rubber", "glass", "leather", "fabric", "plastic", "floor_mat", "tread_plate", "screen",
 ];
 const SEARCH_HINT: Partial<Record<Finish, string>> = {
   paint: "painted metal",
@@ -222,7 +222,7 @@ export function Texture({
       <div className="step-card">
         <p className="small">
           {bake
-            ? `Baked: ${new Set(bake.entries.map((e) => e.key)).size} texture sets from real scanned textures, weathered to the settings below.`
+            ? `Baked: ${new Set(bake.entries.map((e) => e.key)).size} texture sets, weathered to the settings below.`
             : bakeStale
               ? "Settings or model changed since the last bake: bake again to update the textures."
               : tex
@@ -236,7 +236,7 @@ export function Texture({
           </div>
         )}
         <div className="row">
-          <button className="primary" onClick={() => onAsk("Run the texture step: study the photos (including the cab interior), set each material's colour, finish, scanned library texture and weathering to match them, then bake_textures and render to check.")}>
+          <button className="primary" onClick={() => onAsk("Run the texture step: study the photos (including the cab interior), set each material's colour, finish and weathering to match them, then bake_textures and render to check.")}>
             Texture from photos with Claude
           </button>
           <button className={bake ? "" : "primary"} onClick={runBake} disabled={!!baking || blocked} title={blocked ? "Fix the build rule violations first" : ""}>
@@ -263,6 +263,20 @@ export function Texture({
       </div>
       {tex && (
         <>
+          <label className="prop two">
+            <span>Textures</span>
+            <select
+              value={tex.textures ?? "own"}
+              onChange={(e) => {
+                dirty.current = true;
+                setTex({ ...tex, textures: e.target.value as "own" | "library" });
+              }}
+              title="Own: the app's own patterns only, nothing downloaded (needed for game packs)"
+            >
+              <option value="own">Own patterns only</option>
+              <option value="library">Allow library scans</option>
+            </select>
+          </label>
           <label className="prop">
             <span>Condition</span>
             <input
@@ -297,9 +311,13 @@ export function Texture({
               </label>
               <label className="prop two">
                 <span>Texture</span>
-                <button className="tex-choice" onClick={() => setPicking(true)} title="Search the texture libraries">
-                  {(entry?.library ?? defaults[entry?.finish ?? slot.finish] ?? "") || "procedural"} · Change…
-                </button>
+                {(tex.textures ?? "own") === "own" ? (
+                  <span className="muted small">The app's own pattern for this finish</span>
+                ) : (
+                  <button className="tex-choice" onClick={() => setPicking(true)} title="Search the texture libraries">
+                    {(entry?.library ?? defaults[entry?.finish ?? slot.finish] ?? "") || "procedural"} · Change…
+                  </button>
+                )}
               </label>
               {picking && (
                 <TexturePicker

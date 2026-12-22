@@ -115,15 +115,16 @@ pub fn list() -> Vec<Value> {
         ),
         tool(
             "set_texture",
-            "The texture step: paint and weather the finished model to match the photos. Per material slot (names from get_texture): color (sRGB 0-1, sampled from the photos under neutral light), roughness, metallic, finish (paint, bare_steel, glass, rubber, chrome), wear (0 clean..1 filthy), and layers {chips, rust, dust, mud, fade, streaks} (0 none, 1 normal, up to 3). condition sets overall age (0 new, 0.35 working, 0.7 worn, 1 derelict). Entries merge by name unless replace is true. Say what you based it on in notes.",
+            "The texture step: paint and weather the finished model to match the photos. textures: \"own\" (the default: only the app's own procedural patterns, nothing downloaded; game packs need this) or \"library\" (also scanned CC0 textures from search_textures, per material in `library`). Per material slot (names from get_texture): color (sRGB 0-1, sampled from the photos under neutral light), roughness, metallic, finish (paint, bare_steel, glass, rubber, chrome), wear (0 clean..1 filthy), and layers {chips, rust, dust, mud, fade, streaks} (0 none, 1 normal, up to 3). condition sets overall age (0 new, 0.35 working, 0.7 worn, 1 derelict). Entries merge by name unless replace is true. Say what you based it on in notes.",
             json!({ "project": p, "condition": { "type": "number" }, "notes": { "type": "string" }, "replace": { "type": "boolean" },
+                    "textures": { "type": "string", "enum": ["own", "library"] },
                     "materials": { "type": "array", "items": { "type": "object", "properties": {
                         "name": { "type": "string" },
                         "color": { "type": "array", "items": { "type": "number" } },
                         "roughness": { "type": "number" }, "metallic": { "type": "number" },
-                        "finish": { "type": "string", "enum": ["paint", "bare_steel", "glass", "rubber", "chrome"] },
+                        "finish": { "type": "string", "enum": ["paint", "bare_steel", "cast_iron", "glass", "rubber", "chrome", "leather", "fabric", "plastic", "floor_mat", "tread_plate", "screen"] },
                         "wear": { "type": "number" },
-                        "library": { "type": "string", "description": "Scanned texture from search_textures, e.g. \"ambientcg:Leather026\" (empty string: procedural only)." },
+                        "library": { "type": "string", "description": "Only with textures \"library\": a scanned texture from search_textures, e.g. \"ambientcg:Leather026\" (empty string: the app's own pattern)." },
                         "layers": { "type": "object", "properties": {
                             "chips": { "type": "number" }, "rust": { "type": "number" }, "dust": { "type": "number" },
                             "mud": { "type": "number" }, "fade": { "type": "number" }, "streaks": { "type": "number" } } }
@@ -138,9 +139,9 @@ pub fn list() -> Vec<Value> {
         ),
         tool(
             "search_textures",
-            "Search the free CC0 texture libraries (ambientCG ~2,000 and Poly Haven ~700 scanned PBR materials) for a surface's real texture: leather, seat fabric, rubber mat, diamond plate, painted metal, rust... Use the spec in set_texture's `library`; it is downloaded automatically when baking.",
-            json!({ "query": { "type": "string" }, "source": { "type": "string", "enum": ["ambientcg", "polyhaven"] }, "limit": { "type": "integer" } }),
-            &["query"],
+            "Only for projects set to textures \"library\" (set_texture): search the free CC0 texture libraries (ambientCG ~2,000 and Poly Haven ~700 scanned PBR materials) for a surface's texture. Projects use their own procedural patterns by default (fabric weave, leather grain, tread plate, cast iron, floor mat, stipple, mill scale), and game packs must not contain downloaded textures.",
+            json!({ "project": p, "query": { "type": "string" }, "source": { "type": "string", "enum": ["ambientcg", "polyhaven"] }, "limit": { "type": "integer" } }),
+            &["project", "query"],
         ),
         tool(
             "bake_textures",
@@ -648,6 +649,10 @@ impl Server {
                 if let Some(n) = args["notes"].as_str() {
                     t.notes = n.to_owned();
                 }
+                if let Some(src) = args.get("textures").filter(|v| !v.is_null()) {
+                    t.textures = serde_json::from_value(src.clone())
+                        .map_err(|_| "textures: \"own\" or \"library\"".to_string())?;
+                }
                 let incoming: Vec<MaterialTexture> =
                     serde_json::from_value(args.get("materials").cloned().unwrap_or(json!([])))
                         .map_err(|e| format!("materials: {e}"))?;
@@ -993,6 +998,12 @@ impl Server {
                 Ok(text(out))
             }
             "search_textures" => {
+                let p = self.project(args)?;
+                let own = vs_build::project::texture_set(&p.path)
+                    .is_none_or(|t| t.textures == vs_scene::texture::TextureSource::Own);
+                if own {
+                    return Err("This project uses its own textures only (textures: \"own\", the default): every finish gets the app's own procedural pattern and nothing is downloaded. Set textures: \"library\" with set_texture to allow library textures (not for game packs).".into());
+                }
                 let lib = self.library();
                 let hits = lib.search(
                     s(args, "query")?,
@@ -1011,10 +1022,17 @@ impl Server {
                 let w = self.worker.get_or_insert_with(vs_build::Worker::default);
                 let index = vs_build::project::bake(w, &p.path, &lib, &|_, _| {})?;
                 Ok(text(format!(
-                    "Baked {} texture sets in {:.0}s. Library textures used: {}. The app shows them now; render_view to check.",
+                    "Baked {} texture sets in {:.0}s. {} The app shows them now; render_view to check.",
                     index.entries.iter().map(|e| &e.key).collect::<std::collections::BTreeSet<_>>().len(),
                     index.seconds,
-                    index.sources.iter().map(|(m, s)| format!("{m}={s}")).collect::<Vec<_>>().join(", ")
+                    if index.sources.is_empty() {
+                        "Own textures only: every pattern is the app's own, nothing downloaded.".to_string()
+                    } else {
+                        format!(
+                            "Downloaded library textures used (not allowed in game packs): {}.",
+                            index.sources.iter().map(|(m, s)| format!("{m}={s}")).collect::<Vec<_>>().join(", ")
+                        )
+                    }
                 )))
             }
             "export_model" => {

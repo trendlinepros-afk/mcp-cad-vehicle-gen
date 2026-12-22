@@ -23,8 +23,8 @@ nothing is imported. Take dimensions from the spec and proportions from the phot
 details (plates, gussets, lugs, pins, bosses, seams, hoses, lights, glass, interior), crawler tracks and hydraulic cylinders \
 as components, and give every moving part its hinge. render_view at the photos' angles, compare, and iterate until they match.\n\
 3. Texture: once the shape is right, get_texture and set_texture: sample each material's colour from the photos, set its finish, \
-pick a real scanned texture with search_textures where the default isn't right (seat leather or fabric, floor mat, plates), \
-and weather it (chips, rust, dust, mud, fade, streaks, overall condition) to match what the photos show. Then bake_textures \
+keep textures \"own\" (the default: the app's own patterns for fabric, leather, tread plate, cast iron, floor mat; nothing \
+downloaded, which game packs require), and weather it (chips, rust, dust, mud, fade, streaks, overall condition) to match what the photos show. Then bake_textures \
 and render to check. compare_photo puts each photo beside the model from the same angle: use it to match shape and finish.\n\
 5. Export: export_model writes a .glb (hierarchy, joints, baked maps) for Unreal.\n\
 6. Dirt Digger: to put the machine in the game, get_game_spec (a draft from the model and spec when there's none: check \

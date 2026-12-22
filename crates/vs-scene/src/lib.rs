@@ -92,6 +92,8 @@ pub enum Finish {
     TreadPlate,
     /// Display screen: glows, shows the machine's monitor.
     Screen,
+    /// Sand-cast iron (counterweights, hubs, housings): pitted, dull.
+    CastIron,
 }
 
 impl Finish {
@@ -109,6 +111,7 @@ impl Finish {
             Finish::FloorMat => 8.0,
             Finish::TreadPlate => 9.0,
             Finish::Screen => 10.0,
+            Finish::CastIron => 11.0,
         }
     }
 }

@@ -13,6 +13,7 @@ pub mod export;
 pub mod glb;
 pub mod hull;
 pub mod spec;
+pub mod textures;
 pub mod tracks;
 pub mod view;
 
