@@ -238,46 +238,73 @@ fn solid_share(h: &Hull, solid: &Bvh, seed: &mut u64) -> f64 {
     }
 }
 
-fn split(tris: &[[DVec3; 3]], solid: &Bvh, depth: u32, out: &mut Vec<Hull>, seed: &mut u64) {
-    let pts: Vec<DVec3> = tris.iter().flatten().copied().collect();
-    let Some(h) = bounded(&pts) else { return };
-    if depth >= 5 || tris.len() < 8 || solid_share(&h, solid, seed) > 0.7 {
-        out.push(h);
-        return;
-    }
-    // Cut across the longest side, at the middle of the triangles.
-    let lo = pts.iter().fold(DVec3::splat(f64::MAX), |a, b| a.min(*b));
-    let hi = pts.iter().fold(DVec3::splat(f64::MIN), |a, b| a.max(*b));
-    let d = hi - lo;
-    let axis = if d.x >= d.y && d.x >= d.z {
-        DVec3::X
-    } else if d.y >= d.z {
-        DVec3::Y
-    } else {
-        DVec3::Z
-    };
-    let mut keys: Vec<f64> = tris
-        .iter()
-        .map(|t| ((t[0] + t[1] + t[2]) / 3.0).dot(axis))
-        .collect();
-    keys.sort_by(f64::total_cmp);
-    let mid = keys[keys.len() / 2];
-    let (a, b): (Vec<_>, Vec<_>) = tris
-        .iter()
-        .partition(|t| ((t[0] + t[1] + t[2]) / 3.0).dot(axis) < mid);
-    if a.is_empty() || b.is_empty() {
-        out.push(h);
-        return;
-    }
-    split(&a, solid, depth + 1, out, seed);
-    split(&b, solid, depth + 1, out, seed);
+/// One candidate collision shape: the triangles it wraps and their hull.
+struct Cand {
+    tris: Vec<[DVec3; 3]>,
+    hull: Hull,
+    /// Which solid it belongs to (for the inside test).
+    piece: usize,
+    /// Share of the hull that is solid (1 = fits the part closely).
+    share: f64,
+    depth: u32,
+    /// Can't be cut further.
+    done: bool,
 }
 
-/// Collision hulls for a body's pieces (largest first, at most 32), and how
-/// many small ones were left out to stay within that.
+/// Cut `tris` in two across the axis that leaves the least empty space
+/// (the smallest total hull volume), at the middle of the triangles.
+#[allow(clippy::type_complexity)]
+fn best_cut(tris: &[[DVec3; 3]]) -> Option<(Vec<[DVec3; 3]>, Vec<[DVec3; 3]>, Hull, Hull)> {
+    let mut best: Option<(f64, Vec<[DVec3; 3]>, Vec<[DVec3; 3]>, Hull, Hull)> = None;
+    for axis in [DVec3::X, DVec3::Y, DVec3::Z] {
+        let mut keys: Vec<f64> = tris
+            .iter()
+            .map(|t| ((t[0] + t[1] + t[2]) / 3.0).dot(axis))
+            .collect();
+        keys.sort_by(f64::total_cmp);
+        let mid = keys[keys.len() / 2];
+        let (a, b): (Vec<_>, Vec<_>) = tris
+            .iter()
+            .partition(|t| ((t[0] + t[1] + t[2]) / 3.0).dot(axis) < mid);
+        if a.is_empty() || b.is_empty() {
+            continue;
+        }
+        let ha = bounded(&a.iter().flatten().copied().collect::<Vec<_>>());
+        let hb = bounded(&b.iter().flatten().copied().collect::<Vec<_>>());
+        let (Some(ha), Some(hb)) = (ha, hb) else {
+            continue;
+        };
+        let v = ha.volume() + hb.volume();
+        if best.as_ref().is_none_or(|b| v < b.0) {
+            best = Some((v, a, b, ha, hb));
+        }
+    }
+    best.map(|(_, a, b, ha, hb)| (a, b, ha, hb))
+}
+
+impl Hull {
+    pub fn area(&self) -> f64 {
+        self.tris
+            .iter()
+            .map(|t| {
+                let [a, b, c] = t.map(|i| self.points[i]);
+                (b - a).cross(c - a).length() * 0.5
+            })
+            .sum()
+    }
+}
+
+/// Collision hulls for a body's pieces (at most 32), and how many small
+/// ones were left out to stay within that. Each solid piece starts as one
+/// hull; the budget then goes to cutting the emptiest ones (a bucket's
+/// bowl, an L-shaped bracket) along the axis that removes the most empty
+/// space, until every hull fits its part closely or the budget is spent.
+/// When there are more pieces than the budget, the smallest by surface
+/// are left out (bolts and lugs before plates).
 pub fn body_hulls(pieces: &[Piece]) -> (Vec<Hull>, usize) {
-    let mut out = Vec::new();
     let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+    let mut solids = Vec::new();
+    let mut cands: Vec<Cand> = Vec::new();
     for piece in pieces {
         let pts: Vec<DVec3> = piece.tris.iter().flatten().copied().collect();
         if pts.is_empty() {
@@ -288,6 +315,7 @@ pub fn body_hulls(pieces: &[Piece]) -> (Vec<Hull>, usize) {
         if thin_rod(lo, hi) {
             continue;
         }
+        let Some(hull) = bounded(&pts) else { continue };
         let solid = Bvh::new(
             piece
                 .tris
@@ -295,11 +323,64 @@ pub fn body_hulls(pieces: &[Piece]) -> (Vec<Hull>, usize) {
                 .map(|t| t.map(|v| v.as_vec3()))
                 .collect::<Vec<[Vec3; 3]>>(),
         );
-        split(&piece.tris, &solid, 0, &mut out, &mut seed);
+        let share = solid_share(&hull, &solid, &mut seed);
+        cands.push(Cand {
+            tris: piece.tris.clone(),
+            hull,
+            piece: solids.len(),
+            share,
+            depth: 0,
+            done: false,
+        });
+        solids.push(solid);
     }
+    let mut dropped = 0;
+    if cands.len() > MAX_HULLS {
+        cands.sort_by(|a, b| b.hull.area().total_cmp(&a.hull.area()));
+        dropped = cands.len() - MAX_HULLS;
+        cands.truncate(MAX_HULLS);
+    }
+    // Cut the hull with the most empty space in it, while the budget lasts.
+    while cands.len() < MAX_HULLS {
+        let Some(worst) = cands
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| !c.done && c.share <= 0.7 && c.depth < 7 && c.tris.len() >= 8)
+            .max_by(|a, b| {
+                let e = |c: &Cand| (1.0 - c.share) * c.hull.volume();
+                e(a.1).total_cmp(&e(b.1))
+            })
+            .map(|(i, _)| i)
+        else {
+            break;
+        };
+        match best_cut(&cands[worst].tris) {
+            Some((a, b, ha, hb)) => {
+                let (piece, depth) = (cands[worst].piece, cands[worst].depth + 1);
+                let sa = solid_share(&ha, &solids[piece], &mut seed);
+                let sb = solid_share(&hb, &solids[piece], &mut seed);
+                cands[worst] = Cand {
+                    tris: a,
+                    hull: ha,
+                    piece,
+                    share: sa,
+                    depth,
+                    done: false,
+                };
+                cands.push(Cand {
+                    tris: b,
+                    hull: hb,
+                    piece,
+                    share: sb,
+                    depth,
+                    done: false,
+                });
+            }
+            None => cands[worst].done = true,
+        }
+    }
+    let mut out: Vec<Hull> = cands.into_iter().map(|c| c.hull).collect();
     out.sort_by(|a, b| b.volume().total_cmp(&a.volume()));
-    let dropped = out.len().saturating_sub(MAX_HULLS);
-    out.truncate(MAX_HULLS);
     (out, dropped)
 }
 

@@ -48,3 +48,49 @@ fn tandem_axle_dump_trailer() {
         include_str!("fixtures/trailer_game.json"),
     );
 }
+
+/// The game's collision for the bucket is hollow: floor, back and sides as
+/// their own shapes, nothing across the mouth.
+#[test]
+fn a_bucket_is_hollow_in_collision() {
+    let m: CustomMachine =
+        serde_json::from_str(include_str!("fixtures/mini_ex_machine.json")).unwrap();
+    let spec: GameSpec = serde_json::from_str(include_str!("fixtures/mini_ex_game.json")).unwrap();
+    let scene = vs_parts::custom::build(&mut PreviewKernel::new(), &m).unwrap();
+    let out = vs_pack::export(&scene, &m, &spec, vs_pack::export::grey_png(64)).unwrap();
+    let (view, counts) = vs_pack::view::collision_scene(&out.zip).unwrap();
+    let hulls: Vec<Vec<[glam::Vec3; 3]>> = view
+        .nodes
+        .iter()
+        .filter(|n| n.name.starts_with("UCX_Bucket_"))
+        .map(|n| {
+            let s = &n.surfaces[0].mesh;
+            let o = glam::Vec3::from(n.origin);
+            s.indices
+                .chunks_exact(3)
+                .map(|t| {
+                    t.iter()
+                        .map(|&i| glam::Vec3::from(s.positions[i as usize]) + o)
+                        .collect::<Vec<_>>()
+                        .try_into()
+                        .unwrap()
+                })
+                .collect()
+        })
+        .collect();
+    assert!(hulls.len() >= 4, "{counts:?}");
+    let (mut lo, mut hi) = (glam::Vec3::splat(f32::MAX), glam::Vec3::splat(f32::MIN));
+    for t in hulls.iter().flatten() {
+        for p in t {
+            lo = lo.min(*p);
+            hi = hi.max(*p);
+        }
+    }
+    // The middle of the bucket is in its bowl: inside no collision shape.
+    let mid = (lo + hi) * 0.5;
+    let inside = |h: &Vec<[glam::Vec3; 3]>| {
+        h.iter()
+            .all(|[a, b, c]| (mid - *a).dot((*b - *a).cross(*c - *a)) <= 0.0)
+    };
+    assert!(!hulls.iter().any(inside), "the bucket's bowl is filled in");
+}

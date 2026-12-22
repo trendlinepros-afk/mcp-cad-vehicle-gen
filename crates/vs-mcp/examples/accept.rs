@@ -84,17 +84,21 @@ fn main() {
             }
         }
     }
-    for (view, yaw, pitch) in [
-        ("three_quarter", 35.0, 18.0),
-        ("side", 90.0, 4.0),
-        ("rear", 215.0, 18.0),
-        ("front", 0.0, 8.0),
+    for (view, yaw, pitch, show) in [
+        ("collision", 35.0, 30.0, "collision"),
+        ("three_quarter", 35.0, 18.0, "model"),
+        ("side", 90.0, 4.0, "model"),
+        ("rear", 215.0, 18.0, "model"),
+        ("front", 0.0, 8.0, "model"),
     ] {
         let (_, r) = call(
             &mut s,
             "render_view",
-            json!({ "project": project, "yaw_deg": yaw, "pitch_deg": pitch, "width": 1280, "height": 800 }),
+            json!({ "project": project, "yaw_deg": yaw, "pitch_deg": pitch, "width": 1280, "height": 800, "show": show }),
         );
+        if show == "collision" {
+            println!("== collision view: {}", r["content"][1]["text"]);
+        }
         if let Some(d) = r["content"][0]["data"].as_str() {
             std::fs::write(
                 out.join(format!("{view}.png")),
