@@ -23,6 +23,19 @@ export function Research({
   const [spec, setSpec] = useState<MachineSpec | null>(null);
   const [hasKey, setHasKey] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Spending limit per research run (USD), kept in the project. */
+  const [limit, setLimit] = useState<number | null>(null);
+  useEffect(() => {
+    api.researchBudget(project.path).then(setLimit).catch(() => {});
+  }, [project.path]);
+  const saveLimit = (v: string) => {
+    const usd = Number(v);
+    if (!(usd > 0)) return;
+    api
+      .setResearchBudget(project.path, usd)
+      .then(setLimit)
+      .catch((e) => setError(String(e)));
+  };
   /** Research the app closed in the middle of. */
   const [interrupted, setInterrupted] = useState<RunMarker | null>(null);
   useEffect(() => {
@@ -75,9 +88,25 @@ export function Research({
       </p>
       {named &&
         (hasKey ? (
-          <button onClick={research} disabled={busy}>
-            {busy ? "Researching…" : spec ? "Research again" : "Research specs"}
-          </button>
+          <div className="row">
+            <button onClick={research} disabled={busy}>
+              {busy ? "Researching…" : spec ? "Research again" : "Research specs"}
+            </button>
+            {limit !== null && (
+              <label className="small muted" title="Most a research run may spend (USD, list prices)">
+                Limit ${" "}
+                <input
+                  key={limit}
+                  type="number"
+                  min="0.1"
+                  step="0.5"
+                  defaultValue={limit}
+                  style={{ width: "4.5em" }}
+                  onBlur={(e) => saveLimit(e.target.value)}
+                />
+              </label>
+            )}
+          </div>
         ) : (
           <p className="small">
             No API key: ask Claude over MCP to "research the specs for this machine", or add a key in Settings.
@@ -122,6 +151,12 @@ export function Research({
         </div>
       )}
       {msg && <p className="small muted">{msg}</p>}
+      {job && (job.running || job.stop_reason) && (
+        <p className="small muted">
+          Research: ${job.spent_usd.toFixed(2)} of ${job.limit_usd.toFixed(2)}
+          {!job.running && job.stop_reason ? ` (${job.stop_reason})` : ""}
+        </p>
+      )}
     </fieldset>
   );
 }
