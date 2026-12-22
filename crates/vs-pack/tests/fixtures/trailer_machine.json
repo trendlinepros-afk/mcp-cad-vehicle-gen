@@ -1,0 +1,1463 @@
+{
+ "materials": [
+  {
+   "name": "Paint",
+   "color": [
+    0.08,
+    0.08,
+    0.09
+   ],
+   "finish": "paint",
+   "roughness": 0.45,
+   "metallic": 0.0,
+   "opacity": 1.0,
+   "wear": 0.5
+  },
+  {
+   "name": "BedPaint",
+   "color": [
+    0.1,
+    0.1,
+    0.11
+   ],
+   "finish": "paint",
+   "roughness": 0.5,
+   "metallic": 0.0,
+   "opacity": 1.0,
+   "wear": 0.9
+  },
+  {
+   "name": "Steel",
+   "color": [
+    0.5,
+    0.5,
+    0.52
+   ],
+   "finish": "bare_steel",
+   "roughness": 0.35,
+   "metallic": 0.9,
+   "opacity": 1.0,
+   "wear": 0.3
+  },
+  {
+   "name": "Chrome",
+   "color": [
+    0.92,
+    0.92,
+    0.92
+   ],
+   "finish": "chrome",
+   "roughness": 0.08,
+   "metallic": 1.0,
+   "opacity": 1.0,
+   "wear": 0.3
+  },
+  {
+   "name": "TyreRubber",
+   "color": [
+    0.05,
+    0.05,
+    0.05
+   ],
+   "finish": "rubber",
+   "roughness": 0.9,
+   "metallic": 0.0,
+   "opacity": 1.0,
+   "wear": 0.3
+  },
+  {
+   "name": "TailLens",
+   "color": [
+    0.8,
+    0.05,
+    0.05
+   ],
+   "finish": "glass",
+   "roughness": 0.05,
+   "metallic": 0.0,
+   "opacity": 0.6,
+   "wear": 0.3
+  }
+ ],
+ "parts": [
+  {
+   "name": "frame",
+   "shapes": [
+    {
+     "shape": {
+      "type": "rounded_box",
+      "size": [
+       4.35,
+       0.1,
+       0.15999999999999992
+      ],
+      "radius": 0.012,
+      "crown": 0.0,
+      "bulge": 0.0
+     },
+     "position": [
+      -0.275,
+      0.5,
+      0.63
+     ]
+    },
+    {
+     "shape": {
+      "type": "tube",
+      "from": [
+       1.85,
+       0.5,
+       0.63
+      ],
+      "to": [
+       3.0,
+       0,
+       0.58
+      ],
+      "radius": 0.05
+     },
+     "material": "Paint"
+    },
+    {
+     "shape": {
+      "type": "rounded_box",
+      "size": [
+       0.1,
+       0.13,
+       0.13
+      ],
+      "radius": 0.012,
+      "crown": 0.0,
+      "bulge": 0.0
+     },
+     "position": [
+      -2.43,
+      0.5,
+      0.64
+     ],
+     "material": "Steel"
+    },
+    {
+     "shape": {
+      "type": "rounded_box",
+      "size": [
+       0.03,
+       0.08,
+       0.07
+      ],
+      "radius": 0.01,
+      "crown": 0.0,
+      "bulge": 0.0
+     },
+     "position": [
+      -2.455,
+      0.45,
+      0.6
+     ],
+     "material": "TailLens"
+    },
+    {
+     "shape": {
+      "type": "rounded_box",
+      "size": [
+       4.35,
+       0.1,
+       0.15999999999999992
+      ],
+      "radius": 0.012,
+      "crown": 0.0,
+      "bulge": 0.0
+     },
+     "position": [
+      -0.275,
+      -0.5,
+      0.63
+     ]
+    },
+    {
+     "shape": {
+      "type": "tube",
+      "from": [
+       1.85,
+       -0.5,
+       0.63
+      ],
+      "to": [
+       3.0,
+       0,
+       0.58
+      ],
+      "radius": 0.05
+     },
+     "material": "Paint"
+    },
+    {
+     "shape": {
+      "type": "rounded_box",
+      "size": [
+       0.1,
+       0.13,
+       0.13
+      ],
+      "radius": 0.012,
+      "crown": 0.0,
+      "bulge": 0.0
+     },
+     "position": [
+      -2.43,
+      -0.5,
+      0.64
+     ],
+     "material": "Steel"
+    },
+    {
+     "shape": {
+      "type": "rounded_box",
+      "size": [
+       0.03,
+       0.08,
+       0.07
+      ],
+      "radius": 0.01,
+      "crown": 0.0,
+      "bulge": 0.0
+     },
+     "position": [
+      -2.455,
+      -0.45,
+      0.6
+     ],
+     "material": "TailLens"
+    },
+    {
+     "shape": {
+      "type": "rounded_box",
+      "size": [
+       0.1,
+       0.9,
+       0.14
+      ],
+      "radius": 0.012,
+      "crown": 0.0,
+      "bulge": 0.0
+     },
+     "position": [
+      -2.3,
+      0,
+      0.63
+     ]
+    },
+    {
+     "shape": {
+      "type": "rounded_box",
+      "size": [
+       0.1,
+       0.9,
+       0.14
+      ],
+      "radius": 0.012,
+      "crown": 0.0,
+      "bulge": 0.0
+     },
+     "position": [
+      -1.1,
+      0,
+      0.63
+     ]
+    },
+    {
+     "shape": {
+      "type": "rounded_box",
+      "size": [
+       0.1,
+       0.9,
+       0.14
+      ],
+      "radius": 0.012,
+      "crown": 0.0,
+      "bulge": 0.0
+     },
+     "position": [
+      1.75,
+      0,
+      0.63
+     ]
+    },
+    {
+     "shape": {
+      "type": "rounded_box",
+      "size": [
+       0.1,
+       1.04,
+       0.14
+      ],
+      "radius": 0.012,
+      "crown": 0.0,
+      "bulge": 0.0
+     },
+     "position": [
+      -0.55,
+      0,
+      0.63
+     ]
+    },
+    {
+     "shape": {
+      "type": "extrude",
+      "points": [
+       [
+        -0.6,
+        0.62
+       ],
+       [
+        -0.5,
+        0.62
+       ],
+       [
+        -0.24,
+        0.32
+       ],
+       [
+        -0.24,
+        0.26
+       ],
+       [
+        -0.36,
+        0.26
+       ],
+       [
+        -0.6,
+        0.5
+       ]
+      ],
+      "thickness": 0.03,
+      "axis": "y",
+      "smooth": false,
+      "edge_radius": 0.006,
+      "holes": []
+     },
+     "position": [
+      0,
+      0.105,
+      0
+     ]
+    },
+    {
+     "shape": {
+      "type": "extrude",
+      "points": [
+       [
+        -0.6,
+        0.62
+       ],
+       [
+        -0.5,
+        0.62
+       ],
+       [
+        -0.24,
+        0.32
+       ],
+       [
+        -0.24,
+        0.26
+       ],
+       [
+        -0.36,
+        0.26
+       ],
+       [
+        -0.6,
+        0.5
+       ]
+      ],
+      "thickness": 0.03,
+      "axis": "y",
+      "smooth": false,
+      "edge_radius": 0.006,
+      "holes": []
+     },
+     "position": [
+      0,
+      -0.105,
+      0
+     ]
+    },
+    {
+     "shape": {
+      "type": "rounded_box",
+      "size": [
+       0.12,
+       1.6,
+       0.1
+      ],
+      "radius": 0.02,
+      "crown": 0.0,
+      "bulge": 0.0
+     },
+     "position": [
+      -0.7,
+      0,
+      0.37
+     ]
+    },
+    {
+     "shape": {
+      "type": "rounded_box",
+      "size": [
+       0.8,
+       0.08,
+       0.14
+      ],
+      "radius": 0.02,
+      "crown": 0.0,
+      "bulge": 0.0
+     },
+     "position": [
+      -0.7,
+      0.5,
+      0.485
+     ],
+     "material": "Steel"
+    },
+    {
+     "shape": {
+      "type": "rounded_box",
+      "size": [
+       0.8,
+       0.08,
+       0.14
+      ],
+      "radius": 0.02,
+      "crown": 0.0,
+      "bulge": 0.0
+     },
+     "position": [
+      -0.7,
+      -0.5,
+      0.485
+     ],
+     "material": "Steel"
+    },
+    {
+     "shape": {
+      "type": "rounded_box",
+      "size": [
+       0.12,
+       1.6,
+       0.1
+      ],
+      "radius": 0.02,
+      "crown": 0.0,
+      "bulge": 0.0
+     },
+     "position": [
+      -1.55,
+      0,
+      0.37
+     ]
+    },
+    {
+     "shape": {
+      "type": "rounded_box",
+      "size": [
+       0.8,
+       0.08,
+       0.14
+      ],
+      "radius": 0.02,
+      "crown": 0.0,
+      "bulge": 0.0
+     },
+     "position": [
+      -1.55,
+      0.5,
+      0.485
+     ],
+     "material": "Steel"
+    },
+    {
+     "shape": {
+      "type": "rounded_box",
+      "size": [
+       0.8,
+       0.08,
+       0.14
+      ],
+      "radius": 0.02,
+      "crown": 0.0,
+      "bulge": 0.0
+     },
+     "position": [
+      -1.55,
+      -0.5,
+      0.485
+     ],
+     "material": "Steel"
+    },
+    {
+     "shape": {
+      "type": "rounded_box",
+      "size": [
+       0.22,
+       0.14,
+       0.12
+      ],
+      "radius": 0.02,
+      "crown": 0.0,
+      "bulge": 0.0
+     },
+     "position": [
+      3.08,
+      0,
+      0.55
+     ],
+     "material": "Steel"
+    },
+    {
+     "shape": {
+      "type": "sphere",
+      "radius": 0.025
+     },
+     "position": [
+      3.15,
+      0,
+      0.5
+     ],
+     "material": "Steel"
+    },
+    {
+     "shape": {
+      "type": "cylinder",
+      "radius": 0.04,
+      "length": 0.6,
+      "axis": "z"
+     },
+     "position": [
+      2.6,
+      0.2,
+      0.6
+     ],
+     "fillet": 0.006,
+     "material": "Steel"
+    },
+    {
+     "shape": {
+      "type": "rounded_box",
+      "size": [
+       0.06,
+       0.14,
+       0.06
+      ],
+      "radius": 0.01,
+      "crown": 0.0,
+      "bulge": 0.0
+     },
+     "position": [
+      2.6,
+      0.27,
+      0.86
+     ],
+     "material": "Steel"
+    },
+    {
+     "shape": {
+      "type": "cylinder",
+      "radius": 0.028,
+      "length": 0.3,
+      "axis": "z"
+     },
+     "position": [
+      2.6,
+      0.2,
+      0.17
+     ],
+     "fillet": 0.005,
+     "material": "Steel"
+    },
+    {
+     "shape": {
+      "type": "cylinder",
+      "radius": 0.09,
+      "length": 0.02,
+      "axis": "z"
+     },
+     "position": [
+      2.6,
+      0.2,
+      0.01
+     ],
+     "fillet": 0.005,
+     "material": "Steel"
+    }
+   ],
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "material": "Paint"
+  },
+  {
+   "name": "wheel_1l",
+   "shapes": [
+    {
+     "shape": {
+      "type": "lathe",
+      "profile": [
+       [
+        0.24,
+        -0.11
+       ],
+       [
+        0.31,
+        -0.115
+       ],
+       [
+        0.36,
+        -0.1
+       ],
+       [
+        0.37,
+        -0.06
+       ],
+       [
+        0.37,
+        0.06
+       ],
+       [
+        0.36,
+        0.1
+       ],
+       [
+        0.31,
+        0.115
+       ],
+       [
+        0.24,
+        0.11
+       ]
+      ],
+      "axis": "y"
+     },
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "material": "TyreRubber"
+    },
+    {
+     "shape": {
+      "type": "lathe",
+      "profile": [
+       [
+        0,
+        -0.08
+       ],
+       [
+        0.24,
+        -0.08
+       ],
+       [
+        0.24,
+        0.09
+       ],
+       [
+        0,
+        0.09
+       ]
+      ],
+      "axis": "y"
+     },
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "material": "Steel"
+    },
+    {
+     "shape": {
+      "type": "cylinder",
+      "radius": 0.07,
+      "length": 0.05,
+      "axis": "y"
+     },
+     "position": [
+      0,
+      0.1,
+      0
+     ],
+     "fillet": 0.008,
+     "material": "Chrome"
+    }
+   ],
+   "position": [
+    -0.7,
+    0.88,
+    0.37
+   ],
+   "material": "TyreRubber",
+   "parent": "frame"
+  },
+  {
+   "name": "wheel_1r",
+   "shapes": [
+    {
+     "shape": {
+      "type": "lathe",
+      "profile": [
+       [
+        0.24,
+        -0.11
+       ],
+       [
+        0.31,
+        -0.115
+       ],
+       [
+        0.36,
+        -0.1
+       ],
+       [
+        0.37,
+        -0.06
+       ],
+       [
+        0.37,
+        0.06
+       ],
+       [
+        0.36,
+        0.1
+       ],
+       [
+        0.31,
+        0.115
+       ],
+       [
+        0.24,
+        0.11
+       ]
+      ],
+      "axis": "y"
+     },
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "material": "TyreRubber"
+    },
+    {
+     "shape": {
+      "type": "lathe",
+      "profile": [
+       [
+        0,
+        -0.08
+       ],
+       [
+        0.24,
+        -0.08
+       ],
+       [
+        0.24,
+        0.09
+       ],
+       [
+        0,
+        0.09
+       ]
+      ],
+      "axis": "y"
+     },
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "material": "Steel"
+    },
+    {
+     "shape": {
+      "type": "cylinder",
+      "radius": 0.07,
+      "length": 0.05,
+      "axis": "y"
+     },
+     "position": [
+      0,
+      -0.1,
+      0
+     ],
+     "fillet": 0.008,
+     "material": "Chrome"
+    }
+   ],
+   "position": [
+    -0.7,
+    -0.88,
+    0.37
+   ],
+   "material": "TyreRubber",
+   "parent": "frame"
+  },
+  {
+   "name": "wheel_2l",
+   "shapes": [
+    {
+     "shape": {
+      "type": "lathe",
+      "profile": [
+       [
+        0.24,
+        -0.11
+       ],
+       [
+        0.31,
+        -0.115
+       ],
+       [
+        0.36,
+        -0.1
+       ],
+       [
+        0.37,
+        -0.06
+       ],
+       [
+        0.37,
+        0.06
+       ],
+       [
+        0.36,
+        0.1
+       ],
+       [
+        0.31,
+        0.115
+       ],
+       [
+        0.24,
+        0.11
+       ]
+      ],
+      "axis": "y"
+     },
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "material": "TyreRubber"
+    },
+    {
+     "shape": {
+      "type": "lathe",
+      "profile": [
+       [
+        0,
+        -0.08
+       ],
+       [
+        0.24,
+        -0.08
+       ],
+       [
+        0.24,
+        0.09
+       ],
+       [
+        0,
+        0.09
+       ]
+      ],
+      "axis": "y"
+     },
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "material": "Steel"
+    },
+    {
+     "shape": {
+      "type": "cylinder",
+      "radius": 0.07,
+      "length": 0.05,
+      "axis": "y"
+     },
+     "position": [
+      0,
+      0.1,
+      0
+     ],
+     "fillet": 0.008,
+     "material": "Chrome"
+    }
+   ],
+   "position": [
+    -1.55,
+    0.88,
+    0.37
+   ],
+   "material": "TyreRubber",
+   "parent": "frame"
+  },
+  {
+   "name": "wheel_2r",
+   "shapes": [
+    {
+     "shape": {
+      "type": "lathe",
+      "profile": [
+       [
+        0.24,
+        -0.11
+       ],
+       [
+        0.31,
+        -0.115
+       ],
+       [
+        0.36,
+        -0.1
+       ],
+       [
+        0.37,
+        -0.06
+       ],
+       [
+        0.37,
+        0.06
+       ],
+       [
+        0.36,
+        0.1
+       ],
+       [
+        0.31,
+        0.115
+       ],
+       [
+        0.24,
+        0.11
+       ]
+      ],
+      "axis": "y"
+     },
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "material": "TyreRubber"
+    },
+    {
+     "shape": {
+      "type": "lathe",
+      "profile": [
+       [
+        0,
+        -0.08
+       ],
+       [
+        0.24,
+        -0.08
+       ],
+       [
+        0.24,
+        0.09
+       ],
+       [
+        0,
+        0.09
+       ]
+      ],
+      "axis": "y"
+     },
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "material": "Steel"
+    },
+    {
+     "shape": {
+      "type": "cylinder",
+      "radius": 0.07,
+      "length": 0.05,
+      "axis": "y"
+     },
+     "position": [
+      0,
+      -0.1,
+      0
+     ],
+     "fillet": 0.008,
+     "material": "Chrome"
+    }
+   ],
+   "position": [
+    -1.55,
+    -0.88,
+    0.37
+   ],
+   "material": "TyreRubber",
+   "parent": "frame"
+  },
+  {
+   "name": "bed",
+   "shapes": [
+    {
+     "shape": {
+      "type": "rounded_box",
+      "size": [
+       4.0,
+       1.98,
+       0.05
+      ],
+      "radius": 0.01,
+      "crown": 0.0,
+      "bulge": 0.0
+     },
+     "position": [
+      2.0,
+      0,
+      0.085
+     ],
+     "material": "BedPaint"
+    },
+    {
+     "shape": {
+      "type": "rounded_box",
+      "size": [
+       0.07,
+       1.98,
+       0.6
+      ],
+      "radius": 0.012,
+      "crown": 0.0,
+      "bulge": 0.0
+     },
+     "position": [
+      4.035,
+      0,
+      0.36
+     ],
+     "material": "BedPaint"
+    },
+    {
+     "shape": {
+      "type": "rounded_box",
+      "size": [
+       4.0,
+       0.05,
+       0.6
+      ],
+      "radius": 0.012,
+      "crown": 0.0,
+      "bulge": 0.0
+     },
+     "position": [
+      2.0,
+      0.965,
+      0.36
+     ],
+     "material": "BedPaint"
+    },
+    {
+     "shape": {
+      "type": "rounded_box",
+      "size": [
+       4.0,
+       0.12,
+       0.06
+      ],
+      "radius": 0.01,
+      "crown": 0.0,
+      "bulge": 0.0
+     },
+     "position": [
+      2.0,
+      0.5,
+      0.03
+     ],
+     "material": "Paint"
+    },
+    {
+     "shape": {
+      "type": "rounded_box",
+      "size": [
+       0.06,
+       0.04,
+       0.5
+      ],
+      "radius": 0.01,
+      "crown": 0.0,
+      "bulge": 0.0
+     },
+     "position": [
+      0.4,
+      1.008,
+      0.36
+     ],
+     "material": "BedPaint"
+    },
+    {
+     "shape": {
+      "type": "rounded_box",
+      "size": [
+       0.06,
+       0.04,
+       0.5
+      ],
+      "radius": 0.01,
+      "crown": 0.0,
+      "bulge": 0.0
+     },
+     "position": [
+      1.2000000000000002,
+      1.008,
+      0.36
+     ],
+     "material": "BedPaint"
+    },
+    {
+     "shape": {
+      "type": "rounded_box",
+      "size": [
+       0.06,
+       0.04,
+       0.5
+      ],
+      "radius": 0.01,
+      "crown": 0.0,
+      "bulge": 0.0
+     },
+     "position": [
+      2.0,
+      1.008,
+      0.36
+     ],
+     "material": "BedPaint"
+    },
+    {
+     "shape": {
+      "type": "rounded_box",
+      "size": [
+       0.06,
+       0.04,
+       0.5
+      ],
+      "radius": 0.01,
+      "crown": 0.0,
+      "bulge": 0.0
+     },
+     "position": [
+      2.8000000000000003,
+      1.008,
+      0.36
+     ],
+     "material": "BedPaint"
+    },
+    {
+     "shape": {
+      "type": "rounded_box",
+      "size": [
+       0.06,
+       0.04,
+       0.5
+      ],
+      "radius": 0.01,
+      "crown": 0.0,
+      "bulge": 0.0
+     },
+     "position": [
+      3.6,
+      1.008,
+      0.36
+     ],
+     "material": "BedPaint"
+    },
+    {
+     "shape": {
+      "type": "rounded_box",
+      "size": [
+       0.1,
+       0.045,
+       0.12
+      ],
+      "radius": 0.012,
+      "crown": 0.0,
+      "bulge": 0.0
+     },
+     "position": [
+      0.055,
+      0.9924999999999999,
+      0.5899999999999999
+     ],
+     "material": "Steel"
+    },
+    {
+     "shape": {
+      "type": "rounded_box",
+      "size": [
+       4.0,
+       0.05,
+       0.6
+      ],
+      "radius": 0.012,
+      "crown": 0.0,
+      "bulge": 0.0
+     },
+     "position": [
+      2.0,
+      -0.965,
+      0.36
+     ],
+     "material": "BedPaint"
+    },
+    {
+     "shape": {
+      "type": "rounded_box",
+      "size": [
+       4.0,
+       0.12,
+       0.06
+      ],
+      "radius": 0.01,
+      "crown": 0.0,
+      "bulge": 0.0
+     },
+     "position": [
+      2.0,
+      -0.5,
+      0.03
+     ],
+     "material": "Paint"
+    },
+    {
+     "shape": {
+      "type": "rounded_box",
+      "size": [
+       0.06,
+       0.04,
+       0.5
+      ],
+      "radius": 0.01,
+      "crown": 0.0,
+      "bulge": 0.0
+     },
+     "position": [
+      0.4,
+      -1.008,
+      0.36
+     ],
+     "material": "BedPaint"
+    },
+    {
+     "shape": {
+      "type": "rounded_box",
+      "size": [
+       0.06,
+       0.04,
+       0.5
+      ],
+      "radius": 0.01,
+      "crown": 0.0,
+      "bulge": 0.0
+     },
+     "position": [
+      1.2000000000000002,
+      -1.008,
+      0.36
+     ],
+     "material": "BedPaint"
+    },
+    {
+     "shape": {
+      "type": "rounded_box",
+      "size": [
+       0.06,
+       0.04,
+       0.5
+      ],
+      "radius": 0.01,
+      "crown": 0.0,
+      "bulge": 0.0
+     },
+     "position": [
+      2.0,
+      -1.008,
+      0.36
+     ],
+     "material": "BedPaint"
+    },
+    {
+     "shape": {
+      "type": "rounded_box",
+      "size": [
+       0.06,
+       0.04,
+       0.5
+      ],
+      "radius": 0.01,
+      "crown": 0.0,
+      "bulge": 0.0
+     },
+     "position": [
+      2.8000000000000003,
+      -1.008,
+      0.36
+     ],
+     "material": "BedPaint"
+    },
+    {
+     "shape": {
+      "type": "rounded_box",
+      "size": [
+       0.06,
+       0.04,
+       0.5
+      ],
+      "radius": 0.01,
+      "crown": 0.0,
+      "bulge": 0.0
+     },
+     "position": [
+      3.6,
+      -1.008,
+      0.36
+     ],
+     "material": "BedPaint"
+    },
+    {
+     "shape": {
+      "type": "rounded_box",
+      "size": [
+       0.1,
+       0.045,
+       0.12
+      ],
+      "radius": 0.012,
+      "crown": 0.0,
+      "bulge": 0.0
+     },
+     "position": [
+      0.055,
+      -0.9924999999999999,
+      0.5899999999999999
+     ],
+     "material": "Steel"
+    },
+    {
+     "shape": {
+      "type": "rounded_box",
+      "size": [
+       0.12,
+       0.3,
+       0.1
+      ],
+      "radius": 0.012,
+      "crown": 0.0,
+      "bulge": 0.0
+     },
+     "position": [
+      3.89,
+      0,
+      0.01
+     ],
+     "material": "Paint"
+    }
+   ],
+   "position": [
+    -2.45,
+    0,
+    0.71
+   ],
+   "material": "BedPaint",
+   "parent": "frame",
+   "hinge": {
+    "axis": [
+     0,
+     1,
+     0
+    ],
+    "min_deg": -45,
+    "max_deg": 0,
+    "default_deg": 0
+   }
+  },
+  {
+   "name": "tailgate",
+   "shapes": [
+    {
+     "shape": {
+      "type": "rounded_box",
+      "size": [
+       0.05,
+       1.96,
+       0.54
+      ],
+      "radius": 0.012,
+      "crown": 0.0,
+      "bulge": 0.0
+     },
+     "position": [
+      -0.025,
+      0,
+      -0.27
+     ],
+     "material": "BedPaint"
+    }
+   ],
+   "position": [
+    0.0,
+    0,
+    0.6299999999999999
+   ],
+   "material": "BedPaint",
+   "parent": "bed",
+   "hinge": {
+    "axis": [
+     0,
+     1,
+     0
+    ],
+    "min_deg": 0,
+    "max_deg": 100,
+    "default_deg": 0
+   }
+  }
+ ],
+ "cylinders": [
+  {
+   "name": "hoist",
+   "from": "frame",
+   "from_point": [
+    -0.3,
+    0,
+    0.3
+   ],
+   "to": "bed",
+   "to_point": [
+    3.9,
+    0,
+    -0.02
+   ],
+   "radius": 0.07,
+   "bore": 0.1,
+   "rod": 0.06,
+   "lever": "tip",
+   "barrel_material": "Paint",
+   "rod_material": "Chrome",
+   "fitting_material": "Steel"
+  }
+ ],
+ "condition": 0.2
+}

@@ -42,6 +42,11 @@ pub struct Body {
     /// hang on.
     #[serde(default)]
     pub parts: Vec<String>,
+    /// Drawn only: no mass, no collision, no pin of its own (a tailgate
+    /// hanging on its hinge, a jack leg, a steering wheel). The game moves
+    /// it; its origin is its part's.
+    #[serde(default)]
+    pub drawn: bool,
 }
 
 /// A hydraulic motor turning a pin (an excavator's slew).

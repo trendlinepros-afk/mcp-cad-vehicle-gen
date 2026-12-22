@@ -159,6 +159,7 @@ pub fn draft(
                 } else {
                     vec![]
                 },
+                drawn: false,
             },
         );
         est.push(format!("bodies.{b}.mass_kg"));

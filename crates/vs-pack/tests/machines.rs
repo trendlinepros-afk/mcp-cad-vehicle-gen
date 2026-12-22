@@ -32,3 +32,19 @@ fn mini_excavator() {
         include_str!("fixtures/mini_ex_game.json"),
     );
 }
+
+#[test]
+fn single_axle_dump_truck() {
+    passes(
+        include_str!("fixtures/truck_machine.json"),
+        include_str!("fixtures/truck_game.json"),
+    );
+}
+
+#[test]
+fn tandem_axle_dump_trailer() {
+    passes(
+        include_str!("fixtures/trailer_machine.json"),
+        include_str!("fixtures/trailer_game.json"),
+    );
+}
