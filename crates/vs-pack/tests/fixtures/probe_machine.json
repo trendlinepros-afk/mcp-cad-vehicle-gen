@@ -1,0 +1,245 @@
+{
+  "family": "custom",
+  "params": {
+    "materials": [
+      {
+        "name": "Paint",
+        "color": [
+          0.9,
+          0.6,
+          0.05
+        ],
+        "roughness": 0.4,
+        "metallic": 0.0,
+        "opacity": 1.0,
+        "wear": 0.3,
+        "finish": "paint"
+      },
+      {
+        "name": "Steel",
+        "color": [
+          0.4,
+          0.4,
+          0.4
+        ],
+        "roughness": 0.3,
+        "metallic": 1.0,
+        "opacity": 1.0,
+        "wear": 0.3,
+        "finish": "bare_steel"
+      },
+      {
+        "name": "CabGlass",
+        "color": [
+          0.2,
+          0.25,
+          0.25
+        ],
+        "roughness": 0.05,
+        "metallic": 0.0,
+        "opacity": 0.3,
+        "wear": 0.3,
+        "finish": "glass"
+      }
+    ],
+    "parts": [
+      {
+        "name": "Frame",
+        "parent": null,
+        "shape": null,
+        "shapes": [
+          {
+            "shape": {
+              "type": "box",
+              "size": [
+                2.0,
+                1.0,
+                0.4
+              ]
+            },
+            "position": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotation_deg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "material": null,
+            "fillet": 0.0
+          },
+          {
+            "shape": {
+              "type": "box",
+              "size": [
+                0.05,
+                0.5,
+                0.5
+              ]
+            },
+            "position": [
+              0.4,
+              0.0,
+              0.4
+            ],
+            "rotation_deg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "material": "CabGlass",
+            "fillet": 0.0
+          },
+          {
+            "shape": {
+              "type": "box",
+              "size": [
+                0.2,
+                0.04,
+                0.3
+              ]
+            },
+            "position": [
+              0.9,
+              0.1,
+              0.34
+            ],
+            "rotation_deg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "material": null,
+            "fillet": 0.0
+          },
+          {
+            "shape": {
+              "type": "box",
+              "size": [
+                0.2,
+                0.04,
+                0.3
+              ]
+            },
+            "position": [
+              0.9,
+              -0.1,
+              0.34
+            ],
+            "rotation_deg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "material": null,
+            "fillet": 0.0
+          }
+        ],
+        "position": [
+          0.0,
+          0.0,
+          0.5
+        ],
+        "rotation_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "material": "Paint",
+        "fillet": 0.02,
+        "hinge": null,
+        "spins_with": null,
+        "contacts": []
+      },
+      {
+        "name": "Arm",
+        "parent": "Frame",
+        "shape": null,
+        "shapes": [
+          {
+            "shape": {
+              "type": "box",
+              "size": [
+                1.2,
+                0.12,
+                0.1
+              ]
+            },
+            "position": [
+              0.56,
+              0.0,
+              0.0
+            ],
+            "rotation_deg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "material": null,
+            "fillet": 0.0
+          },
+          {
+            "shape": {
+              "type": "cylinder",
+              "radius": 0.02,
+              "length": 0.3,
+              "axis": "y"
+            },
+            "position": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotation_deg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "material": "Steel",
+            "fillet": 0.0
+          }
+        ],
+        "position": [
+          0.92,
+          0.0,
+          0.42
+        ],
+        "rotation_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "material": "Paint",
+        "fillet": 0.01,
+        "hinge": {
+          "axis": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "min_deg": -10.0,
+          "max_deg": 10.0,
+          "default_deg": 0.0
+        },
+        "spins_with": null,
+        "contacts": [
+          {
+            "with": "Frame",
+            "kind": "pin",
+            "point": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "radius": 0.03
+          }
+        ]
+      }
+    ],
+    "tracks": [],
+    "cylinders": [],
+    "condition": 0.3
+  }
+}

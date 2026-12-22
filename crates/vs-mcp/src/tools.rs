@@ -154,6 +154,31 @@ pub fn list() -> Vec<Value> {
             &["project"],
         ),
         tool(
+            "get_game_spec",
+            "The project's game block for Dirt Digger: what the game needs to drive, dig and light the machine (kind, controls, body masses, centre of mass, engine and gears or track drive, hydraulics, the lever on each cylinder and motor, seat, camera, exit, lamps, wheels, places like hitch and bed). Without one yet, returns a draft worked out from the model and the researched spec, each guess listed in `estimated`: check it, correct it and save it with set_game_spec. Also lists what's still missing and each cylinder's numbers.",
+            json!({ "project": p }),
+            &["project"],
+        ),
+        tool(
+            "set_game_spec",
+            GAME_SPEC_DOC,
+            json!({ "project": p, "game": { "type": "object" },
+                    "replace": { "type": "boolean", "description": "Replace the whole block instead of merging these top-level fields into it." } }),
+            &["project", "game"],
+        ),
+        tool(
+            "check_game_pack",
+            "Run the game's pack rules (the modding kit's checker, plus texture rules) on the machine as it would export, without writing anything. Lists every problem with the part or field and what to do, the values still missing from the game block, each cylinder's numbers and problems, and any make, model, downloaded texture or web address that would end up in the files.",
+            json!({ "project": p }),
+            &["project"],
+        ),
+        tool(
+            "export_pack",
+            "Export the machine as a Dirt Digger machine pack: one .zip (manifest, spec sheet, model, 512 px preview) in the project's exports folder, with a side folder `<id>_source/` beside it (report.json, track_shoe.glb for tracked machines). Runs check_game_pack first and refuses with the list of problems if anything fails. The model: the game's axes, one object per moving body (fixed parts merged into the body they hang on, at most 24 with wheels and cylinder barrels and rods), named places at every pin, cylinder end, wheel, track end, seat, camera, exit and lamp, convex collision, clean flat-colour materials named for their finish. Returns the paths and the report.",
+            json!({ "project": p }),
+            &["project"],
+        ),
+        tool(
             "compare_photo",
             "Put a reference photo beside a render of the model from the given angle (and a blend of both). Match the camera first (yaw_deg, pitch_deg, zoom), then list and fix every difference.",
             json!({ "project": p, "photo": { "type": "string", "description": "Photo name from list_photos." },
@@ -261,6 +286,136 @@ impl Server {
             return vs_project::read_json(&file).map_err(|e| e.to_string());
         }
         Err("No model yet. Design it from scratch from the photos and spec with set_custom_machine, part by part (then edit_custom_machine).".into())
+    }
+
+    /// The part-by-part machine and its built scene.
+    fn custom_scene(
+        &mut self,
+        p: &Project,
+    ) -> Result<(vs_parts::custom::CustomMachine, vs_scene::Scene), String> {
+        let Machine::Custom { params } = self.machine(p)? else {
+            return Err("game packs are made from part-by-part machines (set_custom_machine); this project uses the retired excavator generator".into());
+        };
+        let prepared = self.build_scene(p)?;
+        Ok((params, prepared.scene))
+    }
+
+    /// The saved game block, or a draft from the model (true).
+    fn game_spec(
+        &self,
+        p: &Project,
+        m: &vs_parts::custom::CustomMachine,
+        scene: &vs_scene::Scene,
+    ) -> (vs_pack::GameSpec, bool) {
+        if let Ok(s) = vs_project::read_json::<vs_pack::GameSpec>(&p.path.join(vs_pack::GAME_FILE))
+        {
+            return (s, false);
+        }
+        let spec: Option<MachineSpec> = vs_project::read_json(&p.path.join(SPEC_FILE)).ok();
+        let value = |k: &str| {
+            spec.as_ref()
+                .and_then(|s| s.values.iter().find(|v| v.key == k))
+                .map(|v| v.value)
+        };
+        let known = vs_pack::draft::Known {
+            operating_weight_t: value("operating_weight"),
+            engine_kw: value("engine_power"),
+            fuel_l: value("fuel_tank_capacity"),
+            class: format!("{:?}", p.meta.machine_class).to_lowercase(),
+        };
+        let banned = Self::banned(p);
+        (
+            vs_pack::draft::draft(scene, m, &p.meta.name, &banned, &known),
+            true,
+        )
+    }
+
+    /// The real machine's make and model, which must never reach the files.
+    fn banned(p: &Project) -> Vec<String> {
+        [&p.meta.make, &p.meta.model]
+            .into_iter()
+            .flatten()
+            .flat_map(|s| {
+                s.split_whitespace()
+                    .map(|w| w.to_lowercase())
+                    .collect::<Vec<_>>()
+            })
+            .filter(|w| w.len() >= 2)
+            .collect()
+    }
+
+    /// Export to memory, check, and (with a preview) write the files.
+    #[allow(clippy::type_complexity)]
+    fn pack(
+        &mut self,
+        p: &Project,
+        preview: Option<Vec<u8>>,
+    ) -> Result<(Value, Option<(std::path::PathBuf, std::path::PathBuf)>), String> {
+        let (m, scene) = self.custom_scene(p)?;
+        let (spec, draft) = self.game_spec(p, &m, &scene);
+        let cylinders: Vec<Value> = vs_pack::cyl::report(&scene, &m)
+            .into_iter()
+            .map(|(line, bad)| json!({ "cylinder": line, "problems": bad }))
+            .collect();
+        let writing = preview.is_some();
+        let out = match vs_pack::export(
+            &scene,
+            &m,
+            &spec,
+            preview.unwrap_or_else(|| vs_pack::export::grey_png(512)),
+        ) {
+            Ok(o) => o,
+            Err(missing) => {
+                return Ok((
+                    json!({ "pass": false, "missing": missing.0, "game_block": if draft { "not saved yet: get_game_spec shows a draft" } else { "saved" }, "cylinders": cylinders }),
+                    None,
+                ))
+            }
+        };
+        let check = vs_pack::check::check_zip(&out.zip);
+        let mut files = vs_pack::export::files(&out.zip);
+        files.extend(out.side.iter().cloned());
+        let leaks = vs_pack::export::scan(&files, &Self::banned(p));
+        let mut errors = check.errors.clone();
+        errors.extend(
+            leaks
+                .iter()
+                .map(|l| format!("must not be in the files: {l}")),
+        );
+        if draft {
+            errors.push(
+                "the game block is a draft: review it and save it with set_game_spec first".into(),
+            );
+        }
+        let pass = errors.is_empty();
+        let mut report = json!({
+            "pass": pass,
+            "errors": errors,
+            "warnings": check.warnings,
+            "notes": check.notes,
+            "summary": check.summary,
+            "cylinders": cylinders,
+            "export": out.report,
+        });
+        if !writing || !pass {
+            return Ok((report, None));
+        }
+        let dir = p.path.join("exports");
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let zip = dir.join(format!("{}_pack.zip", spec.id));
+        std::fs::write(&zip, &out.zip).map_err(|e| e.to_string())?;
+        let side = dir.join(format!("{}_source", spec.id));
+        std::fs::create_dir_all(&side).map_err(|e| e.to_string())?;
+        for (name, bytes) in &out.side {
+            std::fs::write(side.join(name), bytes).map_err(|e| e.to_string())?;
+        }
+        report["files"] = json!({ "zip_bytes": out.zip.len() });
+        std::fs::write(
+            side.join("report.json"),
+            serde_json::to_vec_pretty(&report).unwrap(),
+        )
+        .map_err(|e| e.to_string())?;
+        Ok((report, Some((zip, side))))
     }
 
     fn build(&mut self, m: &Machine) -> Result<(String, String), String> {
@@ -727,6 +882,92 @@ impl Server {
                 Ok(text(
                     self.save_machine(&mut p, &Machine::Custom { params: m })?,
                 ))
+            }
+            "get_game_spec" => {
+                let p = self.project(args)?;
+                let (m, scene) = self.custom_scene(&p)?;
+                let (spec, draft) = self.game_spec(&p, &m, &scene);
+                let missing = vs_pack::missing(&scene, &m, &spec);
+                let cyl: Vec<String> = vs_pack::cyl::report(&scene, &m)
+                    .into_iter()
+                    .map(|(line, bad)| {
+                        if bad.is_empty() {
+                            line
+                        } else {
+                            format!("{line} -- {}", bad.join("; "))
+                        }
+                    })
+                    .collect();
+                Ok(text(pretty(&json!({
+                    "game": spec,
+                    "draft": draft,
+                    "missing": missing,
+                    "cylinders": cyl,
+                    "note": if draft { "A draft from the model: nothing is saved until set_game_spec." } else { "" },
+                }))))
+            }
+            "set_game_spec" => {
+                let p = self.project(args)?;
+                let (m, scene) = self.custom_scene(&p)?;
+                let (current, _) = self.game_spec(&p, &m, &scene);
+                let mut v = serde_json::to_value(&current).map_err(|e| e.to_string())?;
+                let new = args["game"].as_object().ok_or("`game` must be an object")?;
+                if args["replace"].as_bool().unwrap_or(false) {
+                    v = Value::Object(new.clone());
+                } else {
+                    for (k, x) in new {
+                        v[k] = x.clone();
+                    }
+                }
+                let spec: vs_pack::GameSpec =
+                    serde_json::from_value(v).map_err(|e| format!("game: {e}"))?;
+                Self::check_branding(&p, [spec.id.clone(), spec.name.clone()].into_iter())?;
+                vs_project::write_json(&p.path.join(vs_pack::GAME_FILE), &spec)
+                    .map_err(|e| e.to_string())?;
+                let missing = vs_pack::missing(&scene, &m, &spec);
+                Ok(text(if missing.is_empty() {
+                    "Saved. Nothing missing: run check_game_pack, then export_pack.".to_string()
+                } else {
+                    format!("Saved. Still missing: {}", missing.join("; "))
+                }))
+            }
+            "check_game_pack" => {
+                let p = self.project(args)?;
+                let (report, _) = self.pack(&p, None)?;
+                Ok(text(pretty(&report)))
+            }
+            "export_pack" => {
+                let p = self.project(args)?;
+                let (rgba, _) = self.render_rgba(
+                    &p,
+                    512,
+                    512,
+                    None,
+                    &json!({ "yaw_deg": 35.0, "pitch_deg": 16.0 }),
+                )?;
+                let mut png = Vec::new();
+                image::write_buffer_with_format(
+                    &mut std::io::Cursor::new(&mut png),
+                    &rgba,
+                    512,
+                    512,
+                    image::ExtendedColorType::Rgba8,
+                    image::ImageFormat::Png,
+                )
+                .map_err(|e| e.to_string())?;
+                let (report, written) = self.pack(&p, Some(png))?;
+                match written {
+                    Some((zip, dir)) => Ok(text(pretty(&json!({
+                        "pack": zip.display().to_string(),
+                        "side_folder": dir.display().to_string(),
+                        "report": report,
+                        "next": "Put the .zip in Documents\\Dirt Digger\\Mods, press RELOAD in MODS & MAPS > Installed and switch it on.",
+                    })))),
+                    None => Err(format!(
+                        "Not exported: fix these first.\n{}",
+                        pretty(&report)
+                    )),
+                }
             }
             "render_view" => self.render(args),
             "compare_photo" => self.compare_photo(args),
@@ -1351,3 +1592,22 @@ arms, dump bodies). Model the lugs the pins pass through. \
 condition: 0 new .. 1 derelict. HARD RULES checked on every save: no part may pass through another at rest or at any \
 hinge limit (hinge ranges stop where parts would meet), no piece inside a part may pass through another piece, and every \
 piece must touch the machine the way the real part is fastened; a model that breaks them is refused with the list to fix.";
+
+/// How to write the game block (the set_game_spec tool).
+pub const GAME_SPEC_DOC: &str = "Save the project's game block for Dirt Digger (merged into the saved one, or a draft from \
+get_game_spec; `replace` to write it whole). Points are in the machine's own coordinates, like its parts (X forward, Y left, \
+Z up, metres; the machine stands on the ground at z = 0 with its middle at x = y = 0). Fields: id (4-40 of a-z 0-9 _ -), \
+name (no make or model), kind (wheeled | tracked | trailer | attachment), controls (pickup, loader, truck, excavator, semi...), \
+shelf, price, fuel_tank_l; bodies {Name: {mass_kg, parts: [part names]}} (left out: one per hinged part, fixed parts join \
+the body they hang on; at most 24 with wheels and cylinder barrels and rods); com [x,y,z]; machine {the spec sheet's \
+`machine` numbers, named as in the kit's spec sheet reference: engine {power_w or power, peak_torque_nm, governed_rpm...}, \
+gears, reverse, final_drive, brake_nm, suspension, travel_kmh...}; motors {Body: {lever, deg_per_s, torque_nm, flow_m3s}} \
+for a pin a motor turns (an excavator's swing); cylinders {cylinder name: {bore, rod, lever, reverse, pair}}; \
+system_pressure (Pa, at most 35e6), pump_flow (m3/s); seat {point, camera, exit, body}; lamps [{point, aim, kind: head | tail \
+| work | beacon, group, body, name}]; wheels [{part (the drawn wheel) or point (the game draws it), axle, steer, driven \
+(true | \"4wd\"), frame, radius, width, duals, oscillate_deg}]; places {\"HITCH_Ball\": {point, body}, \"JACK_Side\", \
+\"BED_Floor\", \"TOW_Ball\", \"COUPLER_Plate\", \"EDGE_L\"...}; sheet {further spec-sheet sections as the reference \
+writes them, naming places and bodies: hitch, bed, tow, coupler, levers, actions, stations, tiedowns, ramps, winch, \
+fifth_wheel, steering_wheel, deck}; static_tracks (default true: belts drawn as fixed mesh until the game draws pack \
+tracks); estimated [fields worked out rather than read off a spec sheet]. Never invent spec-sheet fields: anything with no \
+field goes in the export's report. No dozers or dozer blades as machines.";

@@ -26,6 +26,7 @@ vs-parts = { path = "crates/vs-parts" }
 vs-render = { path = "crates/vs-render" }
 vs-texture = { path = "crates/vs-texture" }
 vs-export = { path = "crates/vs-export" }
+vs-pack = { path = "crates/vs-pack" }
 glam = { version = "0.34", features = ["serde", "bytemuck"] }
 bytemuck = { version = "1", features = ["derive"] }
 wgpu = "30"

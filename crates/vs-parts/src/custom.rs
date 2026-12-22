@@ -227,6 +227,20 @@ pub struct CustomCylinder {
     /// Pins and fittings; defaults to the rod material.
     #[serde(default)]
     pub fitting_material: Option<String>,
+    /// The real cylinder: bore (piston) and rod diameters, metres. Left
+    /// out: worked out from the drawn radius. Closed length and stroke come
+    /// from the pin points over the hinges' range.
+    #[serde(default)]
+    pub bore: Option<f64>,
+    #[serde(default)]
+    pub rod: Option<f64>,
+    /// The control that works it: "boom", "stick", "bucket", "tip",
+    /// "steer", "blade", "aux1"...
+    #[serde(default)]
+    pub lever: Option<String>,
+    /// "parallel" or "crosswise": one of a pair working the same pin.
+    #[serde(default)]
+    pub pair: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -610,6 +624,43 @@ enum Built {
 fn build_shape<K: Kernel>(k: &mut K, shape: &Shape, fillet: f64) -> BuildResult<Built> {
     use crate::smooth;
     let v3 = |p: [f64; 3]| glam::Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32);
+    // Rounded edges as true smooth meshes, whatever the kernel.
+    match shape {
+        Shape::Box { size } if fillet > 0.0 => {
+            let s = size.map(|v| v as f32);
+            return Ok(Built::Mesh(smooth::rounded(
+                s,
+                smooth::Soft::round(fillet as f32),
+            )));
+        }
+        Shape::Cylinder {
+            radius,
+            length,
+            axis,
+        } if fillet > 0.0 => {
+            let (r, h) = (*radius as f32, *length as f32 * 0.5);
+            let f = (fillet as f32).min(r * 0.9).min(h * 0.9);
+            let mut prof = vec![(0.0, -h)];
+            for k in 0..=4 {
+                let a = std::f32::consts::FRAC_PI_2 * k as f32 / 4.0;
+                prof.push((r - f + f * a.sin(), -h + f - f * a.cos()));
+            }
+            for k in 0..=4 {
+                let a = std::f32::consts::FRAC_PI_2 * k as f32 / 4.0;
+                prof.push((r - f + f * a.cos(), h - f + f * a.sin()));
+            }
+            prof.push((0.0, h));
+            let segs = ((r * 160.0) as usize).clamp(16, 64);
+            let mut m = smooth::lathe(&prof, segs);
+            smooth::smooth_normals(&mut m);
+            return Ok(Built::Mesh(smooth::place(
+                m,
+                axis_quat(*axis),
+                glam::Vec3::ZERO,
+            )));
+        }
+        _ => {}
+    }
     let solid = match shape {
         Shape::Box { size } => {
             let b = k.make_box(*size)?;
@@ -995,7 +1046,9 @@ pub fn build<K: Kernel>(k: &mut K, m: &CustomMachine) -> BuildResult<Scene> {
         }
         for s in &p.shapes {
             let k = &mut *ctx.k;
-            let built = build_shape(k, &s.shape, s.fillet)?;
+            // The part's fillet is the default for each of its shapes.
+            let fillet = if s.fillet > 0.0 { s.fillet } else { p.fillet };
+            let built = build_shape(k, &s.shape, fillet)?;
             let mat = s.material.as_deref().map(|n| mat_index[n]).unwrap_or(main);
             add_shape(k, &mut nb, mat, built, s.rotation_deg, s.position)?;
         }

@@ -5066,6 +5066,7 @@ dependencies = [
  "serde_json",
  "vs-build",
  "vs-knowledge",
+ "vs-pack",
  "vs-parts",
  "vs-project",
  "vs-render",
@@ -5087,6 +5088,19 @@ dependencies = [
  "vs-render",
  "vs-scene",
  "vs-texture",
+]
+
+[[package]]
+name = "vs-pack"
+version = "0.1.0"
+dependencies = [
+ "glam 0.34.3",
+ "serde",
+ "serde_json",
+ "vs-kernel",
+ "vs-parts",
+ "vs-scene",
+ "zip 2.6.1",
 ]
 
 [[package]]
