@@ -5576,6 +5576,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "tempfile",
  "vs-kernel",
  "vs-knowledge",
  "vs-parts",

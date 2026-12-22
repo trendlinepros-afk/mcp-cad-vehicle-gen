@@ -7,9 +7,11 @@
 //! project's metadata and never written into geometry, materials or exports.
 
 pub mod apply;
+pub mod budget;
 pub mod claude;
 pub mod cost;
 pub mod images;
+pub mod memory;
 
 use serde::{Deserialize, Serialize};
 

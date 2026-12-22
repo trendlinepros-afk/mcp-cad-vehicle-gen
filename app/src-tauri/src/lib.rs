@@ -75,6 +75,11 @@ struct ResearchJob {
     /// Result summary or error, once finished.
     message: Option<String>,
     failed: bool,
+    /// What this run has spent so far and its limit (USD, list prices).
+    spent_usd: f64,
+    limit_usd: f64,
+    /// Why the run ended ("stopped at the $3.00 limit", ...), once it has.
+    stop_reason: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -284,6 +289,8 @@ struct ResearchResult {
     /// Reference photos downloaded into the project.
     photos_saved: Vec<String>,
     photos_skipped: usize,
+    stop_reason: String,
+    spent_usd: f64,
 }
 
 /// Start researching the project's make and model in the background (or
@@ -310,6 +317,9 @@ fn start_research(app: tauri::AppHandle, path: PathBuf) -> Result<ResearchJob, S
                 .unwrap_or(0),
             message: None,
             failed: false,
+            spent_usd: 0.0,
+            limit_usd: vs_research::memory::load(&path).budget_usd,
+            stop_reason: None,
         };
         jobs.insert(path.clone(), job.clone());
         job
@@ -320,7 +330,7 @@ fn start_research(app: tauri::AppHandle, path: PathBuf) -> Result<ResearchJob, S
     tauri::async_runtime::spawn(async move {
         // In its own task, so a panic ends the job as failed instead of
         // leaving it "running" forever.
-        let inner = tauri::async_runtime::spawn(research_spec(path.clone()));
+        let inner = tauri::async_runtime::spawn(research_spec(handle.clone(), path.clone()));
         let result = match inner.await {
             Ok(r) => r,
             Err(e) => Err(format!("research stopped unexpectedly: {e}")),
@@ -333,6 +343,8 @@ fn start_research(app: tauri::AppHandle, path: PathBuf) -> Result<ResearchJob, S
             j.running = false;
             match result {
                 Ok(r) => {
+                    j.spent_usd = r.spent_usd;
+                    j.stop_reason = Some(r.stop_reason.clone());
                     let n = r.photos_saved.len();
                     j.message = Some(format!(
                         "Found {} values and {n} reference photo{}{}. Claude uses it when designing the model.",
@@ -359,7 +371,18 @@ fn research_status(state: tauri::State<'_, AppState>, path: PathBuf) -> Option<R
     state.research.lock().ok()?.get(&path).cloned()
 }
 
-async fn research_spec(path: PathBuf) -> Result<ResearchResult, String> {
+/// The project's spending limit per research run (USD).
+#[tauri::command]
+fn research_budget(path: PathBuf) -> f64 {
+    vs_research::memory::load(&path).budget_usd
+}
+
+#[tauri::command]
+fn set_research_budget(path: PathBuf, usd: f64) -> Result<f64, String> {
+    vs_research::memory::set_budget(&path, usd).map(|m| m.budget_usd)
+}
+
+async fn research_spec(app: tauri::AppHandle, path: PathBuf) -> Result<ResearchResult, String> {
     let project = Project::open(&path).map_err(|e| e.to_string())?;
     let (Some(make), Some(model)) = (project.meta.make.clone(), project.meta.model.clone()) else {
         return Err("enter the machine's make and model first".into());
@@ -371,12 +394,38 @@ async fn research_spec(path: PathBuf) -> Result<ResearchResult, String> {
         class: Some(format!("{:?}", project.meta.machine_class).to_lowercase()),
     };
     let key = api_key()?;
-    let spec =
-        vs_research::claude::research(&key, &req, vs_research::claude::DEFAULT_MODEL, &mut |u| {
+    let outcome = vs_research::claude::research(
+        &key,
+        &path,
+        &req,
+        vs_research::claude::DEFAULT_MODEL,
+        &mut |u| {
             let _ = vs_project::usage::record(&path, u);
-        })
-        .await?;
-    vs_project::write_json(&path.join(vs_project::SPEC_FILE), &spec).map_err(|e| e.to_string())?;
+        },
+        &mut |p| {
+            // Live spend for the status line.
+            use tauri::Emitter;
+            let state = app.state::<AppState>();
+            let job = {
+                let mut jobs = state.research.lock().unwrap_or_else(|e| e.into_inner());
+                jobs.get_mut(&path).map(|j| {
+                    j.spent_usd = p.spent_usd;
+                    j.limit_usd = p.limit_usd;
+                    j.clone()
+                })
+            };
+            if let Some(job) = job {
+                let _ = app.emit("research-status", job);
+            }
+        },
+    )
+    .await?;
+    let spec = outcome.spec;
+    // Keep an earlier spec if this run found nothing at all.
+    if !spec.values.is_empty() || !path.join(vs_project::SPEC_FILE).exists() {
+        vs_project::write_json(&path.join(vs_project::SPEC_FILE), &spec)
+            .map_err(|e| e.to_string())?;
+    }
     // Reference photos of the real machine to build from: up to 10.
     let have = vs_project::photos::list(&path).len();
     let got = vs_research::images::download(
@@ -389,6 +438,8 @@ async fn research_spec(path: PathBuf) -> Result<ResearchResult, String> {
     // No model is made here: Claude designs it from scratch from the photos
     // and this spec.
     Ok(ResearchResult {
+        stop_reason: outcome.stop.describe(outcome.limit_usd),
+        spent_usd: outcome.spent_usd,
         spec,
         photos_skipped: got.skipped.len(),
         photos_saved: got.saved,
@@ -1023,6 +1074,8 @@ pub fn run() {
             chat_running,
             dismiss_run,
             research_status,
+            research_budget,
+            set_research_budget,
             load_spec,
             project_stamp,
             mcp_info,
