@@ -124,7 +124,7 @@ export interface ChatMessage {
 
 export type Finish =
   | "paint" | "bare_steel" | "glass" | "rubber" | "chrome"
-  | "leather" | "fabric" | "plastic" | "floor_mat" | "tread_plate" | "screen";
+  | "leather" | "fabric" | "plastic" | "floor_mat" | "tread_plate" | "screen" | "cast_iron";
 
 export interface Layers {
   chips: number;
@@ -171,6 +171,8 @@ export interface TextureCandidate {
 }
 
 export interface TextureSet {
+  /** "own" (default): only the app's own patterns; "library": also downloaded scans. */
+  textures?: "own" | "library";
   condition?: number | null;
   materials: MaterialTexture[];
   notes: string;

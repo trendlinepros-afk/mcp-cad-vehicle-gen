@@ -19,6 +19,16 @@ pub fn textures_dir(project: &Path) -> PathBuf {
     project.join(TEXTURES_DIR)
 }
 
+/// The texture choices, with the texture source folded in so that
+/// switching between own and library textures makes the bake stale.
+fn choices(tex: Option<&TextureSet>) -> bake::Choices {
+    let mut c = vs_texture::choices(tex);
+    if tex.is_some_and(|t| t.textures == vs_scene::texture::TextureSource::Library) {
+        c.insert("\u{0}textures".into(), "library".into());
+    }
+    c
+}
+
 pub fn texture_set(project: &Path) -> Option<TextureSet> {
     vs_project::read_json(&project.join(TEXTURE_FILE)).ok()
 }
@@ -46,7 +56,7 @@ pub fn prepare(worker: &mut Worker, project: &Path, machine: &Machine) -> Result
     let mut scene: Scene = serde_json::from_str(&built.scene_json).map_err(|e| e.to_string())?;
     let tex = texture_set(project);
     vs_texture::prepare(&mut scene, tex.as_ref());
-    let hash = bake::scene_hash(&scene, &vs_texture::choices(tex.as_ref()));
+    let hash = bake::scene_hash(&scene, &choices(tex.as_ref()));
     let baked = bake::load_index(&textures_dir(project)).filter(|i| i.scene_hash == hash);
     Ok(Prepared {
         scene,
@@ -67,8 +77,13 @@ pub fn bake(
     let m = machine(project)?;
     let p = prepare(worker, project, &m)?;
     let tex = texture_set(project);
-    let choices = vs_texture::choices(tex.as_ref());
-    let (baked, index) = bake::bake(&p.scene, &choices, Some(library), progress);
+    let choices = choices(tex.as_ref());
+    // Own textures only (the default): nothing downloaded.
+    let lib = tex
+        .as_ref()
+        .is_some_and(|t| t.textures == vs_scene::texture::TextureSource::Library)
+        .then_some(library);
+    let (baked, index) = bake::bake(&p.scene, &choices, lib, progress);
     bake::save(&textures_dir(project), &baked, &index)?;
     if let Ok(mut proj) = Project::open(project) {
         let _ = proj.touch();

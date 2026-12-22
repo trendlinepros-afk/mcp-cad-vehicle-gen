@@ -785,7 +785,7 @@ fn texture_defaults() -> Vec<(String, Option<&'static str>)> {
     use vs_scene::Finish::*;
     [
         Paint, BareSteel, Glass, Rubber, Chrome, Leather, Fabric, Plastic, FloorMat, TreadPlate,
-        Screen,
+        Screen, CastIron,
     ]
     .into_iter()
     .map(|f| {

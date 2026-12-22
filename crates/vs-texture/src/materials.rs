@@ -88,15 +88,102 @@ fn sample(t: Option<&LibTexture>, q: Vec2, tile: f32) -> Option<Sample> {
     t.map(|t| t.sample(q / tile))
 }
 
-/// Library colour re-tinted to `color`, keeping its light/dark detail.
-fn tinted(color: Vec3, s: &Option<Sample>, base: Option<&LibTexture>, strength: f32) -> Vec3 {
-    match (s, base) {
-        (Some(s), Some(b)) => {
-            let detail = (luminance(s.color) / b.mean_lum).clamp(0.3, 2.2);
+/// Library (or procedural) colour re-tinted to `color`, keeping its
+/// light/dark detail; `mean`: the pattern's mean luminance.
+fn tinted(color: Vec3, s: &Option<Sample>, mean: f32, strength: f32) -> Vec3 {
+    match s {
+        Some(s) => {
+            let detail = (luminance(s.color) / mean.max(1e-3)).clamp(0.3, 2.2);
             color * lerp(1.0, detail, strength)
         }
-        _ => color,
+        None => color,
     }
+}
+
+/// The app's own surface patterns, used when no library texture is chosen
+/// (always, with own textures): a height field per finish, its normal from
+/// the slope, faded out where a texel is too coarse to show it. Returns the
+/// sample and its mean luminance.
+pub fn procedural(finish: Finish, q: Vec2, texel: f32, seed: u32) -> Option<(Sample, f32)> {
+    // Height (0..1) and the size of the pattern's smallest feature (m).
+    let h = |q: Vec2| -> Option<(f32, f32)> {
+        Some(match finish {
+            // Woven seat cloth: over-under yarns, 1.6 mm pitch, with fibre fuzz.
+            Finish::Fabric => {
+                let p = 0.0016;
+                let (u, v) = (q.x / p, q.y / p);
+                let (iu, iv) = (u.floor() as i32, v.floor() as i32);
+                let over = (iu + iv).rem_euclid(2) == 0;
+                let (fu, fv) = (u.fract(), v.fract());
+                let yarn = |f: f32| (std::f32::consts::PI * f).sin();
+                let w = if over { yarn(fv) } else { yarn(fu) };
+                (0.35 + 0.55 * w + 0.1 * value2(q * 2500.0, seed), p)
+            }
+            // Pebble-grained vinyl/leather: cells about 1.2 mm.
+            Finish::Leather => {
+                let (d1, d2, _) = worley2(q / 0.0012, seed);
+                (smoothstep(0.0, 0.25, d2 - d1), 0.0012)
+            }
+            // Raised lugs in a herringbone of diamonds, 30 mm apart.
+            Finish::TreadPlate => {
+                let s = 0.03;
+                let c = (q / s).floor();
+                let f = q / s - c - Vec2::splat(0.5);
+                let turn = (c.x as i32 + c.y as i32).rem_euclid(2) == 0;
+                let a = if turn { 0.785 } else { -0.785 };
+                let (sn, cs) = (a as f32).sin_cos();
+                let r = Vec2::new(f.x * cs - f.y * sn, f.x * sn + f.y * cs);
+                // A lug: long thin lozenge with rounded flanks.
+                let d = (r.x.abs() / 0.42 + r.y.abs() / 0.11).min(2.0);
+                (1.0 - smoothstep(0.85, 1.0, d), 0.004)
+            }
+            // Sand-cast iron: pitted, slightly lumpy.
+            Finish::CastIron => {
+                let (d1, _, id) = worley2(q / 0.0025, seed);
+                let pit = (1.0 - smoothstep(0.0, 0.35, d1)) * (unit(id) < 0.35) as i32 as f32;
+                (0.6 + 0.3 * fbm2(q * 300.0, seed) - 0.45 * pit, 0.0025)
+            }
+            // Moulded rubber and plastic: fine stipple.
+            Finish::Rubber | Finish::Plastic => (value2(q * 1400.0, seed), 0.0007),
+            // Mill-scale and grinding marks on bare steel.
+            Finish::BareSteel => (
+                0.5 + 0.35 * fbm2(Vec2::new(q.x * 40.0, q.y * 900.0), seed),
+                0.0011,
+            ),
+            _ => return None,
+        })
+    };
+    let (h0, feature) = h(q)?;
+    // Too fine for this texel: flat.
+    let show = smoothstep(1.0, 2.5, feature / texel.max(1e-6));
+    let e = (texel * 0.5).max(feature * 0.15);
+    let hx = h(q + Vec2::new(e, 0.0))?.0;
+    let hy = h(q + Vec2::new(0.0, e))?.0;
+    let relief = match finish {
+        Finish::TreadPlate => 0.004,
+        Finish::Fabric => 0.0006,
+        Finish::CastIron => 0.0005,
+        _ => 0.0002,
+    } * show;
+    let normal = Vec3::new(-(hx - h0) / e * relief, -(hy - h0) / e * relief, 1.0).normalize();
+    let shade = 1.0 + (h0 - 0.5) * 0.35 * show;
+    let color = Vec3::splat(0.5 * shade);
+    let rough = match finish {
+        Finish::TreadPlate => Some(lerp(0.75, 0.4, h0 * show)),
+        Finish::CastIron => Some(0.82 + 0.1 * (1.0 - h0)),
+        _ => None,
+    };
+    Some((
+        Sample {
+            color,
+            normal,
+            rough,
+            ao: lerp(1.0, 0.75 + 0.25 * h0, show),
+            disp: lerp(0.5, h0, show),
+            metal: None,
+        },
+        0.5,
+    ))
 }
 
 /// Distance-to-edge wear mask with a broken, chipped border.
@@ -260,7 +347,14 @@ pub fn shade(r: &Recipe, ctx: &Ctx) -> Texel {
     let up = ctx.nw.z.max(0.0);
     let vertical = 1.0 - ctx.nw.z.abs();
     let low = 1.0 - smoothstep(0.15 * ctx.scale, 1.3 * ctx.scale, ctx.pw.z);
-    let base_s = sample(r.base, ctx.q, r.tile);
+    // The library texture, or the app's own pattern for this finish.
+    let (base_s, mean) = match r.base {
+        Some(b) => (sample(Some(b), ctx.q, r.tile), b.mean_lum),
+        None => match procedural(r.finish, ctx.q, ctx.texel, r.seed) {
+            Some((s, m)) => (Some(s), m),
+            None => (None, 0.5),
+        },
+    };
     let mut t = Texel {
         albedo: r.color,
         rough: r.rough,
@@ -282,7 +376,7 @@ pub fn shade(r: &Recipe, ctx: &Ctx) -> Texel {
 
     match r.finish {
         Finish::Paint => {
-            t.albedo = tinted(r.color, &base_s, r.base, 0.18);
+            t.albedo = tinted(r.color, &base_s, mean, 0.18);
             t.rough = lib_rough(&base_s, r.rough, 0.25);
             t.detail = detail(&base_s, 0.35);
             // Orange peel.
@@ -349,8 +443,20 @@ pub fn shade(r: &Recipe, ctx: &Ctx) -> Texel {
             t.albedo = mix(t.albedo, grey, up * c * 0.15 * l.fade);
             t.rough = lerp(t.rough, 0.6, up * c * 0.25 * l.fade);
         }
+        Finish::CastIron => {
+            t.albedo = tinted(r.color, &base_s, mean, 0.5);
+            t.rough = lib_rough(&base_s, r.rough.max(0.75), 0.8);
+            t.metal = r.metal.min(0.6);
+            t.detail = detail(&base_s, 1.0);
+            let rust_s = sample(r.rust, ctx.q, 0.9);
+            let patches = smoothstep(0.55, 0.8, fbm3(ctx.p * 5.0, 4, r.seed)) * (0.15 + c) * l.rust;
+            let rust_col = rust_s
+                .map(|s| s.color)
+                .unwrap_or(Vec3::new(0.22, 0.09, 0.04));
+            t.albedo = mix(t.albedo, rust_col, patches.clamp(0.0, 0.85));
+        }
         Finish::BareSteel => {
-            t.albedo = tinted(r.color, &base_s, r.base, 0.6);
+            t.albedo = tinted(r.color, &base_s, mean, 0.6);
             t.rough = lib_rough(&base_s, r.rough, 0.5);
             t.detail = detail(&base_s, 0.6);
             let rust_s = sample(r.rust, ctx.q, 0.9);
@@ -372,7 +478,7 @@ pub fn shade(r: &Recipe, ctx: &Ctx) -> Texel {
             t.detail = detail(&base_s, 0.15);
         }
         Finish::Rubber => {
-            t.albedo = tinted(r.color, &base_s, r.base, 0.7);
+            t.albedo = tinted(r.color, &base_s, mean, 0.7);
             t.rough = lib_rough(&base_s, r.rough.max(0.7), 0.5);
             t.detail = detail(&base_s, 0.7);
             let grey = Vec3::splat(luminance(t.albedo) + 0.04);
@@ -380,7 +486,7 @@ pub fn shade(r: &Recipe, ctx: &Ctx) -> Texel {
         }
         Finish::Leather | Finish::Fabric => {
             let fabric = r.finish == Finish::Fabric;
-            t.albedo = tinted(r.color, &base_s, r.base, if fabric { 0.9 } else { 0.7 });
+            t.albedo = tinted(r.color, &base_s, mean, if fabric { 0.9 } else { 0.7 });
             t.rough = lib_rough(&base_s, r.rough.max(if fabric { 0.85 } else { 0.45 }), 0.6);
             t.detail = detail(&base_s, if fabric { 0.8 } else { 1.0 });
             let (groove, stitch) = seam(ctx);
@@ -410,7 +516,7 @@ pub fn shade(r: &Recipe, ctx: &Ctx) -> Texel {
             t.albedo *= 1.0 - stain;
         }
         Finish::Plastic => {
-            t.albedo = tinted(r.color, &base_s, r.base, 0.6);
+            t.albedo = tinted(r.color, &base_s, mean, 0.6);
             t.rough = lib_rough(&base_s, r.rough.max(0.5), 0.5);
             t.detail = detail(&base_s, 0.6);
             let scuff = edge_wear(ctx, 0.008, r.seed) * c * 0.6;
@@ -418,7 +524,7 @@ pub fn shade(r: &Recipe, ctx: &Ctx) -> Texel {
             t.rough = lerp(t.rough, 0.35, scuff);
         }
         Finish::FloorMat => {
-            t.albedo = tinted(r.color, &base_s, r.base, 0.6);
+            t.albedo = tinted(r.color, &base_s, mean, 0.6);
             t.rough = lib_rough(&base_s, 0.85, 0.5);
             t.detail = detail(&base_s, 0.5);
             // Ribs.
@@ -443,10 +549,7 @@ pub fn shade(r: &Recipe, ctx: &Ctx) -> Texel {
         Finish::TreadPlate => {
             let s = base_s;
             t.albedo = match &s {
-                Some(s) => {
-                    let base = r.base.unwrap();
-                    r.color * (luminance(s.color) / base.mean_lum).clamp(0.3, 2.0)
-                }
+                Some(s) => r.color * (luminance(s.color) / mean).clamp(0.3, 2.0),
                 None => r.color,
             };
             t.rough = lib_rough(&s, r.rough, 0.6);

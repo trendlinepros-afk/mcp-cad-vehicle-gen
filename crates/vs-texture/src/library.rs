@@ -28,7 +28,7 @@ pub fn default_for(f: Finish) -> Option<&'static str> {
         Finish::Plastic => "ambientcg:Plastic006",
         Finish::FloorMat => "ambientcg:Rubber004",
         Finish::TreadPlate => "ambientcg:DiamondPlate008A",
-        Finish::Glass | Finish::Screen => return None,
+        Finish::Glass | Finish::Screen | Finish::CastIron => return None,
     })
 }
 

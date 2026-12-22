@@ -12,6 +12,11 @@ use crate::{Finish, Layers, Scene};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct TextureSet {
+    /// Where surface patterns come from: the app's own procedural patterns
+    /// only (default), or also scanned textures downloaded from the free
+    /// libraries (ambientCG, Poly Haven).
+    #[serde(default)]
+    pub textures: TextureSource,
     /// Overall condition, 0 new .. 1 derelict. None keeps the model's own.
     #[serde(default)]
     pub condition: Option<f32>,
@@ -20,6 +25,16 @@ pub struct TextureSet {
     /// What the texturing was based on (photos used, observations).
     #[serde(default)]
     pub notes: String,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextureSource {
+    /// Only the app's own procedural patterns: nothing downloaded.
+    #[default]
+    Own,
+    /// Library textures allowed where chosen (and as each finish's default).
+    Library,
 }
 
 /// Overrides for one material slot, matched by name.
@@ -66,6 +81,18 @@ pub fn linear_to_srgb(c: f32) -> f32 {
 impl TextureSet {
     /// Check values are in range and every material exists in the scene.
     pub fn validate(&self, scene: &Scene) -> Result<(), String> {
+        if self.textures == TextureSource::Own {
+            if let Some(m) = self
+                .materials
+                .iter()
+                .find(|m| m.library.as_deref().is_some_and(|l| !l.is_empty()))
+            {
+                return Err(format!(
+                    "{}: this project uses its own textures only (textures: \"own\"), so no library texture; its finish's own pattern is used. Set textures: \"library\" to allow downloaded ones.",
+                    m.name
+                ));
+            }
+        }
         if let Some(c) = self.condition {
             if !(0.0..=1.0).contains(&c) {
                 return Err("condition must be 0 (new) to 1 (derelict)".into());
