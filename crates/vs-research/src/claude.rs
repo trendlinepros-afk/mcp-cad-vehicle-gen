@@ -1,9 +1,15 @@
 //! The Messages API call that does the research: Claude Opus 5.5 with the
 //! server-side web search and web fetch tools, reporting through a strict
-//! `report_spec` tool so the result comes back as typed data.
+//! `record_findings` tool so results come back as typed data as they are found.
+//! Each run has a spending limit and ends once the needed values are in
+//! (budget.rs); what it found and read is kept in the project (memory.rs).
 
 use serde_json::{json, Value};
 
+use std::path::Path;
+
+use crate::budget::{self, Budget, StopReason};
+use crate::memory::{self, ResearchMemory};
 use crate::{MachineSpec, ResearchRequest, SpecValue, SPEC_KEYS};
 
 pub const DEFAULT_MODEL: &str = "claude-opus-5-5";
@@ -35,7 +41,10 @@ fn system_prompt() -> String {
            or line drawings, large images (800 px or more), and pictures where the whole machine is visible. Give the direct \
            image file URL (as found in the fetched page, e.g. ending .jpg, .png or .webp, or an image CDN link), the page it \
            is on, and its viewing angle. Never invent URLs.\n\
-         - When you are done, call `report_spec` exactly once.\n\
+         - Call `record_findings` as you go: after each page that gave you values or photos, record them right \
+           away (only what is new). The run ends by itself once the core values are in, so record photos as soon as you \
+           see them. Don't fetch a page or repeat a search listed as already done. Set `done` when nothing more is to be \
+           found.\n\
          Keys and units:\n{}",
         SPEC_KEYS
             .iter()
@@ -48,14 +57,15 @@ fn system_prompt() -> String {
 fn report_tool() -> Value {
     let keys: Vec<&str> = SPEC_KEYS.iter().map(|k| k.0).collect();
     json!({
-        "name": "report_spec",
-        "description": "Report the researched specification. Call once, at the end.",
+        "name": "record_findings",
+        "description": "Record values and photos found so far (only new ones). Call after each useful page; set done when there is nothing more to find.",
         "strict": true,
         "input_schema": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["class", "notes", "values", "extras", "reference_images"],
+            "required": ["class", "notes", "values", "extras", "reference_images", "done"],
             "properties": {
+                "done": { "type": "boolean" },
                 "class": {
                     "type": "string",
                     "enum": ["excavator", "compact_excavator", "wheeled_excavator", "dozer", "wheel_loader",
@@ -115,19 +125,42 @@ fn report_tool() -> Value {
     })
 }
 
-/// Research a machine. Takes minutes: Claude searches and reads several pages.
-pub async fn research(
-    api_key: &str,
-    req: &ResearchRequest,
-    model: &str,
-    on_usage: &mut (dyn FnMut(vs_project::usage::UsageEntry) + Send),
-) -> Result<MachineSpec, String> {
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(900))
-        .build()
-        .map_err(|e| e.to_string())?;
-    let ask = format!(
-        "Machine: {} {}{}{}.\nFind its specifications and report them.",
+/// Where a run stands, for the app's status line.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Progress {
+    pub spent_usd: f64,
+    pub limit_usd: f64,
+    /// Needed values found (with a source) and how many are needed.
+    pub found: usize,
+    pub needed: usize,
+}
+
+/// A finished run: the spec as found (kept even when the run stopped
+/// early), why it ended and what it cost.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Outcome {
+    pub spec: MachineSpec,
+    pub stop: StopReason,
+    pub spent_usd: f64,
+    pub limit_usd: f64,
+}
+
+/// Rounds (API requests) one run may take; the budget usually ends it first.
+const MAX_ROUNDS: usize = 30;
+
+/// Once one request's input (fresh, cached and cache-written tokens) passes
+/// this, the conversation restarts from what was found: the pages read so
+/// far are dropped instead of being re-read on every request.
+const CONTEXT_RESTART_TOKENS: u64 = 150_000;
+
+/// Most tokens one fetched page may add to the conversation.
+const FETCH_MAX_CONTENT_TOKENS: u64 = 25_000;
+
+fn opening(req: &ResearchRequest, memory: &ResearchMemory, needed: &[&str]) -> String {
+    let brief = memory.brief(needed);
+    format!(
+        "Machine: {} {}{}{}.\nFind its specifications and record them with record_findings.\n\
+         The values this run needs most: {}.{}",
         req.make,
         req.model,
         req.variant
@@ -138,15 +171,94 @@ pub async fn research(
             .as_deref()
             .map(|c| format!(", a {c}"))
             .unwrap_or_default(),
-    );
-    let mut messages = vec![json!({ "role": "user", "content": ask })];
+        needed.join(", "),
+        if brief.is_empty() {
+            String::new()
+        } else {
+            format!("\n\nFrom earlier research of this machine:\n{brief}")
+        }
+    )
+}
+
+fn progress(budget: &Budget, memory: &ResearchMemory, needed: &[&str]) -> Progress {
+    Progress {
+        spent_usd: budget.spent_usd,
+        limit_usd: budget.limit_usd,
+        found: needed.len() - budget::missing_keys(memory, needed).len(),
+        needed: needed.len(),
+    }
+}
+
+/// Take in one `record_findings` call. Returns whether Claude said it is done.
+fn record(memory: &mut ResearchMemory, req: &ResearchRequest, input: &Value) -> bool {
+    if let Ok(found) = parse_report(req, input) {
+        memory.merge_values(found.values);
+        memory.merge_extras(found.extras);
+        memory.merge_images(found.reference_images);
+        if found.class != "other" || memory.class.is_none() {
+            memory.class = Some(found.class);
+        }
+        if !found.notes.trim().is_empty() {
+            memory.notes = found.notes;
+        }
+    }
+    input["done"].as_bool().unwrap_or(false)
+}
+
+/// Research a machine. Takes minutes: Claude searches and reads several
+/// pages. What it finds is kept in the project's `research.json` as it
+/// arrives, so a run that stops early (limit, error) loses nothing and the
+/// next run carries on from there.
+pub async fn research(
+    api_key: &str,
+    project: &Path,
+    req: &ResearchRequest,
+    model: &str,
+    on_usage: &mut (dyn FnMut(vs_project::usage::UsageEntry) + Send),
+    on_progress: &mut (dyn FnMut(&Progress) + Send),
+) -> Result<Outcome, String> {
+    let mut memory = memory::load(project).for_request(req);
+    let mut budget = Budget::new(memory.budget_usd);
+    let needed = budget::needed_keys(memory.class.as_deref().or(req.class.as_deref()));
+    let started_complete = budget::missing_keys(&memory, &needed).is_empty();
+    let finish = |memory: &mut ResearchMemory, budget: &Budget, stop: StopReason| {
+        memory.last_run = Some(memory::RunRecord {
+            at: chrono::Utc::now(),
+            spent_usd: budget.spent_usd,
+            limit_usd: budget.limit_usd,
+            stop,
+        });
+        let _ = memory::save(project, memory);
+        Outcome {
+            spec: memory.to_spec(req),
+            stop,
+            spent_usd: budget.spent_usd,
+            limit_usd: budget.limit_usd,
+        }
+    };
+    on_progress(&progress(&budget, &memory, &needed));
+    if budget::should_stop(&memory, &needed, started_complete) {
+        return Ok(finish(&mut memory, &budget, StopReason::AlreadyComplete));
+    }
+    memory::save(project, &memory)?;
+
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(900))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let mut messages = vec![json!({ "role": "user", "content": opening(req, &memory, &needed) })];
     let tools = json!([
-        { "type": "web_search_20260209", "name": "web_search", "max_uses": 12 },
-        { "type": "web_fetch_20260209", "name": "web_fetch", "max_uses": 14 },
+        { "type": "web_search_20260209", "name": "web_search", "max_uses": 6 },
+        { "type": "web_fetch_20260209", "name": "web_fetch", "max_uses": 6,
+          "max_content_tokens": FETCH_MAX_CONTENT_TOKENS },
         report_tool(),
     ]);
     let mut nudged = false;
-    for _round in 0..8 {
+    let mut recorded_this_run = false;
+    for _round in 0..MAX_ROUNDS {
+        if budget.next_would_exceed() {
+            return Ok(finish(&mut memory, &budget, StopReason::Budget));
+        }
         let body = json!({
             "model": model,
             "max_tokens": 16000,
@@ -154,7 +266,7 @@ pub async fn research(
             "output_config": { "effort": "high" },
             "fallbacks": "default",
             // Automatic caching: each round re-reads the growing conversation
-            // (fetched pages, renders) at the cache-read price, not in full.
+            // (fetched pages) at the cache-read price, not in full.
             "cache_control": { "type": "ephemeral" },
             "system": system_prompt(),
             "tools": tools,
@@ -182,35 +294,73 @@ pub async fn research(
                 _ => format!("Claude API error {status}: {msg}"),
             });
         }
-        on_usage(crate::cost::entry(&v, model, "research"));
+        let usage = crate::cost::entry(&v, model, "research");
+        let context_tokens =
+            usage.input_tokens + usage.cache_read_tokens + usage.cache_write_tokens;
+        budget.add(usage.usd);
+        on_usage(usage);
+
         let content = v["content"].clone();
-        if let Some(input) = content
+        memory.note_reads(&content);
+        let calls: Vec<Value> = content
             .as_array()
             .into_iter()
             .flatten()
-            .find(|b| b["type"] == "tool_use" && b["name"] == "report_spec")
-            .map(|b| b["input"].clone())
-        {
-            return parse_report(req, &input);
+            .filter(|b| b["type"] == "tool_use" && b["name"] == "record_findings")
+            .cloned()
+            .collect();
+        let mut done = false;
+        for c in &calls {
+            done |= record(&mut memory, req, &c["input"]);
+            recorded_this_run = true;
+        }
+        memory::save(project, &memory)?;
+        on_progress(&progress(&budget, &memory, &needed));
+
+        if done {
+            return Ok(finish(&mut memory, &budget, StopReason::Done));
+        }
+        if budget::should_stop(&memory, &needed, started_complete) {
+            return Ok(finish(&mut memory, &budget, StopReason::AllFound));
         }
         match v["stop_reason"].as_str().unwrap_or("") {
+            "refusal" => return Err("Claude declined this request".into()),
+            "tool_use" if !calls.is_empty() => {
+                let missing = budget::missing_keys(&memory, &needed);
+                let reply = if missing.is_empty() {
+                    "Recorded. All needed values are in; record any photos you have and set done."
+                        .into()
+                } else {
+                    format!("Recorded. Still needed: {}.", missing.join(", "))
+                };
+                messages.push(json!({ "role": "assistant", "content": content }));
+                messages.push(
+                    json!({ "role": "user", "content": calls.iter().map(|c| json!({
+                    "type": "tool_result", "tool_use_id": c["id"], "content": reply,
+                })).collect::<Vec<_>>() }),
+                );
+            }
             // The server-side search loop paused: resend to let it continue.
             "pause_turn" => messages.push(json!({ "role": "assistant", "content": content })),
-            "refusal" => return Err("Claude declined this request".into()),
-            "max_tokens" => return Err("research ran out of output space before reporting".into()),
-            _ if !nudged => {
+            "max_tokens" if !recorded_this_run => {
+                return Err("research ran out of output space before recording anything".into())
+            }
+            _ if !nudged && !recorded_this_run => {
                 nudged = true;
                 messages.push(json!({ "role": "assistant", "content": content }));
-                messages.push(json!({ "role": "user", "content": "Call report_spec now with everything you found." }));
+                messages.push(json!({ "role": "user", "content": "Call record_findings now with everything you found, and set done." }));
             }
-            other => {
-                return Err(format!(
-                    "research ended without a report (stop reason `{other}`)"
-                ))
-            }
+            // Ended its turn after recording: nothing more to find.
+            _ => return Ok(finish(&mut memory, &budget, StopReason::Done)),
+        }
+        // Cap context growth: start over from the findings, without the
+        // pages read so far. Safe only at a turn boundary (no pause).
+        if context_tokens > CONTEXT_RESTART_TOKENS && v["stop_reason"] != "pause_turn" {
+            messages = vec![json!({ "role": "user", "content": opening(req, &memory, &needed) })];
+            budget.conversation_restarted();
         }
     }
-    Err("research did not finish".into())
+    Ok(finish(&mut memory, &budget, StopReason::Rounds))
 }
 
 pub(crate) fn parse_report(req: &ResearchRequest, input: &Value) -> Result<MachineSpec, String> {
@@ -288,6 +438,6 @@ mod tests {
             .unwrap()
             .len();
         assert_eq!(keys, SPEC_KEYS.len());
-        assert!(system_prompt().contains("report_spec"));
+        assert!(system_prompt().contains("record_findings"));
     }
 }

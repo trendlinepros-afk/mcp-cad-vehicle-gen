@@ -204,6 +204,11 @@ export interface ResearchJob {
   started: number;
   message: string | null;
   failed: boolean;
+  /** This run's spend so far and its limit (USD, list prices). */
+  spent_usd: number;
+  limit_usd: number;
+  /** Why the run ended, e.g. "stopped at the $3.00 limit". */
+  stop_reason: string | null;
 }
 
 /** Claude API spend for one project (USD, list prices). */
@@ -307,6 +312,8 @@ export const api = {
   setApiKey: (key: string) => invoke<void>("set_api_key", { key }),
   startResearch: (path: string) => invoke<ResearchJob>("start_research", { path }),
   researchStatus: (path: string) => invoke<ResearchJob | null>("research_status", { path }),
+  researchBudget: (path: string) => invoke<number>("research_budget", { path }),
+  setResearchBudget: (path: string, usd: number) => invoke<number>("set_research_budget", { path, usd }),
   interruptedRuns: (path: string) =>
     invoke<{ chat: RunMarker | null; research: RunMarker | null }>("interrupted_runs", { path }),
   dismissRun: (path: string, kind: "chat" | "research") => invoke<void>("dismiss_run", { path, kind }),
