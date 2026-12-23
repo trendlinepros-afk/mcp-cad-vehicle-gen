@@ -205,6 +205,7 @@ mod tests {
                 ..Default::default()
             }],
             notes: String::new(),
+            ..Default::default()
         };
         t.validate(&s).unwrap();
         t.apply(&mut s);
