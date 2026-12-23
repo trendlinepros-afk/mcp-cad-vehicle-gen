@@ -35,7 +35,7 @@ fn project_prop() -> Value {
 
 pub fn list() -> Vec<Value> {
     let p = project_prop();
-    vec![
+    let mut tools = vec![
         tool("list_projects", "List machine projects with their class, make/model and folder name.", json!({}), &[]),
         tool(
             "create_project",
@@ -81,6 +81,36 @@ pub fn list() -> Vec<Value> {
         tool("get_machine", "The project's machine as you designed it (materials, parts, tracks, cylinders).", json!({ "project": p }), &["project"]),
         tool("set_machine_params", "Only for older projects made with the retired excavator generator: change their parameters. Every new model is designed from scratch with set_custom_machine.",
             json!({ "project": p, "params": { "type": "object" } }), &["project", "params"]),
+        tool(
+            "get_schema",
+            "The full JSON schema of a format, with a worked example: custom_machine (set_custom_machine's machine), part, shape, detail, hinge, game_spec (set_game_spec's game), texture (set_texture). Axes take both forms everywhere: a shape's axis is a letter or three numbers along one axis; a hinge's axis is three numbers or a letter.",
+            json!({ "of": { "type": "string", "enum": SCHEMAS } }),
+            &["of"],
+        ),
+        tool(
+            "next_step",
+            "What to do next on this project, from where it stands: photos, spec, model, build rules, rounding, texture, game block, pack check, export, pictures. Call it when unsure; it names the tool to use.",
+            json!({ "project": p }),
+            &["project"],
+        ),
+        tool(
+            "list_versions",
+            "Every saved version of the machine (each save that passed the build rules), newest last: number, time, parts, triangles. Also says if the last change was refused.",
+            json!({ "project": p }),
+            &["project"],
+        ),
+        tool(
+            "restore_version",
+            "Bring back an earlier version of the machine (from list_versions). It is checked against the build rules again and saved as a new version, so nothing is lost.",
+            json!({ "project": p, "version": { "type": "integer" } }),
+            &["project", "version"],
+        ),
+        tool(
+            "delete_project",
+            "Delete a project and everything in it (model, versions, photos, exports). Asks first: call without confirm to see what would go, then again with confirm set to the project's exact name.",
+            json!({ "project": p, "confirm": { "type": "string", "description": "The project's name, to confirm." } }),
+            &["project"],
+        ),
         tool(
             "picture_set",
             "The standard pictures of the machine in the studio (soft sky, one sun, plain ground, reflections), 1920x1080 each: front three-quarter, rear three-quarter, side, a working pose, cab close-up, the operator's view from the seat camera, and the busiest joint (where parts, pins and cylinders meet: the area most likely to look wrong). Written to the pack's side folder `exports/<id>_source/pictures/`; small copies come back here to look at.",
@@ -240,7 +270,56 @@ pub fn list() -> Vec<Value> {
         tool("calc_cylinder", "Hydraulic cylinder push/pull force, extend/retract speed and hydraulic power.",
             json!({ "bore_mm": { "type": "number" }, "rod_mm": { "type": "number" }, "pressure_mpa": { "type": "number" }, "flow_lpm": { "type": "number" } }),
             &["bore_mm", "rod_mm", "pressure_mpa"]),
-    ]
+    ];
+    attach_schemas(&mut tools);
+    tools
+}
+
+/// The full schemas of the machine and the game block on the tools that
+/// take them (definitions at the root of each tool's input schema, where
+/// their references point).
+fn attach_schemas(tools: &mut [Value]) {
+    let full = |s: schemars::Schema| -> (Value, Value) {
+        let mut v = serde_json::to_value(s).unwrap_or_default();
+        let defs = v
+            .as_object_mut()
+            .and_then(|o| o.remove("$defs"))
+            .unwrap_or(json!({}));
+        if let Some(o) = v.as_object_mut() {
+            o.remove("$schema");
+        }
+        (v, defs)
+    };
+    let (machine, mdefs) = full(schemars::schema_for!(CustomMachine));
+    let (game, gdefs) = full(schemars::schema_for!(vs_pack::GameSpec));
+    for t in tools.iter_mut() {
+        let name = t["name"].as_str().unwrap_or("").to_string();
+        let s = &mut t["inputSchema"];
+        match name.as_str() {
+            "set_custom_machine" => {
+                s["properties"]["machine"] = machine.clone();
+                s["$defs"] = mdefs.clone();
+            }
+            "edit_custom_machine" => {
+                // Same items as set_custom_machine's (its schema has them in
+                // full; get_schema gives each on its own).
+                for k in ["materials", "parts", "tracks", "cylinders"] {
+                    s["properties"][format!("upsert_{k}")] = json!({ "type": "array",
+                        "items": { "type": "object", "description": format!("one of set_custom_machine's machine.{k} (get_schema of \"part\" for parts)") } });
+                }
+            }
+            "set_game_spec" => {
+                // Fields are merged into the saved block: none required.
+                let mut g = game.clone();
+                if let Some(o) = g.as_object_mut() {
+                    o.remove("required");
+                }
+                s["properties"]["game"] = g;
+                s["$defs"] = gdefs.clone();
+            }
+            _ => {}
+        }
+    }
 }
 
 fn text(s: impl Into<String>) -> Vec<Value> {
@@ -439,6 +518,20 @@ impl Server {
             "cylinders": cylinders,
             "export": out.report,
         });
+        // What this export holds: the version, when, how many triangles,
+        // and whether a later change was refused (and so isn't in it).
+        let latest = vs_project::versions::latest(&p.path);
+        report["version"] = json!(latest.as_ref().map(|v| v.n));
+        report["version_saved"] = json!(latest.as_ref().map(|v| v.time.to_rfc3339()));
+        report["exported_at"] = json!(chrono::Utc::now().to_rfc3339());
+        report["triangles"] = report["export"]["triangles"].clone();
+        if let Some(r) = vs_project::versions::last_refused(&p.path) {
+            report["warning"] = json!(format!(
+                "The last change (at {}) was refused, so this is the version before it. Fix and save it to include it. Why: {}",
+                r.time.format("%Y-%m-%d %H:%M UTC"),
+                r.message.lines().take(4).collect::<Vec<_>>().join(" ")
+            ));
+        }
         if !writing || !pass {
             return Ok((report, None));
         }
@@ -488,6 +581,7 @@ impl Server {
         let scene: vs_scene::Scene = serde_json::from_str(&scene).map_err(|e| e.to_string())?;
         let v = vs_scene::rules::check(&scene, &Default::default());
         if !v.is_empty() {
+            vs_project::versions::refused(&p.path, &vs_scene::rules::report(&v));
             return Err(format!(
                 "Not saved: the model breaks the hard build rules.\n{}\nFix every one, then save again: move or resize parts so nothing passes through anything else, attach every piece the way the real part is fastened (bracket, bolt, weld, hinge pin reaching the frame), and declare only real-life overlaps as contacts (a pin through a lug, a rod in its barrel, meshing links).",
                 vs_scene::rules::report(&v)
@@ -495,6 +589,18 @@ impl Server {
         }
         vs_project::write_json(&p.path.join(MACHINE_FILE), m).map_err(|e| e.to_string())?;
         p.touch().map_err(|e| e.to_string())?;
+        let version = vs_project::versions::save(
+            &p.path,
+            &serde_json::to_value(m).map_err(|e| e.to_string())?,
+            &format!(
+                "{} parts, {} triangles",
+                scene.nodes.len(),
+                scene.triangle_count()
+            ),
+            scene.nodes.len(),
+            scene.triangle_count(),
+        )
+        .map_err(|e| e.to_string())?;
         let limits: Vec<String> = scene
             .joints()
             .iter()
@@ -526,7 +632,7 @@ impl Server {
             )
         };
         Ok(format!(
-            "Saved. Passes the build rules (no clipping, everything attached). Built on {kernel}: {} parts, {} triangles, {} moving joints. Joint ranges (stopped before parts meet): {}.{sharp_note}",
+            "Saved as version {version}. Passes the build rules (no clipping, everything attached). Built on {kernel}: {} parts, {} triangles, {} moving joints. Joint ranges (stopped before parts meet): {}.{sharp_note}",
             scene.nodes.len(),
             scene.triangle_count(),
             scene.joints().len(),
@@ -1030,6 +1136,62 @@ impl Server {
             }
             "render_view" => self.render(args),
             "picture_set" => self.picture_set(args),
+            "get_schema" => {
+                let of = s(args, "of")?;
+                let (schema, example) = schema_of(of)?;
+                Ok(text(pretty(
+                    &json!({ "schema": schema, "example": example }),
+                )))
+            }
+            "next_step" => {
+                let p = self.project(args)?;
+                Ok(text(self.next_step(&p)))
+            }
+            "list_versions" => {
+                let p = self.project(args)?;
+                let list = vs_project::versions::list(&p.path);
+                let mut out = json!({ "versions": list });
+                if let Some(r) = vs_project::versions::last_refused(&p.path) {
+                    out["last_change_refused"] = json!({ "time": r.time, "why": r.message });
+                }
+                Ok(text(pretty(&out)))
+            }
+            "restore_version" => {
+                let mut p = self.project(args)?;
+                let n = args["version"]
+                    .as_u64()
+                    .ok_or("version: a number from list_versions")? as u32;
+                let v = vs_project::versions::get(&p.path, n)
+                    .ok_or_else(|| format!("no version {n}; list_versions shows them"))?;
+                let m: Machine = parse_at(&v.machine, &format!("version {n}"))?;
+                let msg = self.save_machine(&mut p, &m)?;
+                Ok(text(format!(
+                    "Version {n} ({}) restored. {msg}",
+                    v.time.format("%Y-%m-%d %H:%M")
+                )))
+            }
+            "delete_project" => {
+                let p = self.project(args)?;
+                let name = p.meta.name.clone();
+                match args["confirm"].as_str() {
+                    Some(c) if c == name => {
+                        if !p.path.starts_with(&self.root) || p.path == self.root {
+                            return Err(
+                                "only projects in the projects folder can be deleted here".into()
+                            );
+                        }
+                        std::fs::remove_dir_all(&p.path).map_err(|e| e.to_string())?;
+                        Ok(text(format!("Project `{name}` deleted.")))
+                    }
+                    _ => {
+                        let versions = vs_project::versions::list(&p.path).len();
+                        Ok(text(format!(
+                            "Not deleted yet. This would delete `{name}` at {} for good: the model, {versions} saved version(s), photos, research, textures and exports. Ask the user; if they agree, call delete_project again with confirm: \"{name}\".",
+                            p.path.display()
+                        )))
+                    }
+                }
+            }
             "compare_photo" => self.compare_photo(args),
             "check_rules" => {
                 let p = self.project(args)?;
@@ -1299,6 +1461,76 @@ impl Server {
             args["height"].as_u64().unwrap_or(800).clamp(64, 2560) as u32,
         );
         self.render_scene(&p, w, h, None, args)
+    }
+
+    /// The first thing still to do, in the order the work goes.
+    fn next_step(&mut self, p: &Project) -> String {
+        let done = |s: &str| format!("Next: {s}");
+        if vs_project::photos::list(&p.path).is_empty() {
+            return done("reference photos. Ask the user to paste or add photos of the real machine (front, side, rear, three-quarter, cab inside), or find them with the research step.");
+        }
+        let spec: Option<MachineSpec> = vs_project::read_json(&p.path.join(SPEC_FILE)).ok();
+        if spec.as_ref().is_none_or(|s| s.values.is_empty()) {
+            return done("the spec. Research the real machine's dimensions (get_spec shows what is known; the research step fills it with sourced values).");
+        }
+        let m = match self.machine(p) {
+            Ok(Machine::Custom { params }) => params,
+            Ok(_) => return done("this project uses the retired generator; design the machine from scratch with set_custom_machine."),
+            Err(_) => return done("the model. Design it part by part with set_custom_machine from the photos and spec, then render_view to compare."),
+        };
+        if let Some(r) = vs_project::versions::last_refused(&p.path) {
+            return done(&format!(
+                "fix the change that was refused at {} and save it again (edit_custom_machine). Why: {}",
+                r.time.format("%H:%M"),
+                r.message.lines().take(6).collect::<Vec<_>>().join(" ")
+            ));
+        }
+        let sharp = vs_parts::custom::sharp_edges(&m);
+        if !sharp.is_empty() {
+            return done(&format!(
+                "round {} shape(s) with knife-sharp edges (fillet on the part or shape), largest first: {}",
+                sharp.len(),
+                sharp.iter().take(5).cloned().collect::<Vec<_>>().join("; ")
+            ));
+        }
+        if !p.path.join(TEXTURE_FILE).is_file() {
+            return done("the texture step. get_texture, then set_texture: each material's colour and finish from the photos (own textures), then bake_textures and render_view.");
+        }
+        if !p.path.join(vs_pack::GAME_FILE).is_file() {
+            return done("the game block. get_game_spec drafts it; check every estimate against the real machine and save it with set_game_spec.");
+        }
+        match self.pack(p, None, false) {
+            Ok((r, _)) if r["pass"] != json!(true) => {
+                return done(&format!(
+                    "fix what check_game_pack reports: {}",
+                    serde_json::to_string(&r["errors"]).unwrap_or_default()
+                ));
+            }
+            Ok((r, _)) if r["warnings"].as_array().is_some_and(|w| !w.is_empty()) => {
+                return done(&format!(
+                    "clear check_game_pack's warnings (a pack should pass with none): {}",
+                    serde_json::to_string(&r["warnings"]).unwrap_or_default()
+                ));
+            }
+            Err(e) => return done(&format!("the game pack can't be checked yet: {e}")),
+            _ => {}
+        }
+        let (built_m, built) = match self.custom_scene(p) {
+            Ok(x) => x,
+            Err(e) => return done(&format!("fix the model so it builds: {e}")),
+        };
+        let (spec, _) = self.game_spec(p, &built_m, &built);
+        let side = p.path.join("exports").join(format!("{}_source", spec.id));
+        let zip = p.path.join("exports").join(format!("{}_pack.zip", spec.id));
+        let modified = |f: &Path| f.metadata().and_then(|m| m.modified()).ok();
+        let machine_time = modified(&p.path.join(MACHINE_FILE));
+        if modified(&zip).is_none_or(|z| machine_time.is_some_and(|m| m > z)) {
+            return done("export_pack (the model changed since the last pack, or there is none).");
+        }
+        if !side.join("pictures").is_dir() {
+            return done("picture_set: the standard pictures, then look at each for anything that looks wrong.");
+        }
+        "Everything is done: the pack is exported and checked, with its pictures. Look over the pictures against the photos; any change means saving and exporting again.".into()
     }
 
     /// The standard picture set (see the tool's description).
@@ -1827,6 +2059,59 @@ pub fn downscale(bytes: &[u8], max: u32) -> Result<(String, &'static str), Strin
 }
 
 /// How to describe a machine part by part (the set_custom_machine tool).
+pub const SCHEMAS: [&str; 7] = [
+    "custom_machine",
+    "part",
+    "shape",
+    "detail",
+    "hinge",
+    "game_spec",
+    "texture",
+];
+
+/// A format's schema (from the types themselves) and an example of it.
+pub fn schema_of(of: &str) -> Result<(Value, Value), String> {
+    use vs_parts::custom::{CustomPart, Hinge, Shape};
+    let part = json!({ "name": "boom", "parent": "upper", "material": "paint", "fillet": 0.012,
+        "shape": { "type": "plate", "path": [[0, 0], [1.2, 0.5], [2.4, 0.2]], "thickness": 0.28, "width": 0.3, "axis": "y", "edge_radius": 0.01 },
+        "shapes": [ { "shape": { "type": "cylinder", "radius": 0.06, "length": 0.36, "axis": [0, 1, 0] }, "position": [0, 0, 0], "material": "steel" } ],
+        "position": [0.3, 0.1, 0.9], "hinge": { "axis": "y", "min_deg": -55, "max_deg": 10 },
+        "details": [ { "kind": "hose", "points": [[0.3, 0.05, 0.2], [1.2, 0.05, 0.55], [2.2, 0.05, 0.3]], "diameter": 0.02, "clamps": 2, "position": [0, 0, 0] } ] });
+    let shape = json!({ "type": "rounded_box", "size": [1.2, 0.9, 0.6], "radius": 0.04 });
+    let detail = json!({ "kind": "bolts", "size": 0.016, "count": 6, "pattern": "row", "spacing": 0.08, "along": "x", "position": [0, 0, 0.1] });
+    let hinge = json!({ "axis": [0, 1, 0], "min_deg": -40, "max_deg": 60, "default_deg": 0 });
+    let machine = json!({
+        "materials": [ { "name": "paint", "color": [0.95, 0.68, 0.05], "roughness": 0.45 },
+                       { "name": "steel", "color": [0.45, 0.45, 0.46], "metallic": 1, "roughness": 0.4, "finish": "bare_steel" } ],
+        "parts": [ { "name": "frame", "shape": { "type": "rounded_box", "size": [2, 1.2, 0.4], "radius": 0.03 }, "position": [0, 0, 0.5], "material": "paint" },
+                   { "name": "upper", "parent": "frame", "shape": { "type": "rounded_box", "size": [1.6, 1.2, 0.6], "radius": 0.05 }, "position": [0, 0, 0.5], "material": "paint",
+                     "hinge": { "axis": "z", "min_deg": -180, "max_deg": 180 } },
+                   part ] });
+    let game = json!({ "id": "mini_excavator_35", "name": "3.5 t Mini Excavator", "kind": "tracked", "controls": "excavator",
+        "bodies": { "Chassis": { "mass_kg": 1500, "parts": ["frame"] } },
+        "cylinders": { "boom_cyl": { "bore": 0.075, "rod": 0.045, "lever": "boom" } },
+        "system_pressure": 24500000, "pump_flow": 0.0015,
+        "seat": { "point": [0.1, 0.35, 1.05], "camera": [0.15, 0.35, 1.75], "exit": [0.1, 1.3, 0.0] },
+        "lamps": [ { "point": [0.4, 0.0, 1.9], "aim": [1, 0, -0.2], "kind": "work" } ] });
+    let texture = json!({ "textures": "own", "condition": 0.3,
+        "materials": [ { "name": "paint", "color": [0.95, 0.68, 0.05], "finish": "paint", "wear": 0.4 },
+                       { "name": "seat", "finish": "fabric" } ] });
+    let to = |s: schemars::Schema| serde_json::to_value(s).unwrap_or_default();
+    Ok(match of {
+        "custom_machine" => (to(schemars::schema_for!(CustomMachine)), machine),
+        "part" => (to(schemars::schema_for!(CustomPart)), part),
+        "shape" => (to(schemars::schema_for!(Shape)), shape),
+        "detail" => (
+            to(schemars::schema_for!(vs_parts::generators::PartDetail)),
+            detail,
+        ),
+        "hinge" => (to(schemars::schema_for!(Hinge)), hinge),
+        "game_spec" => (to(schemars::schema_for!(vs_pack::GameSpec)), game),
+        "texture" => (to(schemars::schema_for!(TextureSet)), texture),
+        _ => return Err(format!("of: one of {}", SCHEMAS.join(", "))),
+    })
+}
+
 /// Read `v` as a `T`, naming where it went wrong (`machine.parts[1].hinge.axis: ...`).
 pub fn parse_at<T: serde::de::DeserializeOwned>(v: &Value, root: &str) -> Result<T, String> {
     serde_path_to_error::deserialize(v.clone()).map_err(|e| {
@@ -1892,6 +2177,39 @@ field goes in the export's report. No dozers or dozer blades as machines.";
 #[cfg(test)]
 mod parse_tests {
     use super::*;
+
+    #[test]
+    fn every_schema_example_parses_as_its_type() {
+        use vs_parts::custom::{CustomPart, Hinge, Shape};
+        for of in SCHEMAS {
+            let (schema, ex) = schema_of(of).unwrap();
+            assert!(schema.is_object(), "{of}");
+            let r = match of {
+                "custom_machine" => parse_at::<CustomMachine>(&ex, of)
+                    .map(|m| m.validate().map_err(|e| e.to_string()))
+                    .and_then(|x| x),
+                "part" => parse_at::<CustomPart>(&ex, of).map(|_| ()),
+                "shape" => parse_at::<Shape>(&ex, of).map(|_| ()),
+                "detail" => parse_at::<vs_parts::generators::PartDetail>(&ex, of).map(|_| ()),
+                "hinge" => parse_at::<Hinge>(&ex, of).map(|_| ()),
+                "game_spec" => parse_at::<vs_pack::GameSpec>(&ex, of).map(|_| ()),
+                _ => parse_at::<TextureSet>(&ex, of).map(|_| ()),
+            };
+            assert!(r.is_ok(), "{of}: {r:?}");
+        }
+    }
+
+    #[test]
+    fn the_tool_list_stays_small_enough_to_send_every_time() {
+        let s = serde_json::to_string(&list()).unwrap();
+        assert!(s.len() < 80_000, "tools are {} bytes", s.len());
+        // Full schemas where whole documents go in.
+        let set = list()
+            .into_iter()
+            .find(|t| t["name"] == "set_custom_machine")
+            .unwrap();
+        assert!(set["inputSchema"]["$defs"]["CustomPart"].is_object());
+    }
 
     #[test]
     fn errors_name_the_path() {

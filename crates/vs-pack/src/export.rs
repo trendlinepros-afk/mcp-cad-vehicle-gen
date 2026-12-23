@@ -1325,7 +1325,8 @@ pub fn export_with(
     }
     let report = json!({
         "id": spec.id,
-        "triangles": doc.triangles(),
+        "triangles": crate::lod::visible(&doc),
+        "collision_triangles": doc.triangles() - crate::lod::visible(&doc),
         "triangles_per_body": tri_count,
         "triangle_budget": "aim 150,000-250,000; limit 300,000",
         "lods": lods,

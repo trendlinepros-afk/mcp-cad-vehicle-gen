@@ -32,6 +32,32 @@ pub enum Axis {
     Z,
 }
 
+impl schemars::JsonSchema for Axis {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "Axis".into()
+    }
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({
+            "description": "\"x\", \"y\" or \"z\", or three numbers along one of them ([0, 0, 1])",
+            "anyOf": [
+                { "type": "string", "enum": ["x", "y", "z"] },
+                { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 }
+            ]
+        })
+    }
+}
+
+/// Schema for a direction: three numbers or a letter.
+pub fn direction_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({
+        "description": "three numbers like [0, 1, 0], or \"x\", \"y\", \"z\" (\"-y\" the other way)",
+        "anyOf": [
+            { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+            { "type": "string", "enum": ["x", "y", "z", "-x", "-y", "-z"] }
+        ]
+    })
+}
+
 impl<'de> Deserialize<'de> for Axis {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let v = serde_json::Value::deserialize(d)?;
@@ -87,7 +113,7 @@ pub fn direction<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[f32; 3], D::
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Shape {
     /// Box centred on the part position.
@@ -195,7 +221,7 @@ fn yes() -> bool {
     true
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct LoftSection {
     /// Position along the loft's axis.
     pub at: f64,
@@ -211,7 +237,7 @@ fn fold_depth() -> f64 {
 
 /// One more shape in a part: offset and turned within the part's frame,
 /// optionally in its own material.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct SubShape {
     pub shape: Shape,
     #[serde(default)]
@@ -228,10 +254,11 @@ pub struct SubShape {
 /// Spin with a crawler track (sprockets, idlers, rollers): turns about
 /// `axis` (parent frame) as the track runs, at the rate a wheel of `radius`
 /// rolling on the chain would.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct SpinWith {
     pub track: String,
     #[serde(default = "y_axis", deserialize_with = "direction")]
+    #[schemars(schema_with = "direction_schema")]
     pub axis: [f32; 3],
     pub radius: f64,
 }
@@ -244,7 +271,7 @@ fn y_axis() -> [f32; 3] {
 /// bushing) running round the rear and front wheel centres on a pitch line,
 /// in the side plane at `y` of `parent`'s frame. It adds a drive input
 /// named after the track; parts that `spin_with` it turn with it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CrawlerTrack {
     pub name: String,
     /// The part whose frame holds the loop (usually the undercarriage).
@@ -268,7 +295,7 @@ pub struct CrawlerTrack {
 /// staying on both pins as the hinges between them move. The hinges that
 /// change its length must turn about the Y axis (side-view arms: booms,
 /// sticks, buckets, loader arms, dump bodies, tailgates, outriggers).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CustomCylinder {
     pub name: String,
     /// Barrel end: part and pin point in that part's frame.
@@ -300,7 +327,7 @@ pub struct CustomCylinder {
     pub pair: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CustomMaterial {
     pub name: String,
     /// sRGB 0-1.
@@ -327,10 +354,11 @@ fn wear() -> f32 {
     0.3
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Hinge {
     /// Unit axis in the parent frame (three numbers, or "x"/"-y"...).
     #[serde(deserialize_with = "direction")]
+    #[schemars(schema_with = "direction_schema")]
     pub axis: [f32; 3],
     pub min_deg: f32,
     pub max_deg: f32,
@@ -338,7 +366,7 @@ pub struct Hinge {
     pub default_deg: f32,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CustomPart {
     pub name: String,
     #[serde(default)]
@@ -378,7 +406,7 @@ pub struct CustomPart {
     pub details: Vec<crate::generators::PartDetail>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CustomContact {
     /// The other part's name.
     pub with: String,
@@ -386,7 +414,7 @@ pub struct CustomContact {
     pub kind: vs_scene::rules::ContactKind,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
 pub struct CustomMachine {
     pub materials: Vec<CustomMaterial>,

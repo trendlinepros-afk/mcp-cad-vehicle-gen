@@ -11,7 +11,9 @@ use serde_json::Value;
 
 pub const GAME_FILE: &str = "game.json";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
     #[default]
@@ -33,7 +35,7 @@ impl Kind {
 }
 
 /// One game body: a part of the machine that moves as one.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Body {
     pub mass_kg: Option<f64>,
@@ -50,7 +52,7 @@ pub struct Body {
 }
 
 /// A hydraulic motor turning a pin (an excavator's slew).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Motor {
     pub lever: String,
@@ -61,7 +63,7 @@ pub struct Motor {
 
 /// What the game needs about one of the machine's cylinders. The closed
 /// length and stroke come from the model.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Cylinder {
     /// Bore and rod diameters, metres. Default: from the cylinder's own.
@@ -74,7 +76,7 @@ pub struct Cylinder {
     pub pair: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Seat {
     /// The driver's hips, eyes, and the place on the ground by the door.
@@ -85,7 +87,7 @@ pub struct Seat {
     pub body: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Lamp {
     pub point: [f64; 3],
@@ -99,7 +101,7 @@ pub struct Lamp {
     pub name: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Wheel {
     /// The part drawn as the wheel (its tyre, rim and hub); it turns about
@@ -128,14 +130,14 @@ pub struct Wheel {
 
 /// A named place in the game, at a point on a body: hitch, jack, bed floor,
 /// tow point, coupler pins, a bucket's cutting edge, a station...
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Place {
     pub point: [f64; 3],
     pub body: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GameSpec {
     /// 4 to 40 of a-z 0-9 _ -.

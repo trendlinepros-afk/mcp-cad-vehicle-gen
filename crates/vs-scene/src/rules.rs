@@ -24,7 +24,7 @@ use crate::{Joint, Scene};
 
 /// A declared real-life overlap between two parts (by node name; every
 /// node with that name, e.g. all "shoe"s).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Contact {
     pub a: String,
     pub b: String,
@@ -32,7 +32,7 @@ pub struct Contact {
     pub kind: ContactKind,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ContactKind {
     /// A pin through both parts at `point` (in part `a`'s frame): overlap
@@ -45,14 +45,14 @@ pub enum ContactKind {
     Meshes,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Rule {
     NoClipping,
     MustAttach,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Violation {
     pub rule: Rule,
     /// Part(s) involved.

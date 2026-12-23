@@ -21,6 +21,7 @@ pub mod photos;
 pub mod pins;
 pub mod runs;
 pub mod usage;
+pub mod versions;
 
 use std::fs;
 use std::io::Write;
