@@ -72,7 +72,19 @@ fn main() {
         json!({ "project": project, "textured": std::env::var("VS_TEXTURED").is_ok() }),
     );
     println!("== export_pack ok={ok}\n{}", text(&r));
-    // Copy the pack out.
+    let (ok, r) = call(&mut s, "picture_set", json!({ "project": project }));
+    println!(
+        "== picture_set ok={ok}: {}",
+        r["content"]
+            .as_array()
+            .map(|c| c
+                .iter()
+                .filter_map(|x| x["text"].as_str())
+                .collect::<Vec<_>>()
+                .join(", "))
+            .unwrap_or_default()
+    );
+    // Copy the pack out (and the pictures).
     let exports = dir.join(&project).join("exports");
     if let Ok(rd) = std::fs::read_dir(&exports) {
         for e in rd.flatten() {
@@ -83,7 +95,15 @@ fn main() {
                 let to = out.join(p.file_name().unwrap());
                 std::fs::create_dir_all(&to).unwrap();
                 for f in std::fs::read_dir(&p).unwrap().flatten() {
-                    std::fs::copy(f.path(), to.join(f.file_name())).unwrap();
+                    if f.path().is_dir() {
+                        let sub = to.join(f.file_name());
+                        std::fs::create_dir_all(&sub).unwrap();
+                        for g in std::fs::read_dir(f.path()).unwrap().flatten() {
+                            std::fs::copy(g.path(), sub.join(g.file_name())).unwrap();
+                        }
+                    } else {
+                        std::fs::copy(f.path(), to.join(f.file_name())).unwrap();
+                    }
                 }
             }
         }
