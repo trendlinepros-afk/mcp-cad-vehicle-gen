@@ -378,37 +378,29 @@ pub fn clipping_in_poses(scene: &Scene, poses: &[Pose], opts: &Options) -> Vec<V
 /// carry one another moved together (a stick folding while the boom
 /// lifts); hoses and every other piece included.
 pub fn check_clipping(scene: &Scene, opts: &Options) -> Vec<Violation> {
+    clipping_in_poses(scene, &sweep_poses(scene).as_poses(), opts)
+}
+
+/// Joints that carry one another moved together (boom and stick, swing
+/// and boom): where an arm reaches the rest of the machine (a bucket onto
+/// its own tracks or cab) or a part that follows both (a cylinder). Real
+/// machines leave these to the operator, so they are warnings, not
+/// refusals; the game shows them passing through. One per pair.
+pub fn combination_clashes(scene: &Scene, opts: &Options) -> Vec<Violation> {
     let sweep = sweep_poses(scene);
-    let mut out = clipping_in_poses(scene, &sweep.as_poses(), opts);
-    // Together: only clashes within the arm (both parts carried by the
-    // outer joint). An arm reaching the rest of the machine in some
-    // combination (a bucket onto its own tracks) is the operator's to
-    // avoid, as on the real machine; each joint alone is checked above.
-    let carried = |root: usize, name: &str| {
-        let Some(mut i) = scene.nodes.iter().position(|n| n.name == name) else {
-            return false;
-        };
-        loop {
-            if i == root {
-                return true;
-            }
-            match scene.nodes[i].parent {
-                Some(p) => i = p,
-                None => return false,
-            }
-        }
-    };
-    for (pose, root, label) in &sweep.combos {
-        let v = clipping_in_poses(
+    let single = clipping_in_poses(scene, &sweep.as_poses(), opts);
+    let mut out: Vec<Violation> = Vec::new();
+    for (pose, root, _inner, label) in &sweep.combos {
+        for v in clipping_in_poses(
             scene,
             &[(pose.clone(), Some((*root, label.as_str())))],
             opts,
-        );
-        for v in v {
-            let inside =
-                carried(*root, &v.part) && v.other.as_deref().is_none_or(|o| carried(*root, o));
-            let pair = (&v.part, &v.other);
-            if inside && !out.iter().any(|w| (&w.part, &w.other) == pair) {
+        ) {
+            let same = |w: &Violation| {
+                (w.part == v.part && w.other == v.other)
+                    || (Some(&w.part) == v.other.as_ref() && w.other.as_ref() == Some(&v.part))
+            };
+            if !single.iter().any(same) && !out.iter().any(same) {
                 out.push(v);
             }
         }
@@ -420,8 +412,9 @@ pub fn check_clipping(scene: &Scene, opts: &Options) -> Vec<Violation> {
 pub struct Sweep {
     rest: Vec<f32>,
     labels: Vec<(Vec<f32>, usize, String)>,
-    /// Two joints moved together: (pose, outer joint's node, label).
-    pub combos: Vec<(Vec<f32>, usize, String)>,
+    /// Two joints moved together: (pose, outer joint's node, inner
+    /// joint's node, label).
+    pub combos: Vec<(Vec<f32>, usize, usize, String)>,
 }
 
 impl Sweep {
@@ -507,6 +500,7 @@ pub fn sweep_poses(scene: &Scene) -> Sweep {
                     combos.push((
                         p,
                         a.node,
+                        b.node,
                         format!(
                             "{} with {} = {}",
                             unit(a, va),

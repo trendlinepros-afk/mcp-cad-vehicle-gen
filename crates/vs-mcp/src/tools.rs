@@ -616,6 +616,7 @@ impl Server {
                 }
             })
             .collect();
+        let combo = combination_note(&scene);
         // Edges with no rounding: a warning, not a refusal.
         let sharp = match m {
             Machine::Custom { params } => vs_parts::custom::sharp_edges(params),
@@ -632,7 +633,7 @@ impl Server {
             )
         };
         Ok(format!(
-            "Saved as version {version}. Passes the build rules (no clipping, everything attached). Built on {kernel}: {} parts, {} triangles, {} moving joints. Joint ranges (stopped before parts meet): {}.{sharp_note}",
+            "Saved as version {version}. Passes the build rules (no clipping, everything attached). Built on {kernel}: {} parts, {} triangles, {} moving joints. Joint ranges (stopped before parts meet): {}.{combo}{sharp_note}",
             scene.nodes.len(),
             scene.triangle_count(),
             scene.joints().len(),
@@ -1198,6 +1199,7 @@ impl Server {
                 let prepared = self.build_scene(&p)?;
                 let v = vs_scene::rules::check(&prepared.scene, &Default::default());
                 let mut out = vs_scene::rules::report(&v);
+                out.push_str(&combination_note(&prepared.scene));
                 // Hydraulic cylinders: real numbers and their checks.
                 if let Ok(Machine::Custom { params }) = self.machine(&p) {
                     let cyl = vs_pack::cyl::report(&prepared.scene, &params);
@@ -2134,6 +2136,23 @@ pub fn schema_of(of: &str) -> Result<(Value, Value), String> {
         "texture" => (to(schemars::schema_for!(TextureSet)), texture),
         _ => return Err(format!("of: one of {}", SCHEMAS.join(", "))),
     })
+}
+
+/// Joints moved together: where an arm reaches the rest of the machine.
+fn combination_note(scene: &vs_scene::Scene) -> String {
+    let c = vs_scene::rules::combination_clashes(scene, &Default::default());
+    if c.is_empty() {
+        return String::new();
+    }
+    format!(
+        "\nWARNING, with joints moved together ({} place(s); a real machine leaves these to the operator, but the game shows them passing through, so add a stop or reshape if it can happen in normal work):\n- {}",
+        c.len(),
+        c.iter()
+            .take(10)
+            .map(|v| v.message.clone())
+            .collect::<Vec<_>>()
+            .join("\n- ")
+    )
 }
 
 /// Read `v` as a `T`, naming where it went wrong (`machine.parts[1].hinge.axis: ...`).
