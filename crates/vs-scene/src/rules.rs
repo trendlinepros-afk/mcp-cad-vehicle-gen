@@ -249,6 +249,12 @@ impl Solids {
 
 /// Clipping in the given poses (each with what was moved, for the report).
 pub fn clipping_in_poses(scene: &Scene, poses: &[Pose], opts: &Options) -> Vec<Violation> {
+    clipping_with(scene, poses, opts, &Solids::new(scene))
+}
+
+/// As `clipping_in_poses`, with the solids built once by the caller (they
+/// depend only on the geometry, not the pose or joint limits).
+fn clipping_with(scene: &Scene, poses: &[Pose], opts: &Options, solids: &Solids) -> Vec<Violation> {
     let rest = scene.default_pose();
     let n = scene.nodes.len();
     let local: Vec<Option<(Vec3, Vec3)>> = (0..n).map(|i| aabb_of(scene, i)).collect();
@@ -271,7 +277,6 @@ pub fn clipping_in_poses(scene: &Scene, poses: &[Pose], opts: &Options) -> Vec<V
             .collect()
     };
     let rest_world = scene.world_transforms(&rest);
-    let solids = Solids::new(scene);
     let mut out: Vec<Violation> = Vec::new();
     let mut reported: HashMap<(usize, usize), ()> = HashMap::new();
     for (pose, label) in poses {
@@ -388,13 +393,15 @@ pub fn check_clipping(scene: &Scene, opts: &Options) -> Vec<Violation> {
 /// refusals; the game shows them passing through. One per pair.
 pub fn combination_clashes(scene: &Scene, opts: &Options) -> Vec<Violation> {
     let sweep = sweep_poses(scene);
-    let single = clipping_in_poses(scene, &sweep.as_poses(), opts);
+    let solids = Solids::new(scene);
+    let single = clipping_with(scene, &sweep.as_poses(), opts, &solids);
     let mut out: Vec<Violation> = Vec::new();
     for (pose, root, _inner, label) in &sweep.combos {
-        for v in clipping_in_poses(
+        for v in clipping_with(
             scene,
             &[(pose.clone(), Some((*root, label.as_str())))],
             opts,
+            &solids,
         ) {
             let same = |w: &Violation| {
                 (w.part == v.part && w.other == v.other)
@@ -524,6 +531,7 @@ pub fn sweep_poses(scene: &Scene) -> Sweep {
 /// keeping a small margin. Returns what was changed (for the report).
 pub fn fit_joint_limits(scene: &mut Scene, opts: &Options) -> Vec<String> {
     let mut changes = Vec::new();
+    let solids = Solids::new(scene);
     for j in scene.joints() {
         if !matches!(scene.nodes[j.node].joint, Joint::Revolute { .. }) {
             continue;
@@ -533,7 +541,7 @@ pub fn fit_joint_limits(scene: &mut Scene, opts: &Options) -> Vec<String> {
             let clear = |s: &Scene, v: f32| {
                 let mut p = s.default_pose();
                 p[j.node] = v;
-                clipping_in_poses(s, &[(p, Some((j.node, "probe")))], opts).is_empty()
+                clipping_with(s, &[(p, Some((j.node, "probe")))], opts, &solids).is_empty()
             };
             if (end - j.default).abs() < 1e-4 {
                 continue;
