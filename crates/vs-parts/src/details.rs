@@ -480,10 +480,6 @@ pub fn hydraulic_cylinder<K: Kernel>(
     barrel.add(bm, rod_x(k, r * 0.6, 0.0, r * 0.9, r * 1.08)?);
     barrel.add(bm, rod_x(k, r * 1.4, 0.0, barrel_len - r * 1.4, r)?);
     barrel.add(bm, rod_x(k, barrel_len - r * 1.1, 0.0, r * 1.1, r * 1.12)?);
-    barrel.add(
-        spec.rod_material,
-        rod_x(k, barrel_len - 0.01, 0.0, 0.02, rr * 1.15)?,
-    );
     // Ports on top (+Z). The head-end port is piped back along the barrel
     // in a rigid tube, so both hoses connect at the base end like on the
     // real machine.
@@ -526,6 +522,17 @@ pub fn hydraulic_cylinder<K: Kernel>(
             block_at(k, [x, 0.0, r * 1.15], [r * 0.3, r * 0.45, r * 0.35], 0.0)?,
         );
     }
+    // Gland nose and wiper seal, a fitting on the base port, a grease
+    // nipple on the base eye.
+    let (paint, fit) = crate::generators::cylinder_barrel_extras(
+        r as f32,
+        rr as f32,
+        barrel_len as f32,
+        x_base as f32,
+        top as f32,
+    );
+    barrel.add_mesh(bm, paint);
+    barrel.add_mesh(fm, fit);
     let port = |x: f64| [x, 0.0, top];
 
     let mut rod = NodeBuilder::new(
@@ -546,6 +553,9 @@ pub fn hydraulic_cylinder<K: Kernel>(
         spec.rod_material,
         rod_x(k, rr * 1.2, 0.0, rod_len - rr * 1.2, rr)?,
     );
+    let (neck, nipple) = crate::generators::cylinder_rod_extras(rr as f32);
+    rod.add_mesh(bm, neck);
+    rod.add_mesh(spec.fitting_material, nipple);
 
     let barrel = ctx.push(barrel)?;
     let rod = ctx.push(rod)?;

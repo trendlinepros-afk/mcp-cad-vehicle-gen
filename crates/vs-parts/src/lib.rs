@@ -5,6 +5,7 @@ pub mod builder;
 pub mod custom;
 pub mod details;
 pub mod excavator;
+pub mod generators;
 pub mod interior;
 pub mod profile;
 pub mod smooth;

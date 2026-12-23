@@ -65,15 +65,18 @@ blade = [
 ]
 for s in (1, -1):
     blade.append(prof([[-0.05, -0.05], [0.3, -0.12], [0.70, -0.2], [0.705, 0.03], [0.3, 0.04], [-0.04, 0.06]], 0.06, [0, s * 0.3, 0], edge=0.01, smooth=False))
+blade_details = [
+    detail("bolts", [0.755, 0, -0.29], [0, 90, 0], {"bolt": "Steel"}, size=0.012, washer=False, count=9, spacing=0.19, along="y"),
+    detail("pin", [0, 0, 0], materials={"pin": "Steel"}, diameter=0.06, span=0.73),
+]
 P.append(part("blade", blade, BP, "Paint", parent="undercarriage",
-              hinge={"axis": [0, 1, 0], "min_deg": -12, "max_deg": 18, "default_deg": 0}))
+              hinge={"axis": [0, 1, 0], "min_deg": -12, "max_deg": 18, "default_deg": 0}, details=blade_details))
 
 # ---- Upper: deck, counterweight, hood, cab, boom bracket ----------------------
 up = [
     rbox([1.45, 1.56, 0.12], [-0.1, 0, 0.06], 0.03),                                   # deck
     rbox([0.35, 1.5, 0.55], [-0.82, 0, 0.3], 0.08, bulge=0.02, material="FrameDark"),  # counterweight
-    rbox([0.45, 1.5, 0.5], [-0.42, 0, 0.37], 0.06, crown=0.025),                       # engine hood
-    rbox([0.06, 0.6, 0.2], [-0.4, -0.45, 0.68], 0.02, material="FrameDark"),           # hood grille
+    rbox([0.45, 1.5, 0.5], [-0.42, 0, 0.37], 0.06, crown=0.012),                       # engine hood
 ]
 # Cab on the left: x -0.2 .. 0.6, y -0.05 .. 0.75, z 0.12 .. 1.955.
 X0, X1, Y0, Y1 = -0.2, 0.6, -0.05, 0.75
@@ -87,26 +90,40 @@ up += [
     rbox([0.71, 0.006, 1.6], [0.2, Y1 - 0.025, 1.04], 0.002, material="Glass"),         # door glass
     rbox([0.71, 0.006, 1.6], [0.2, Y0 + 0.025, 1.04], 0.002, material="Glass"),         # right glass
     rbox([0.006, 0.71, 1.0], [X0 + 0.025, 0.35, 1.3], 0.002, material="Glass"),         # rear glass
-    # Seat and consoles.
-    rbox([0.4, 0.42, 0.35], [-0.02, 0.35, 0.335], 0.03, material="Plastic"),           # seat box
-    rbox([0.42, 0.44, 0.1], [0.0, 0.35, 0.56], 0.04, crown=0.02, material="Seat"),    # cushion
-    rbox([0.1, 0.44, 0.55], [-0.17, 0.35, 0.88], 0.04, bulge=0.015, material="Seat"),  # backrest
+    rbox([0.1, 0.1, 0.6], [0.45, 0.09, 0.46], 0.02, material="Plastic"),             # dash column (display)
 ]
-for s in (1, -1):
-    up.append(rbox([0.4, 0.1, 0.35], [0.05, 0.35 + s * 0.29, 0.335], 0.03, material="Plastic"))   # consoles
-    up.append(sweep([[0.15, 0.35 + s * 0.29, 0.5], [0.17, 0.35 + s * 0.29, 0.62]], 0.012, material="Plastic"))  # joystick
-    up.append({"shape": {"type": "sphere", "radius": 0.03}, "position": [0.17, 0.35 + s * 0.29, 0.64], "material": "Plastic"})
-# Work light on the roof's front edge.
-up.append(rbox([0.08, 0.12, 0.08], [0.55, 0.35, 2.0], 0.015, material="FrameDark"))
-up.append(cyl(0.035, 0.01, [0.595, 0.35, 2.0], axis="x", material="Lens"))
+FLOOR = 0.16
+JOY_Y = (0.68, 0.025)
+for y in JOY_Y:
+    up.append(rbox([0.3, 0.07, 0.36], [0.15, y, FLOOR + 0.18], 0.02, material="Plastic"))   # joystick consoles
+ud = [
+    # Cab interior.
+    detail("seat", [0.11, 0.35, FLOOR], materials={"cushion": "Seat", "frame": "FrameDark"}, width=0.44),
+    *[detail("joystick", [0.2, y, FLOOR + 0.36], materials={"body": "Plastic", "boot": "Seat", "grip": "Plastic", "button": "Steel"}) for y in JOY_Y],
+    *[detail("pedal", [0.38, y, FLOOR], materials={"metal": "FrameDark", "rubber": "Seat"}, width=0.09) for y in (0.27, 0.43)],
+    detail("display", [0.45, 0.09, FLOOR + 0.6], [0, 0, 20], {"body": "Plastic", "screen": "Glass"}, size=[0.16, 0.11], post=0.1),
+    # Roof: work light at the front, beacon in the middle.
+    detail("work_light", [0.5, 0.35, 1.964], materials={"body": "FrameDark", "bracket": "FrameDark", "lens": "Lens"}),
+    detail("beacon", [0.1, 0.35, 1.973], materials={"base": "FrameDark", "dome": "Lens"}),
+    # Grab rails on the door posts, mirror on the front one.
+    *[detail("grab_rail", [x, Y1, 0.5], [-90, 0, 0], {"rail": "FrameDark", "foot": "FrameDark"}, points=[[0, 0, 0], [0, -0.6, 0]])
+      for x in (X0 + 0.025, X1 - 0.025)],
+    detail("mirror", [X1 - 0.025, Y1, 1.2], materials={"arm": "FrameDark", "housing": "FrameDark", "glass": "Chrome"}),
+    # Hood: exhaust, filler cap, louvres on the right side; counterweight bolts.
+    detail("exhaust", [-0.45, -0.3, 0.629], materials={"pipe": "Steel", "bracket": "FrameDark", "cap": "Steel"}, diameter=0.07, height=0.4),
+    detail("filler_cap", [-0.33, -0.55, 0.624], materials={"neck": "Paint", "cap": "FrameDark"}),
+    detail("louvres", [-0.42, -0.75, 0.38], [90, 0, 0], {"frame": "FrameDark", "slats": "FrameDark"}, size=[0.3, 0.25]),
+    detail("bolts", [-0.82, 0, 0.575], materials={"bolt": "Steel", "washer": "Steel"}, size=0.024, count=4, spacing=0.35, along="y"),
+    # Boom foot pin through the bracket's lugs.
+    detail("pin", [0.75, -0.35, 0.35], materials={"pin": "Steel", "boss": "FrameDark"}, diameter=0.06, span=0.35),
+]
 # Boom bracket: base and two lugs, the boom foot between them.
 up.append(rbox([0.45, 0.32, 0.1], [0.775, -0.35, 0.15], 0.02, material="FrameDark"))
 for s in (1, -1):
     up.append(prof([[0.58, 0.15], [0.86, 0.15], [0.86, 0.42], [0.7, 0.48], [0.58, 0.35]], 0.04, [0, -0.35 + s * 0.12, 0], material="FrameDark", edge=0.008))
-up.append(cyl(0.03, 0.32, [0.75, -0.35, 0.35], axis="y", material="Steel"))       # boom foot pin
 P.append(part("upper", up, [0, 0, 0.52], "Paint", parent="undercarriage",
               hinge={"axis": [0, 0, 1], "min_deg": -180, "max_deg": 180, "default_deg": 0},
-              contacts=[{"with": "undercarriage", "kind": "pin", "point": [0, 0, 0], "radius": 0.5}]))
+              contacts=[{"with": "undercarriage", "kind": "pin", "point": [0, 0, 0], "radius": 0.5}], details=ud))
 
 # ---- Boom ---------------------------------------------------------------------
 boom_outline = [[-0.12, 0.05], [0.5, 0.55], [1.1, 0.98], [1.5, 1.0], [2.0, 0.85], [2.35, 0.68], [2.35, 0.52],
@@ -116,18 +133,54 @@ for s in (1, -1):   # lugs for the stick cylinder's base
     boom.append(prof([[0.85, 0.75], [1.15, 0.85], [1.12, 1.38], [0.94, 1.38]], 0.018, [0, s * 0.068, 0], edge=0.005))
 for s in (1, -1):   # lugs under the belly for the boom cylinder's rod
     boom.append(prof([[0.85, 0.6], [1.15, 0.78], [1.1, 0.45], [0.95, 0.42]], 0.03, [0, s * 0.05, 0], edge=0.006))
-boom.append(cyl(0.025, 0.24, [2.25, 0, 0.6], axis="y", material="Steel"))      # stick pin
+def catmull(pts, segs, spacing=0.01):
+    """The boom's outline as the builder smooths it (closed centripetal Catmull-Rom)."""
+    n, out = len(pts), []
+    for s in segs:
+        p0, p1, p2, p3 = (pts[(s + k) % n] for k in (-1, 0, 1, 2))
+        knot = lambda a, b: max(math.dist(a, b), 1e-5) ** 0.5
+        t1 = knot(p0, p1); t2 = t1 + knot(p1, p2); t3 = t2 + knot(p2, p3)
+        steps = max(1, min(48, math.ceil(math.dist(p1, p2) / spacing)))
+        for k in range(steps):
+            t = t1 + (t2 - t1) * k / steps
+            L = lambda a, b, ta, tb: [a[i] * (tb - t) / (tb - ta) + b[i] * (t - ta) / (tb - ta) for i in (0, 1)]
+            a1, a2, a3 = L(p0, p1, 0, t1), L(p1, p2, t1, t2), L(p2, p3, t2, t3)
+            b1, b2 = L(a1, a2, 0, t2), L(a2, a3, t1, t3)
+            out.append(L(b1, b2, t1, t2))
+    return out
+
+TOP = catmull(boom_outline, range(4))   # the top edge, rear to front
+def on_top(x, h):
+    """Point h above the boom's top at x, and the top's slope angle there (deg)."""
+    i = min(range(len(TOP) - 1), key=lambda k: abs(TOP[k][0] - x))
+    (x0, z0), (x1, z1) = TOP[i], TOP[i + 1]
+    t = (x1 - x0, z1 - z0); l = math.hypot(*t); t = (t[0] / l, t[1] / l)
+    zc = z0 + (z1 - z0) * (x - x0) / (x1 - x0)
+    return [x - t[1] * h, zc + t[0] * h], math.degrees(math.atan2(t[1], t[0])), t
+
+HOSE_H = 0.03
+boom_details = []
+XA, XB = 0.36, 1.22
+for xb in (XA, XB):   # bulkhead blocks the hoses plug into, the hoses leave along the top
+    c, ang, _ = on_top(xb, 0.015)
+    boom.append(rbox([0.08, 0.12, 0.07], [c[0], 0, c[1]], 0.01, material="FrameDark", rot=[0, -ang, 0]))
+for y in (-0.032, 0.032):
+    pts = []
+    for x in [XA + 0.04, 0.55, 0.75, 0.95, 1.08, XB - 0.04]:
+        p, _, _ = on_top(x, HOSE_H)
+        pts.append([round(p[0], 4), y, round(p[1], 4)])
+    boom_details.append(detail("hose", materials={"hose": "Track", "metal": "Steel"}, points=pts, diameter=0.025, sag=0.0, clamps=2))
 P.append(part("boom", boom, [0.75, -0.35, 0.35], "Paint", parent="upper",
-              hinge={"axis": [0, 1, 0], "min_deg": -55, "max_deg": 25, "default_deg": 0}))
+              hinge={"axis": [0, 1, 0], "min_deg": -55, "max_deg": 25, "default_deg": 0}, details=boom_details))
 
 # ---- Stick: a body with cheek plates either side of the boom's tip ------------
 stick = [prof([[-0.1, -0.1], [0.1, -0.12], [0.14, -0.5], [0.33, -1.22], [0.3, -1.36], [0.17, -1.37], [-0.04, -0.6], [-0.12, -0.2]], 0.14, [0, 0, 0], edge=0.012)]
 for s in (1, -1):
     stick.append(prof([[-0.36, 0.45], [-0.05, 0.14], [0.1, 0.0], [0.05, -0.25], [-0.1, -0.2], [-0.2, 0.05], [-0.4, 0.36]], 0.03, [0, s * 0.095, 0], edge=0.006))
     stick.append(prof([[0.08, -0.18], [0.36, -0.24], [0.36, -0.4], [0.1, -0.47]], 0.025, [0, s * 0.06, 0], edge=0.005))   # bucket cylinder lugs
-stick.append(cyl(0.022, 0.24, [0.25, 0, -1.3], axis="y", material="Steel"))      # bucket pin
 P.append(part("stick", stick, [2.25, 0, 0.6], "Paint", parent="boom",
-              hinge={"axis": [0, 1, 0], "min_deg": -30, "max_deg": 60, "default_deg": 0}))
+              hinge={"axis": [0, 1, 0], "min_deg": -30, "max_deg": 60, "default_deg": 0},
+              details=[detail("pin", materials={"pin": "Steel"}, diameter=0.05, span=0.28)]))   # stick pin through the boom's tip
 
 # ---- Bucket (curved wrapper between side plates; ears straddle the stick) ----
 S = 0.55
@@ -157,7 +210,8 @@ for k in range(4):
     bucket.append(prof(tooth, 0.05, [0, y, 0], material="Steel", edge=0.004))
 B_LINK = [0.2, 0.05]
 P.append(part("bucket", bucket, [0.25, 0, -1.3], "BucketSteel", parent="stick",
-              hinge={"axis": [0, 1, 0], "min_deg": -70, "max_deg": 90, "default_deg": 0}))
+              hinge={"axis": [0, 1, 0], "min_deg": -70, "max_deg": 90, "default_deg": 0},
+              details=[detail("pin", materials={"pin": "Steel"}, diameter=0.044, span=0.263)]))   # bucket pin through the stick
 
 # ---- Cylinders ---------------------------------------------------------------------
 CYL = [
@@ -188,8 +242,8 @@ save(OUT + "/mini_ex_game.json", {
     "motors": {"Upper": {"lever": "swing", "deg_per_s": 54, "torque_nm": 6000, "flow_m3s": 0.0005}},
     "cylinders": {c["name"]: {"bore": c["bore"], "rod": c["rod"], "lever": c["lever"]} for c in CYL},
     "system_pressure": 24500000, "pump_flow": 0.0015,
-    "seat": {"point": [0.0, 0.35, 1.12], "camera": [0.05, 0.35, 1.8], "exit": [0.1, 1.3, 0.0], "body": "Upper"},
-    "lamps": [{"point": [0.6, 0.35, 2.52], "aim": [1, 0, -0.25], "kind": "work", "body": "Upper", "name": "Work"}],
+    "seat": {"point": [0.12, 0.35, 1.12], "camera": [0.17, 0.35, 1.8], "exit": [0.1, 1.3, 0.0], "body": "Upper"},
+    "lamps": [{"point": [0.55, 0.35, 2.58], "aim": [1, 0, -0.25], "kind": "work", "body": "Upper", "name": "Work"}],
     "sheet": {"levers": {"blade": {"label": "Dozer blade"}}},
     "estimated": ["bodies", "com", "machine.engine", "motors.Upper", "cylinders", "pump_flow"],
 })

@@ -314,6 +314,10 @@ pub struct CustomPart {
     /// `slides`: one telescopes inside the other; `meshes`: gears, chains.
     #[serde(default)]
     pub contacts: Vec<CustomContact>,
+    /// Ready-made details (bolts, hoses, pins, tyres, lights, seats...)
+    /// built from a few sizes; see [`crate::generators::DOC`].
+    #[serde(default)]
+    pub details: Vec<crate::generators::PartDetail>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -372,11 +376,42 @@ impl CustomMachine {
                     p.name, p.material
                 )));
             }
-            if p.shape.is_none() && p.shapes.is_empty() {
+            if p.shape.is_none() && p.shapes.is_empty() && p.details.is_empty() {
                 return Err(BuildError::Param(format!(
-                    "part `{}` has no shape (give `shape` or `shapes`)",
+                    "part `{}` has no shape (give `shape`, `shapes` or `details`)",
                     p.name
                 )));
+            }
+            for (k, d) in p.details.iter().enumerate() {
+                let bad = |what: String| {
+                    BuildError::Param(format!(
+                        "part `{}`: detail {k} ({}): {what}",
+                        p.name,
+                        d.kind.name()
+                    ))
+                };
+                let roles = d.kind.roles();
+                let mut given: Vec<(&String, &String)> = d.materials.iter().collect();
+                given.sort();
+                for (role, m) in given {
+                    if !roles.contains(&role.as_str()) {
+                        return Err(bad(format!(
+                            "unknown role `{role}` (roles: {})",
+                            roles.join(", ")
+                        )));
+                    }
+                    if !has_material(m) {
+                        return Err(bad(format!("unknown material `{m}`")));
+                    }
+                }
+                if d.position
+                    .iter()
+                    .chain(&d.rotation_deg)
+                    .any(|v| !v.is_finite())
+                {
+                    return Err(bad("position and rotation must be finite".into()));
+                }
+                crate::generators::expand(&d.kind).map_err(bad)?;
             }
             for s in &p.shapes {
                 if let Some(m) = &s.material {
@@ -1051,6 +1086,29 @@ pub fn build<K: Kernel>(k: &mut K, m: &CustomMachine) -> BuildResult<Scene> {
             let built = build_shape(k, &s.shape, fillet)?;
             let mat = s.material.as_deref().map(|n| mat_index[n]).unwrap_or(main);
             add_shape(k, &mut nb, mat, built, s.rotation_deg, s.position)?;
+        }
+        for (di, d) in p.details.iter().enumerate() {
+            let meshes = crate::generators::expand(&d.kind).map_err(|e| {
+                BuildError::Param(format!(
+                    "part `{}`: detail {di} ({}): {e}",
+                    p.name,
+                    d.kind.name()
+                ))
+            })?;
+            let rot = euler_quat(d.rotation_deg);
+            let offset = glam::Vec3::new(
+                d.position[0] as f32,
+                d.position[1] as f32,
+                d.position[2] as f32,
+            );
+            for (role, mesh) in meshes {
+                let mat = d
+                    .materials
+                    .get(&role)
+                    .map(|n| mat_index[n.as_str()])
+                    .unwrap_or(main);
+                nb.add_mesh(mat, crate::smooth::place(mesh, rot, offset));
+            }
         }
         let idx = ctx.push(nb)?;
         node_of.insert(p.name.as_str(), idx);
