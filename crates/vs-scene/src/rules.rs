@@ -373,23 +373,156 @@ pub fn clipping_in_poses(scene: &Scene, poses: &[Pose], opts: &Options) -> Vec<V
     out
 }
 
-/// Rule 1: no clipping, at rest and with each joint at its limits.
+/// Rule 1: no clipping: at rest, through each joint's travel in steps
+/// (so a part that only touches halfway is caught), and with joints that
+/// carry one another moved together (a stick folding while the boom
+/// lifts); hoses and every other piece included.
 pub fn check_clipping(scene: &Scene, opts: &Options) -> Vec<Violation> {
-    // Poses: rest, then each user joint at its min and max.
-    let rest = scene.default_pose();
-    let mut poses: Vec<Pose> = vec![(rest.clone(), None)];
-    for j in scene.joints() {
-        let (lo, hi) = match scene.nodes[j.node].joint {
-            Joint::Drive { .. } => (j.default - 0.07, j.default + 0.13),
-            _ => (j.min, j.max),
+    let sweep = sweep_poses(scene);
+    let mut out = clipping_in_poses(scene, &sweep.as_poses(), opts);
+    // Together: only clashes within the arm (both parts carried by the
+    // outer joint). An arm reaching the rest of the machine in some
+    // combination (a bucket onto its own tracks) is the operator's to
+    // avoid, as on the real machine; each joint alone is checked above.
+    let carried = |root: usize, name: &str| {
+        let Some(mut i) = scene.nodes.iter().position(|n| n.name == name) else {
+            return false;
         };
-        for (v, end) in [(lo, "min"), (hi, "max")] {
-            let mut p = rest.clone();
-            p[j.node] = v;
-            poses.push((p, Some((j.node, end))));
+        loop {
+            if i == root {
+                return true;
+            }
+            match scene.nodes[i].parent {
+                Some(p) => i = p,
+                None => return false,
+            }
+        }
+    };
+    for (pose, root, label) in &sweep.combos {
+        let v = clipping_in_poses(
+            scene,
+            &[(pose.clone(), Some((*root, label.as_str())))],
+            opts,
+        );
+        for v in v {
+            let inside =
+                carried(*root, &v.part) && v.other.as_deref().is_none_or(|o| carried(*root, o));
+            let pair = (&v.part, &v.other);
+            if inside && !out.iter().any(|w| (&w.part, &w.other) == pair) {
+                out.push(v);
+            }
         }
     }
-    clipping_in_poses(scene, &poses, opts)
+    out
+}
+
+/// The poses `check_clipping` looks at (owned, with their labels).
+pub struct Sweep {
+    rest: Vec<f32>,
+    labels: Vec<(Vec<f32>, usize, String)>,
+    /// Two joints moved together: (pose, outer joint's node, label).
+    pub combos: Vec<(Vec<f32>, usize, String)>,
+}
+
+impl Sweep {
+    pub fn as_poses(&self) -> Vec<Pose<'_>> {
+        let mut poses: Vec<Pose> = vec![(self.rest.clone(), None)];
+        poses.extend(
+            self.labels
+                .iter()
+                .map(|(p, n, l)| (p.clone(), Some((*n, l.as_str())))),
+        );
+        poses
+    }
+
+    pub fn len(&self) -> usize {
+        self.labels.len() + self.combos.len() + 1
+    }
+
+    pub fn is_empty(&self) -> bool {
+        false
+    }
+}
+
+pub fn sweep_poses(scene: &Scene) -> Sweep {
+    let rest = scene.default_pose();
+    let joints = scene.joints();
+    let range = |j: &crate::JointInfo| match scene.nodes[j.node].joint {
+        Joint::Drive { .. } => (j.default - 0.07, j.default + 0.13),
+        _ => (j.min, j.max),
+    };
+    let unit = |j: &crate::JointInfo, v: f32| match j.kind {
+        crate::JointKind::Angle => format!("{:.0}°", v.to_degrees()),
+        crate::JointKind::Distance => format!("{:.0} mm", v * 1000.0),
+    };
+    let mut labels: Vec<(Vec<f32>, usize, String)> = Vec::new();
+    const STEPS: usize = 8;
+    for j in &joints {
+        let (lo, hi) = range(j);
+        for k in 0..=STEPS {
+            let v = lo + (hi - lo) * k as f32 / STEPS as f32;
+            let mut p = rest.clone();
+            p[j.node] = v;
+            let end = match k {
+                0 => "min".to_string(),
+                STEPS => "max".to_string(),
+                _ => unit(j, v),
+            };
+            labels.push((p, j.node, end));
+        }
+    }
+    // Joints that carry one another (ancestor and descendant), on a grid.
+    let carries = |a: usize, b: usize| {
+        let mut x = scene.nodes[b].parent;
+        while let Some(p) = x {
+            if p == a {
+                return true;
+            }
+            x = scene.nodes[p].parent;
+        }
+        false
+    };
+    let moving: Vec<&crate::JointInfo> = joints
+        .iter()
+        .filter(|j| !matches!(scene.nodes[j.node].joint, Joint::Drive { .. }))
+        .collect();
+    let mut combos = Vec::new();
+    const GRID: usize = 4;
+    for a in &moving {
+        for b in &moving {
+            if !carries(a.node, b.node) {
+                continue;
+            }
+            let ((alo, ahi), (blo, bhi)) = (range(a), range(b));
+            for i in 0..=GRID {
+                for k in 0..=GRID {
+                    let va = alo + (ahi - alo) * i as f32 / GRID as f32;
+                    let vb = blo + (bhi - blo) * k as f32 / GRID as f32;
+                    if (va - rest[a.node]).abs() < 1e-4 || (vb - rest[b.node]).abs() < 1e-4 {
+                        continue; // one joint alone: in the sweep above
+                    }
+                    let mut p = rest.clone();
+                    p[a.node] = va;
+                    p[b.node] = vb;
+                    combos.push((
+                        p,
+                        a.node,
+                        format!(
+                            "{} with {} = {}",
+                            unit(a, va),
+                            scene.nodes[b.node].name,
+                            unit(b, vb)
+                        ),
+                    ));
+                }
+            }
+        }
+    }
+    Sweep {
+        rest,
+        labels,
+        combos,
+    }
 }
 
 /// Real machines stop each joint before parts meet (cylinder stroke, end
@@ -408,10 +541,19 @@ pub fn fit_joint_limits(scene: &mut Scene, opts: &Options) -> Vec<String> {
                 p[j.node] = v;
                 clipping_in_poses(s, &[(p, Some((j.node, "probe")))], opts).is_empty()
             };
-            if (end - j.default).abs() < 1e-4 || clear(scene, end) {
+            if (end - j.default).abs() < 1e-4 {
                 continue;
             }
-            let (mut ok, mut bad) = (j.default, end);
+            // Walk out from rest in steps (parts can meet halfway and part
+            // again before the stop); stop at the first clash.
+            const STEPS: usize = 16;
+            let first_bad = (1..=STEPS)
+                .map(|k| j.default + (end - j.default) * k as f32 / STEPS as f32)
+                .find(|v| !clear(scene, *v));
+            let Some(first_bad) = first_bad else {
+                continue;
+            };
+            let (mut ok, mut bad) = (first_bad - (end - j.default) / STEPS as f32, first_bad);
             for _ in 0..8 {
                 let mid = (ok + bad) * 0.5;
                 if clear(scene, mid) {
@@ -1521,6 +1663,83 @@ mod tests {
         assert!(check_clipping(&s, &Options::default()).is_empty());
     }
 
+    /// A boom and a hose: they only meet halfway through the boom's travel
+    /// (clear at both stops), and the sweep catches it.
+    fn boom_and_hose() -> Scene {
+        let mut arm = MeshData::default();
+        for x in [0.3, 0.6, 0.9, 1.2] {
+            let c = cube([x, 0.0, 0.0], 0.1);
+            let base = arm.positions.len() as u32;
+            arm.positions.extend(c.positions);
+            arm.normals.extend(c.normals);
+            arm.indices.extend(c.indices.iter().map(|i| i + base));
+        }
+        scene(vec![
+            ("base", None, Joint::Fixed, cube([0.0, 0.0, -2.0], 0.3)),
+            (
+                "boom",
+                Some(0),
+                Joint::Revolute {
+                    axis: [0.0, 1.0, 0.0],
+                    min: -1.0,
+                    max: 1.0,
+                    default: -1.0,
+                },
+                arm,
+            ),
+            ("hose", Some(0), Joint::Fixed, cube([1.0, 0.0, 0.0], 0.06)),
+        ])
+    }
+
+    #[test]
+    fn a_hose_the_boom_only_meets_halfway_is_caught() {
+        let s = boom_and_hose();
+        // Clear at rest and at both stops...
+        let mut ends: Vec<Pose> = vec![(s.default_pose(), None)];
+        for (v, end) in [(-1.0, "min"), (1.0, "max")] {
+            let mut p = s.default_pose();
+            p[1] = v;
+            ends.push((p, Some((1, end))));
+        }
+        assert!(clipping_in_poses(&s, &ends, &Options::default()).is_empty());
+        // ...but not on the way.
+        let v = check_clipping(&s, &Options::default());
+        assert!(
+            v.iter()
+                .any(|v| v.message.contains("hose") && v.message.contains("boom")),
+            "{v:?}"
+        );
+    }
+
+    #[test]
+    fn joints_carried_by_others_are_checked_together() {
+        // A stick on the boom: each alone at any angle is clear of a post,
+        // but boom down with the stick folded hits it.
+        let s = boom_and_hose();
+        let sweep = sweep_poses(&s);
+        assert!(sweep.len() > 9, "steps through the travel");
+        let mut s2 = s.clone();
+        s2.nodes.truncate(2);
+        s2.nodes.push(Node {
+            name: "stick".into(),
+            parent: Some(1),
+            origin: [1.3, 0.0, 0.0],
+            joint: Joint::Revolute {
+                axis: [0.0, 1.0, 0.0],
+                min: 0.0,
+                max: 1.5,
+                default: 0.0,
+            },
+            surfaces: vec![Surface {
+                material: 0,
+                mesh: cube([0.5, 0.0, 0.0], 0.08),
+                texture_size: 0,
+            }],
+        });
+        let combos = sweep_poses(&s2).len() - 1 - 2 * 9;
+        assert!(combos >= 16, "{combos} combined poses");
+    }
+
     #[test]
     fn hinged_child_may_only_overlap_at_its_pin() {
         // A lid hinged on a box: overlapping near the hinge is fine; a lid
@@ -1546,6 +1765,6 @@ mod tests {
             *max = 1.4;
         }
         let v = check_clipping(&s, &Options::default());
-        assert!(!v.is_empty() && v[0].pose.contains("max"), "{v:?}");
+        assert!(!v.is_empty() && v[0].pose.starts_with("lid = "), "{v:?}");
     }
 }
