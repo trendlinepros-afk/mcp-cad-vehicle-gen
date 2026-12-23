@@ -967,25 +967,65 @@ pub fn check_attachment(scene: &Scene, opts: &Options) -> Vec<Violation> {
         }
     }
     let mut out = Vec::new();
-    let mut per_node: HashMap<usize, (usize, Vec3)> = HashMap::new();
-    for (i, p) in pieces.iter().enumerate() {
-        if find(&mut uf, i) != main {
-            let e = per_node.entry(p.node).or_insert((0, (p.lo + p.hi) * 0.5));
-            e.0 += 1;
+    // Each floating piece: its size, where, and the gap to the nearest
+    // piece of the machine (which part that is).
+    let main_idx: Vec<usize> = (0..np).filter(|&i| find(&mut uf, i) == main).collect();
+    let gap_of = |p: &Piece| -> Option<(f32, usize)> {
+        let mut best: Option<(f32, usize)> = None;
+        let step = (p.verts.len() / 300).max(1);
+        for &m in &main_idx {
+            let q = &pieces[m];
+            // Box gap first: skip what can't beat the best so far.
+            let d = (q.lo - p.hi).max(p.lo - q.hi).max(Vec3::ZERO).length();
+            if best.is_some_and(|b| d >= b.0) || d > 2.0 {
+                continue;
+            }
+            for v in p.verts.iter().step_by(step) {
+                for tri in &q.tris {
+                    let dd = point_triangle(*v, tri[0], tri[1], tri[2]);
+                    if best.is_none_or(|b| dd < b.0) {
+                        best = Some((dd, q.node));
+                    }
+                }
+            }
         }
+        best
+    };
+    let mut per_node: HashMap<usize, Vec<String>> = HashMap::new();
+    let mut at_of: HashMap<usize, Vec3> = HashMap::new();
+    for i in 0..np {
+        if find(&mut uf, i) == main {
+            continue;
+        }
+        let p = &pieces[i];
+        let size = (p.hi - p.lo) * 1000.0;
+        let c = (p.lo + p.hi) * 0.5;
+        at_of.entry(p.node).or_insert(c);
+        let gap = match gap_of(p) {
+            Some((d, n)) => format!("{:.1} mm from `{}`", d * 1000.0, scene.nodes[n].name),
+            None => "far from everything".into(),
+        };
+        per_node.entry(p.node).or_default().push(format!(
+            "{:.0}x{:.0}x{:.0} mm piece at ({:.2}, {:.2}, {:.2}), {gap}",
+            size.x, size.y, size.z, c.x, c.y, c.z
+        ));
     }
     let mut nodes: Vec<_> = per_node.into_iter().collect();
     nodes.sort_by_key(|(n, _)| *n);
-    for (node, (count, at)) in nodes {
+    for (node, list) in nodes {
+        let count = list.len();
+        let shown: Vec<String> = list.into_iter().take(4).collect();
         out.push(Violation {
             rule: Rule::MustAttach,
             part: scene.nodes[node].name.clone(),
             other: None,
-            at: at.to_array(),
+            at: at_of[&node].to_array(),
             pose: "rest".into(),
             message: format!(
-                "{count} piece(s) of {} float free: attach them to the machine the way the real part is fastened (bracket, bolt, weld, hinge pin)",
-                scene.nodes[node].name
+                "{count} piece(s) of {} float free ({}{}): attach them to the machine the way the real part is fastened (bracket, bolt, weld, hinge pin)",
+                scene.nodes[node].name,
+                shown.join("; "),
+                if count > 4 { "; ..." } else { "" }
             ),
         });
     }
@@ -1644,6 +1684,10 @@ mod tests {
         let v = check_attachment(&s, &Options::default());
         assert_eq!(v.len(), 1, "{v:?}");
         assert_eq!(v[0].part, "hovering");
+        // Which piece, and how far it is from what.
+        let m = &v[0].message;
+        assert!(m.contains("200x200x200 mm piece"), "{m}");
+        assert!(m.contains("250.0 mm from `on_top`"), "{m}");
     }
 
     #[test]
