@@ -176,8 +176,8 @@ pub fn list() -> Vec<Value> {
         ),
         tool(
             "export_pack",
-            "Export the machine as a Dirt Digger machine pack: one .zip (manifest, spec sheet, model, 512 px preview) in the project's exports folder, with a side folder `<id>_source/` beside it (report.json, track_shoe.glb for tracked machines). Runs check_game_pack first and refuses with the list of problems if anything fails. The model: the game's axes, one object per moving body (fixed parts merged into the body they hang on, at most 24 with wheels and cylinder barrels and rods), named places at every pin, cylinder end, wheel, track end, seat, camera, exit and lamp, convex collision, clean flat-colour materials named for their finish. Returns the paths and the report.",
-            json!({ "project": p }),
+            "Export the machine as a Dirt Digger machine pack. Default: flat colours with clean material names and no pictures (the game puts grime, dust and scuffs on by rule, so baked dirt would show twice). textured: true bakes the app's own patterns into one shared set for the whole machine in the game's layers (base colour/roughness/metal/normal, wear, dirt; takes minutes); only for what flat colour can't do. The pack: one .zip (manifest, spec sheet, model, 512 px preview) in the project's exports folder, with a side folder `<id>_source/` beside it (report.json, track_shoe.glb for tracked machines). Runs check_game_pack first and refuses with the list of problems if anything fails. The model: the game's axes, one object per moving body (fixed parts merged into the body they hang on, at most 24 with wheels and cylinder barrels and rods), named places at every pin, cylinder end, wheel, track end, seat, camera, exit and lamp, convex collision, clean flat-colour materials named for their finish. Returns the paths and the report.",
+            json!({ "project": p, "textured": { "type": "boolean", "description": "Bake one shared set of pictures in the game's layers (default false: flat colours)." } }),
             &["project"],
         ),
         tool(
@@ -352,19 +352,53 @@ impl Server {
         &mut self,
         p: &Project,
         preview: Option<Vec<u8>>,
+        textured: bool,
     ) -> Result<(Value, Option<(std::path::PathBuf, std::path::PathBuf)>), String> {
         let (m, scene) = self.custom_scene(p)?;
+        // Pictures only when asked: three bakes (clean, wear, dirt) of the
+        // app's own patterns, packed into one set.
+        let layers = if textured {
+            if vs_build::project::texture_set(&p.path)
+                .is_some_and(|t| t.textures == vs_scene::texture::TextureSource::Library)
+            {
+                return Err("This project allows downloaded library textures; a game pack may only hold the app's own. set_texture with textures \"own\", then export again.".into());
+            }
+            let (maps, key_of) =
+                vs_build::project::bake_layers(&p.path, &scene, &self.library(), &|_, _| {});
+            Some(vs_pack::textures::TextureInput {
+                maps: maps
+                    .into_iter()
+                    .map(|(k, l)| {
+                        (
+                            k,
+                            vs_pack::textures::Layered {
+                                size: l.size,
+                                base: l.base,
+                                wear: l.wear,
+                                dirt: l.dirt,
+                                normal: l.normal,
+                                orm: l.orm,
+                            },
+                        )
+                    })
+                    .collect(),
+                key_of,
+            })
+        } else {
+            None
+        };
         let (spec, draft) = self.game_spec(p, &m, &scene);
         let cylinders: Vec<Value> = vs_pack::cyl::report(&scene, &m)
             .into_iter()
             .map(|(line, bad)| json!({ "cylinder": line, "problems": bad }))
             .collect();
         let writing = preview.is_some();
-        let out = match vs_pack::export(
+        let out = match vs_pack::export::export_with(
             &scene,
             &m,
             &spec,
             preview.unwrap_or_else(|| vs_pack::export::grey_png(512)),
+            layers.as_ref(),
         ) {
             Ok(o) => o,
             Err(missing) => {
@@ -939,7 +973,7 @@ impl Server {
             }
             "check_game_pack" => {
                 let p = self.project(args)?;
-                let (report, _) = self.pack(&p, None)?;
+                let (report, _) = self.pack(&p, None, false)?;
                 Ok(text(pretty(&report)))
             }
             "export_pack" => {
@@ -961,7 +995,8 @@ impl Server {
                     image::ImageFormat::Png,
                 )
                 .map_err(|e| e.to_string())?;
-                let (report, written) = self.pack(&p, Some(png))?;
+                let textured = args["textured"].as_bool() == Some(true);
+                let (report, written) = self.pack(&p, Some(png), textured)?;
                 match written {
                     Some((zip, dir)) => Ok(text(pretty(&json!({
                         "pack": zip.display().to_string(),

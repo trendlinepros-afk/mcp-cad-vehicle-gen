@@ -30,7 +30,9 @@ pub struct TextureInput {
 /// The packed sheet: where each key's square went (x, y, side) and the
 /// files for the pack's `textures/` folder.
 pub struct Atlas {
+    /// Width; the height is `height` (the width or half of it).
     pub size: u32,
+    pub height: u32,
     pub place: HashMap<u64, (u32, u32, u32)>,
     pub files: Vec<(String, Vec<u8>)>,
 }
@@ -39,6 +41,8 @@ pub const MAX_SIDE: u32 = 4096;
 
 fn png(w: u32, h: u32, rgba: &[u8], channels: u8) -> Vec<u8> {
     let mut out = Vec::new();
+    // The top `h` rows.
+    let rgba = &rgba[..(w * h * 4) as usize];
     let data: Vec<u8> = match channels {
         1 => rgba.chunks_exact(4).map(|p| p[0]).collect(),
         3 => rgba
@@ -82,6 +86,47 @@ fn halve(src: &[u8], size: u32) -> Vec<u8> {
     out
 }
 
+/// Resample a square RGBA map to `to` a side (area average).
+fn resample(src: &[u8], size: u32, to: u32) -> Vec<u8> {
+    let (s, t) = (size as usize, to as usize);
+    let mut out = vec![0u8; t * t * 4];
+    let r = s as f32 / t as f32;
+    for y in 0..t {
+        let (y0, y1) = (
+            (y as f32 * r) as usize,
+            (((y + 1) as f32 * r).ceil() as usize).min(s),
+        );
+        for x in 0..t {
+            let (x0, x1) = (
+                (x as f32 * r) as usize,
+                (((x + 1) as f32 * r).ceil() as usize).min(s),
+            );
+            let mut acc = [0u32; 4];
+            for yy in y0..y1 {
+                for xx in x0..x1 {
+                    for (c, a) in acc.iter_mut().enumerate() {
+                        *a += src[(yy * s + xx) * 4 + c] as u32;
+                    }
+                }
+            }
+            let n = ((y1 - y0) * (x1 - x0)).max(1) as u32;
+            for c in 0..4 {
+                out[(y * t + x) * 4 + c] = (acc[c] / n) as u8;
+            }
+        }
+    }
+    out
+}
+
+/// The power of two at or below `n`.
+fn floor_pow2(n: u32) -> u32 {
+    if n.is_power_of_two() {
+        n
+    } else {
+        n.next_power_of_two() / 2
+    }
+}
+
 /// Interleave bits: the n-th square of a side in Z order.
 fn morton(n: u32) -> (u32, u32) {
     let (mut x, mut y) = (0, 0);
@@ -101,10 +146,10 @@ pub fn atlas(input: &TextureInput, keys: &[u64]) -> Result<Atlas, String> {
             .maps
             .get(k)
             .ok_or("a surface has no baked maps: bake again")?;
-        if !m.size.is_power_of_two() {
-            return Err(format!("a baked map is {} px, not a power of two", m.size));
+        if m.size < 4 {
+            return Err(format!("a baked map is only {} px", m.size));
         }
-        sizes.insert(*k, m.size);
+        sizes.insert(*k, floor_pow2(m.size));
     }
     if sizes.is_empty() {
         return Err("nothing to texture: no painted surface has baked maps".into());
@@ -135,6 +180,12 @@ pub fn atlas(input: &TextureInput, keys: &[u64]) -> Result<Atlas, String> {
         place.insert(*k, (cx * s, cy * s, *s));
         used += (*s as u64).pow(2);
     }
+    // Z order fills the top half first: crop it when the bottom is empty.
+    let height = if used <= (side as u64).pow(2) / 2 && side > 4 {
+        side / 2
+    } else {
+        side
+    };
     let a = side as usize;
     let mut sheets: Vec<Vec<u8>> = vec![vec![0u8; a * a * 4]; 5];
     // Empty space: neutral normal, mid roughness, no wear or dirt.
@@ -154,6 +205,13 @@ pub fn atlas(input: &TextureInput, keys: &[u64]) -> Result<Atlas, String> {
             m.orm.clone(),
         ];
         let mut size = m.size;
+        if !size.is_power_of_two() {
+            let to = floor_pow2(size);
+            for mm in &mut maps {
+                *mm = resample(mm, size, to);
+            }
+            size = to;
+        }
         while size > s {
             for mm in &mut maps {
                 *mm = halve(mm, size);
@@ -177,7 +235,9 @@ pub fn atlas(input: &TextureInput, keys: &[u64]) -> Result<Atlas, String> {
                 .map(|c| (o[c] as i32 - b[c] as i32).unsigned_abs())
                 .max()
                 .unwrap_or(0);
-            o[3] = (d * 6).min(255) as u8;
+            // Only real change shows: below ~3% it's the bake's own noise
+            // and the overall fade, which the game does itself.
+            o[3] = ((d.saturating_sub(8)) * 8).min(255) as u8;
         }
         out
     };
@@ -194,25 +254,32 @@ pub fn atlas(input: &TextureInput, keys: &[u64]) -> Result<Atlas, String> {
     let files = vec![
         (
             "textures/base_c.png".to_string(),
-            png(side, side, &sheets[0], 3),
+            png(side, height, &sheets[0], 3),
         ),
         (
             "textures/base_r.png".to_string(),
-            png(side, side, &channel(1), 1),
+            png(side, height, &channel(1), 1),
         ),
         (
             "textures/base_m.png".to_string(),
-            png(side, side, &channel(2), 1),
+            png(side, height, &channel(2), 1),
         ),
         (
             "textures/base_n.png".to_string(),
-            png(side, side, &sheets[3], 3),
+            png(side, height, &sheets[3], 3),
         ),
-        ("textures/wear_c.png".to_string(), png(side, side, &wear, 4)),
-        ("textures/dirt_c.png".to_string(), png(side, side, &dirt, 4)),
+        (
+            "textures/wear_c.png".to_string(),
+            png(side, height, &wear, 4),
+        ),
+        (
+            "textures/dirt_c.png".to_string(),
+            png(side, height, &dirt, 4),
+        ),
     ];
     Ok(Atlas {
         size: side,
+        height,
         place,
         files,
     })
@@ -249,7 +316,7 @@ mod tests {
         for (k, s) in [
             (1u64, 256u32),
             (2, 128),
-            (3, 128),
+            (3, 176),
             (4, 64),
             (5, 64),
             (6, 64),
@@ -274,10 +341,10 @@ mod tests {
         }
         let keys: Vec<u64> = input.maps.keys().copied().collect();
         let a = atlas(&input, &keys).unwrap();
-        assert_eq!(a.size, 512);
+        assert_eq!((a.size, a.height), (512, 256));
         let rects: Vec<_> = a.place.values().collect();
         for (i, p) in rects.iter().enumerate() {
-            assert!(p.0 + p.2 <= a.size && p.1 + p.2 <= a.size);
+            assert!(p.0 + p.2 <= a.size && p.1 + p.2 <= a.height);
             for q in &rects[i + 1..] {
                 let apart =
                     p.0 + p.2 <= q.0 || q.0 + q.2 <= p.0 || p.1 + p.2 <= q.1 || q.1 + q.2 <= p.1;

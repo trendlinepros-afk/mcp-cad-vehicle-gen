@@ -145,6 +145,7 @@ pub fn shoe_glb(scene: &Scene) -> Option<Vec<u8>> {
                 .collect(),
             indices: s.mesh.indices.clone(),
             material: Some(slot),
+            uvs: vec![],
         });
     }
     doc.add(GNode {

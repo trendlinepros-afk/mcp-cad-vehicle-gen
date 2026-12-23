@@ -474,12 +474,50 @@ fn aim(dir: Vec3) -> Option<[f32; 4]> {
     Some([q.x, q.y, q.z, q.w])
 }
 
-/// Export the machine as a pack. `preview` is a 512 x 512 PNG.
+/// Export the machine as a pack in flat colours (no pictures). `preview`
+/// is a 512 x 512 PNG.
 pub fn export(
     scene: &Scene,
     m: &CustomMachine,
     spec: &GameSpec,
     preview: Vec<u8>,
+) -> Result<Exported, Missing> {
+    export_with(scene, m, spec, preview, None)
+}
+
+/// Is this material's slot one the game textures (paint-like, not glass,
+/// lamps, mirrors, chrome or rubber)?
+fn takes_pictures(sm: &vs_scene::Material) -> bool {
+    let name = material_name(sm).to_lowercase();
+    !matches!(
+        sm.finish,
+        Finish::Glass | Finish::Chrome | Finish::Rubber | Finish::Screen
+    ) && ![
+        "glass",
+        "window",
+        "windscreen",
+        "windshield",
+        "mirror",
+        "lens",
+        "lamp",
+        "chrome",
+        "rubber",
+        "tyre",
+        "tire",
+    ]
+    .iter()
+    .any(|w| name.contains(w))
+}
+
+/// Export the machine as a pack; with `tex` (the baked layers of the
+/// scene, which must be the unwrapped one they were baked from), its
+/// painted surfaces wear one shared set of pictures.
+pub fn export_with(
+    scene: &Scene,
+    m: &CustomMachine,
+    spec: &GameSpec,
+    preview: Vec<u8>,
+    tex: Option<&crate::textures::TextureInput>,
 ) -> Result<Exported, Missing> {
     let need = missing(scene, m, spec);
     if !need.is_empty() {
@@ -614,6 +652,51 @@ pub fn export(
             doc.materials.len() - 1
         })
     };
+    // Pictures: one sheet for every painted surface.
+    let atlas = match tex {
+        Some(tex) => {
+            let mut keys: Vec<u64> = Vec::new();
+            for (ni, n) in scene.nodes.iter().enumerate() {
+                for (si, s) in n.surfaces.iter().enumerate() {
+                    if takes_pictures(&scene.materials[s.material]) {
+                        if let Some(k) = tex.key_of.get(&(ni, si)) {
+                            if !keys.contains(k) {
+                                keys.push(*k);
+                            }
+                        }
+                    }
+                }
+            }
+            Some(
+                crate::textures::atlas(tex, &keys)
+                    .map_err(|e| Missing(vec![format!("textures: {e}")]))?,
+            )
+        }
+        None => None,
+    };
+    let uv_of = |ni: usize, si: usize, s: &vs_scene::Surface| -> Option<Vec<[f32; 2]>> {
+        let (tex, atlas) = (tex?, atlas.as_ref()?);
+        if !takes_pictures(&scene.materials[s.material]) {
+            return None;
+        }
+        let place = tex.key_of.get(&(ni, si)).and_then(|k| atlas.place.get(k));
+        let (a, ah) = (atlas.size as f32, atlas.height as f32);
+        Some(match place {
+            Some(&(x, y, side)) if s.mesh.uvs.len() == s.mesh.positions.len() => s
+                .mesh
+                .uvs
+                .iter()
+                .map(|uv| {
+                    [
+                        (uv[0] * side as f32 + x as f32) / a,
+                        (uv[1] * side as f32 + y as f32) / ah,
+                    ]
+                })
+                .collect(),
+            // Not baked: the sheet's first texel.
+            _ => vec![[0.5 / a, 0.5 / ah]; s.mesh.positions.len()],
+        })
+    };
     // Geometry of each body, per material; collision pieces per body.
     let mut tris_of_body: Vec<Vec<[DVec3; 3]>> = vec![Vec::new(); plan.bodies.len()];
     let mut tri_count: BTreeMap<String, usize> = BTreeMap::new();
@@ -640,13 +723,16 @@ pub fn export(
         let solid = !matches!(node.joint, Joint::OnPath { .. } | Joint::Spin { .. })
             && !plan.bodies[b].drawn;
         let mut by_mat: BTreeMap<usize, Prim> = BTreeMap::new();
-        for s in &node.surfaces {
+        for (si, s) in node.surfaces.iter().enumerate() {
             let slot = slot_for(&mut doc, s.material);
             let prim = by_mat.entry(slot).or_insert_with(|| Prim {
                 material: Some(slot),
                 ..Default::default()
             });
             let base = prim.positions.len() as u32;
+            if let Some(uv) = uv_of(ni, si, s) {
+                prim.uvs.extend(uv);
+            }
             let rot = Quat::from_mat4(&world[ni]);
             for (p, nrm) in s.mesh.positions.iter().zip(&s.mesh.normals) {
                 let w = world[ni].transform_point3(Vec3::from(*p));
@@ -689,6 +775,12 @@ pub fn export(
             match merged.iter_mut().find(|q| q.material == p.material) {
                 Some(q) => {
                     let base = q.positions.len() as u32;
+                    if !p.uvs.is_empty() || !q.uvs.is_empty() {
+                        q.uvs.resize(q.positions.len(), [0.0; 2]);
+                        let mut u = p.uvs;
+                        u.resize(p.positions.len(), [0.0; 2]);
+                        q.uvs.extend(u);
+                    }
                     q.positions.extend(p.positions);
                     q.normals.extend(p.normals);
                     q.indices.extend(p.indices.iter().map(|i| i + base));
@@ -704,13 +796,16 @@ pub fn export(
         let node = &scene.nodes[*ni];
         let mut by_mat: BTreeMap<usize, Prim> = BTreeMap::new();
         let rot = Quat::from_mat4(&world[*ni]);
-        for s in &node.surfaces {
+        for (si, s) in node.surfaces.iter().enumerate() {
             let slot = slot_for(&mut doc, s.material);
             let prim = by_mat.entry(slot).or_insert_with(|| Prim {
                 material: Some(slot),
                 ..Default::default()
             });
             let base = prim.positions.len() as u32;
+            if let Some(uv) = uv_of(*ni, si, s) {
+                prim.uvs.extend(uv);
+            }
             for (p, nrm) in s.mesh.positions.iter().zip(&s.mesh.normals) {
                 let w = world[*ni].transform_point3(Vec3::from(*p));
                 prim.positions.push(to_file(w - pivot[*body]).to_array());
@@ -763,6 +858,7 @@ pub fn export(
                     normals: vec![],
                     indices: h.tris.iter().flat_map(|t| t.map(|i| i as u32)).collect(),
                     material: None,
+                    uvs: vec![],
                 }],
                 ..Default::default()
             });
@@ -1122,6 +1218,28 @@ pub fn export(
     for (k, v) in &spec.sheet {
         sheet.insert(k.clone(), v.clone());
     }
+    let mut textured_names: Vec<String> = Vec::new();
+    if atlas.is_some() {
+        for (i, sm) in scene.materials.iter().enumerate() {
+            if takes_pictures(sm) && mat_slot.contains_key(&i) {
+                let n = doc.materials[mat_slot[&i]].name.clone();
+                if !textured_names.contains(&n) {
+                    textured_names.push(n);
+                }
+            }
+        }
+        if textured_names.len() > 16 {
+            notes.push(format!(
+                "{} painted materials; the game textures the first 16 (merge similar paints)",
+                textured_names.len()
+            ));
+            textured_names.truncate(16);
+        }
+        sheet.insert(
+            "textures".into(),
+            crate::textures::sheet_block(&textured_names),
+        );
+    }
     let sheet = Value::Object(sheet);
     // Files.
     let glb = doc.write("pack export");
@@ -1154,6 +1272,9 @@ pub fn export(
             .unwrap();
             put(&format!("meshes/{}.glb", spec.id), &glb).unwrap();
             put("preview.png", &preview).unwrap();
+            for (name, bytes) in atlas.iter().flat_map(|a| &a.files) {
+                put(name, bytes).unwrap();
+            }
             z.finish().unwrap();
         }
         buf.into_inner()
@@ -1172,6 +1293,10 @@ pub fn export(
         "collision": hull_report,
         "estimated": spec.estimated,
         "static_tracks": spec.static_tracks,
+        "pictures": match &atlas {
+            Some(a) => json!({ "sheet_px": [a.size, a.height], "files": a.files.iter().map(|f| f.0.clone()).collect::<Vec<_>>(), "materials": textured_names }),
+            None => json!("none: flat colours with clean material names (the game ages them)"),
+        },
         "notes": notes,
     });
     Ok(Exported {

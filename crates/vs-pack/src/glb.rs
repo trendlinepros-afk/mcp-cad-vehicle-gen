@@ -10,6 +10,8 @@ pub struct Prim {
     pub normals: Vec<[f32; 3]>,
     pub indices: Vec<u32>,
     pub material: Option<usize>,
+    /// Texture coordinates (textured packs only).
+    pub uvs: Vec<[f32; 2]>,
 }
 
 impl Prim {
@@ -107,6 +109,12 @@ impl Doc {
                         let nv = view(&mut bin, &nb, 34962);
                         accessors.push(json!({ "bufferView": nv, "componentType": 5126, "count": p.normals.len(), "type": "VEC3" }));
                         attrs["NORMAL"] = json!(accessors.len() - 1);
+                    }
+                    if !p.uvs.is_empty() && p.uvs.len() == p.positions.len() {
+                        let ub: Vec<u8> = p.uvs.iter().flatten().flat_map(|f| f.to_le_bytes()).collect();
+                        let uv = view(&mut bin, &ub, 34962);
+                        accessors.push(json!({ "bufferView": uv, "componentType": 5126, "count": p.uvs.len(), "type": "VEC2" }));
+                        attrs["TEXCOORD_0"] = json!(accessors.len() - 1);
                     }
                     let ib: Vec<u8> = p.indices.iter().flat_map(|i| i.to_le_bytes()).collect();
                     let iv = view(&mut bin, &ib, 34963);

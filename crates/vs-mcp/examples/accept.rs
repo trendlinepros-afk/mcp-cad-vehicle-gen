@@ -66,7 +66,11 @@ fn main() {
     println!("== set_game_spec ok={ok}\n{}", text(&r));
     let (_, r) = call(&mut s, "check_game_pack", json!({ "project": project }));
     println!("== check_game_pack\n{}", text(&r));
-    let (ok, r) = call(&mut s, "export_pack", json!({ "project": project }));
+    let (ok, r) = call(
+        &mut s,
+        "export_pack",
+        json!({ "project": project, "textured": std::env::var("VS_TEXTURED").is_ok() }),
+    );
     println!("== export_pack ok={ok}\n{}", text(&r));
     // Copy the pack out.
     let exports = dir.join(&project).join("exports");
