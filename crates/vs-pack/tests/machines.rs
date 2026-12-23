@@ -94,3 +94,13 @@ fn a_bucket_is_hollow_in_collision() {
     };
     assert!(!hulls.iter().any(inside), "the bucket's bowl is filled in");
 }
+
+#[test]
+fn the_mini_excavator_has_no_knife_sharp_edges() {
+    let v: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/mini_ex_machine.json")).unwrap();
+    let v = v.get("params").cloned().unwrap_or(v);
+    let m: vs_parts::custom::CustomMachine = serde_json::from_value(v).unwrap();
+    let s = vs_parts::custom::sharp_edges(&m);
+    assert!(s.is_empty(), "{s:#?}");
+}

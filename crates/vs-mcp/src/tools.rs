@@ -510,8 +510,23 @@ impl Server {
                 }
             })
             .collect();
+        // Edges with no rounding: a warning, not a refusal.
+        let sharp = match m {
+            Machine::Custom { params } => vs_parts::custom::sharp_edges(params),
+            _ => Vec::new(),
+        };
+        let sharp_note = if sharp.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "\nWARNING, {} shape(s) with no rounding (real edges catch the light; give the part or shape a fillet, about 0.003-0.02 m, or extrude/plate an edge_radius):\n- {}{}",
+                sharp.len(),
+                sharp.iter().take(25).cloned().collect::<Vec<_>>().join("\n- "),
+                if sharp.len() > 25 { format!("\n- ...and {} more", sharp.len() - 25) } else { String::new() }
+            )
+        };
         Ok(format!(
-            "Saved. Passes the build rules (no clipping, everything attached). Built on {kernel}: {} parts, {} triangles, {} moving joints. Joint ranges (stopped before parts meet): {}.",
+            "Saved. Passes the build rules (no clipping, everything attached). Built on {kernel}: {} parts, {} triangles, {} moving joints. Joint ranges (stopped before parts meet): {}.{sharp_note}",
             scene.nodes.len(),
             scene.triangle_count(),
             scene.joints().len(),

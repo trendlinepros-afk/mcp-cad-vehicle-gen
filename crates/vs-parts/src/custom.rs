@@ -1249,6 +1249,100 @@ fn joints_between<K: Kernel>(ctx: &Ctx<K>, a: usize, b: usize) -> Vec<usize> {
         .collect()
 }
 
+/// Shapes whose edges have no rounding at all (real parts are never
+/// knife-sharp: rolled, cut and cast edges all catch the light), largest
+/// first. Glass, lenses and tiny pieces (under 15 mm) are left out.
+pub fn sharp_edges(m: &CustomMachine) -> Vec<String> {
+    let clear = |name: &str| {
+        m.materials
+            .iter()
+            .find(|x| x.name == name)
+            .is_some_and(|x| {
+                x.opacity < 0.9
+                    || matches!(x.finish, vs_scene::Finish::Glass | vs_scene::Finish::Screen)
+                    || ["glass", "lens", "window", "mirror"]
+                        .iter()
+                        .any(|w| x.name.to_lowercase().contains(w))
+            })
+    };
+    let mut out: Vec<(f64, String)> = Vec::new();
+    for p in &m.parts {
+        let mut shapes: Vec<(&Shape, f64, &str, String)> = Vec::new();
+        if let Some(s) = &p.shape {
+            shapes.push((s, p.fillet, p.material.as_str(), "shape".into()));
+        }
+        for (k, s) in p.shapes.iter().enumerate() {
+            let f = if s.fillet > 0.0 { s.fillet } else { p.fillet };
+            let mat = s.material.as_deref().unwrap_or(p.material.as_str());
+            shapes.push((&s.shape, f, mat, format!("shapes[{k}]")));
+        }
+        for (s, fillet, mat, at) in shapes {
+            if clear(mat) || fillet > 0.0 {
+                continue;
+            }
+            let (sharp, size, what) = match s {
+                Shape::Box { size } => (true, size.iter().cloned().fold(0.0, f64::max), "box"),
+                Shape::Cylinder { radius, length, .. } => {
+                    (true, (2.0 * radius).max(*length), "cylinder (its rims)")
+                }
+                Shape::Extrude {
+                    points,
+                    thickness,
+                    edge_radius,
+                    ..
+                } => (
+                    *edge_radius <= 0.0,
+                    extent2(points).max(*thickness),
+                    "extrude",
+                ),
+                Shape::Plate {
+                    path,
+                    width,
+                    edge_radius,
+                    ..
+                } => (*edge_radius <= 0.0, extent2(path).max(*width), "plate"),
+                Shape::Loft { sections, .. } => (
+                    true,
+                    sections
+                        .iter()
+                        .map(|s| extent2(&s.points))
+                        .fold(0.0, f64::max),
+                    "loft (its ends)",
+                ),
+                Shape::RoundedBox { size, radius, .. } => (
+                    *radius <= 0.0,
+                    size.iter().cloned().fold(0.0, f64::max),
+                    "rounded_box with radius 0",
+                ),
+                _ => (false, 0.0, ""),
+            };
+            if sharp && size >= 0.015 {
+                out.push((
+                    size,
+                    format!(
+                        "part `{}` {at}: {what} {:.0} mm with knife-sharp edges",
+                        p.name,
+                        size * 1000.0
+                    ),
+                ));
+            }
+        }
+    }
+    out.sort_by(|a, b| b.0.total_cmp(&a.0));
+    out.into_iter().map(|x| x.1).collect()
+}
+
+fn extent2(pts: &[[f64; 2]]) -> f64 {
+    let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+    for p in pts {
+        for k in 0..2 {
+            lo[k] = lo[k].min(p[k]);
+            hi[k] = hi[k].max(p[k]);
+        }
+    }
+    (hi[0] - lo[0]).max(hi[1] - lo[1]).max(0.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1378,5 +1472,22 @@ mod tests {
     fn empty_machine_is_valid() {
         let s = build(&mut PreviewKernel::new(), &CustomMachine::default()).unwrap();
         s.validate().unwrap();
+    }
+
+    #[test]
+    fn knife_sharp_edges_are_listed_and_rounded_ones_are_not() {
+        let m: CustomMachine = serde_json::from_value(serde_json::json!({
+            "materials": [{"name": "paint", "color": [1, 0.7, 0]}, {"name": "glass", "color": [0.2, 0.2, 0.2], "opacity": 0.3, "finish": "glass"}],
+            "parts": [
+                {"name": "frame", "shape": {"type": "box", "size": [2, 1, 0.5]}, "material": "paint"},
+                {"name": "hood", "shape": {"type": "box", "size": [1, 1, 0.5]}, "position": [0, 0, 0.5], "material": "paint", "fillet": 0.02},
+                {"name": "pane", "parent": "hood", "shape": {"type": "box", "size": [0.01, 0.6, 0.4]}, "position": [0.5, 0, 0.5], "material": "glass"},
+                {"name": "bolt", "parent": "frame", "shape": {"type": "cylinder", "radius": 0.005, "length": 0.01, "axis": "z"}, "position": [0, 0, 0.255], "material": "paint"}
+            ]
+        }))
+        .unwrap();
+        let s = sharp_edges(&m);
+        assert_eq!(s.len(), 1, "{s:?}");
+        assert!(s[0].contains("frame") && s[0].contains("2000 mm"), "{s:?}");
     }
 }
