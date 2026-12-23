@@ -21,13 +21,70 @@ use vs_scene::{Joint, Material, Scene};
 
 use crate::builder::{soften, srgb_to_linear, tube, BuildError, BuildResult, Ctx, NodeBuilder};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+/// A shape's axis: "x", "y" or "z" (also accepted as three numbers along
+/// one axis, e.g. [0, 0, 1], the form hinges use).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Axis {
     X,
     Y,
     #[default]
     Z,
+}
+
+impl<'de> Deserialize<'de> for Axis {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let v = serde_json::Value::deserialize(d)?;
+        let letter = |s: &str| match s.trim_start_matches(['-', '+']).to_lowercase().as_str() {
+            "x" => Some(Axis::X),
+            "y" => Some(Axis::Y),
+            "z" => Some(Axis::Z),
+            _ => None,
+        };
+        let found = match &v {
+            serde_json::Value::String(s) => letter(s),
+            serde_json::Value::Array(a) if a.len() == 3 => {
+                let n: Vec<f64> = a.iter().filter_map(|x| x.as_f64()).collect();
+                let big: Vec<usize> = (0..n.len()).filter(|&i| n[i].abs() > 1e-6).collect();
+                match (n.len(), big.as_slice()) {
+                    (3, [0]) => Some(Axis::X),
+                    (3, [1]) => Some(Axis::Y),
+                    (3, [2]) => Some(Axis::Z),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        found.ok_or_else(|| {
+            serde::de::Error::custom(format!(
+                "axis {v}: \"x\", \"y\" or \"z\" (or three numbers along one of them, e.g. [0, 0, 1])"
+            ))
+        })
+    }
+}
+
+/// A direction: three numbers, or a letter ("x", "-y"...), for hinges and
+/// spinning parts.
+pub fn direction<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[f32; 3], D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    match &v {
+        serde_json::Value::String(s) => {
+            let sign = if s.starts_with('-') { -1.0 } else { 1.0 };
+            match s.trim_start_matches(['-', '+']).to_lowercase().as_str() {
+                "x" => Ok([sign, 0.0, 0.0]),
+                "y" => Ok([0.0, sign, 0.0]),
+                "z" => Ok([0.0, 0.0, sign]),
+                _ => Err(serde::de::Error::custom(format!(
+                    "axis {v}: three numbers like [0, 1, 0], or \"x\", \"y\", \"z\" (\"-y\" for the other way)"
+                ))),
+            }
+        }
+        _ => <[f32; 3]>::deserialize(v.clone()).map_err(|_| {
+            serde::de::Error::custom(format!(
+                "axis {v}: three numbers like [0, 1, 0], or \"x\", \"y\", \"z\""
+            ))
+        }),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -174,7 +231,7 @@ pub struct SubShape {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SpinWith {
     pub track: String,
-    #[serde(default = "y_axis")]
+    #[serde(default = "y_axis", deserialize_with = "direction")]
     pub axis: [f32; 3],
     pub radius: f64,
 }
@@ -272,7 +329,8 @@ fn wear() -> f32 {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Hinge {
-    /// Unit axis in the parent frame.
+    /// Unit axis in the parent frame (three numbers, or "x"/"-y"...).
+    #[serde(deserialize_with = "direction")]
     pub axis: [f32; 3],
     pub min_deg: f32,
     pub max_deg: f32,
@@ -1489,5 +1547,25 @@ mod tests {
         let s = sharp_edges(&m);
         assert_eq!(s.len(), 1, "{s:?}");
         assert!(s[0].contains("frame") && s[0].contains("2000 mm"), "{s:?}");
+    }
+
+    #[test]
+    fn both_axis_forms_are_accepted_everywhere() {
+        let s: Shape = serde_json::from_value(serde_json::json!(
+            {"type": "cylinder", "radius": 0.1, "length": 0.2, "axis": [0, 1, 0]}))
+        .unwrap();
+        assert!(matches!(s, Shape::Cylinder { axis: Axis::Y, .. }));
+        let h: Hinge = serde_json::from_value(serde_json::json!(
+            {"axis": "-y", "min_deg": -10, "max_deg": 10}))
+        .unwrap();
+        assert_eq!(h.axis, [0.0, -1.0, 0.0]);
+        let h: Hinge = serde_json::from_value(serde_json::json!(
+            {"axis": [1, 0, 0], "min_deg": -10, "max_deg": 10}))
+        .unwrap();
+        assert_eq!(h.axis, [1.0, 0.0, 0.0]);
+        let e = serde_json::from_value::<Shape>(serde_json::json!(
+            {"type": "cylinder", "radius": 0.1, "length": 0.2, "axis": [1, 1, 0]}))
+        .unwrap_err();
+        assert!(e.to_string().contains("\"x\""), "{e}");
     }
 }
