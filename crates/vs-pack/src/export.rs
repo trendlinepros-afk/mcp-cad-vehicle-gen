@@ -1283,10 +1283,53 @@ pub fn export_with(
     if let Some(shoe) = crate::tracks::shoe_glb(scene) {
         side.push(("track_shoe.glb".to_string(), shoe));
     }
+    // Levels of detail beside the pack: same nodes and pivots.
+    let full = crate::lod::visible(&doc).max(1);
+    let mut lods = Vec::new();
+    for (i, (ratio, err)) in crate::lod::LEVELS.iter().enumerate() {
+        let d = crate::lod::level(&doc, *ratio, *err);
+        let t = crate::lod::visible(&d);
+        lods.push(json!({
+            "file": format!("{}_lod{}.glb", spec.id, i + 1),
+            "triangles": t,
+            "percent": (t as f64 * 1000.0 / full as f64).round() / 10.0,
+        }));
+        side.push((
+            format!("{}_lod{}.glb", spec.id, i + 1),
+            d.write("pack export"),
+        ));
+    }
+    // Materials per body (the game keeps 16; 8 or fewer draws best).
+    let mut mats_per_body: BTreeMap<String, usize> = BTreeMap::new();
+    for n in &doc.nodes {
+        if n.name.starts_with("UCX_") || n.mesh.is_empty() {
+            continue;
+        }
+        let mut s: Vec<usize> = n.mesh.iter().filter_map(|p| p.material).collect();
+        s.sort();
+        s.dedup();
+        mats_per_body.insert(n.name.clone(), s.len());
+    }
+    for (b, k) in &mats_per_body {
+        if *k > 8 {
+            notes.push(format!(
+                "{b} uses {k} materials: 8 or fewer draws faster (merge similar ones)"
+            ));
+        }
+    }
+    let total = crate::lod::visible(&doc);
+    if total > 250_000 {
+        notes.push(format!(
+            "{total} triangles: aim for 150,000 to 250,000 (the limit is 300,000)"
+        ));
+    }
     let report = json!({
         "id": spec.id,
         "triangles": doc.triangles(),
         "triangles_per_body": tri_count,
+        "triangle_budget": "aim 150,000-250,000; limit 300,000",
+        "lods": lods,
+        "materials_per_body": mats_per_body,
         "bodies": plan.bodies.len() + drawn_cyl.len(),
         "merged": plan.merged,
         "materials": doc.materials.iter().map(|m| m.name.clone()).collect::<Vec<_>>(),

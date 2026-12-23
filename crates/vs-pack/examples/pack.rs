@@ -14,6 +14,11 @@ fn main() {
     match vs_pack::export(&scene, &m, &spec, vs_pack::export::grey_png(512)) {
         Ok(out) => {
             std::fs::write(&a[2], &out.zip).unwrap();
+            let dir = std::path::Path::new(&a[2]).with_extension("side");
+            std::fs::create_dir_all(&dir).unwrap();
+            for (name, bytes) in &out.side {
+                std::fs::write(dir.join(name), bytes).unwrap();
+            }
             println!("{}", serde_json::to_string_pretty(&out.report).unwrap());
         }
         Err(e) => println!("{e}"),

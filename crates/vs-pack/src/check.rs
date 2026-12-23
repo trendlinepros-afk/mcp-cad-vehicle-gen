@@ -2894,7 +2894,7 @@ fn check_sheet(root: &str, sn: &str, files: &Files, man: &J, ck: &mut Ck) -> Res
     }
     if tris > MAX_TRIS {
         ck.bad.push(format!(
-            "{wh}: {} triangles (a machine may have {}): use fewer (Blender's Decimate modifier)",
+            "{wh}: {} triangles (a machine may have {}): use fewer (fewer segments on curved parts, fewer small details)",
             commas(tris),
             commas(MAX_TRIS)
         ));
