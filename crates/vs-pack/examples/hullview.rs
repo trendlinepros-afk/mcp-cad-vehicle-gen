@@ -8,9 +8,11 @@ fn main() {
         .retain(|n| n.name.starts_with(&format!("UCX_{}", a[1])));
     let mut r = vs_render::Renderer::headless().unwrap();
     let pose = scene.default_pose();
-    let mut cam = vs_render::Camera::default();
-    cam.yaw = 0.6;
-    cam.pitch = 0.5;
+    let mut cam = vs_render::Camera {
+        yaw: 0.6,
+        pitch: 0.5,
+        ..Default::default()
+    };
     cam.frame(scene.bounds(&pose).unwrap(), 1.0);
     r.set_scene(scene);
     let rgba = r.render_rgba(600, 600, &cam, &pose).unwrap();
