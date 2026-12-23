@@ -870,6 +870,69 @@ async fn export_glb(app: tauri::AppHandle, path: PathBuf) -> Result<String, Stri
     .map_err(|e| e.to_string())?
 }
 
+// ---- Game packs ----------------------------------------------------------------
+
+/// Check the game pack, or export it (`write`), with the same code as the
+/// MCP tools. Returns the report as text.
+#[tauri::command]
+async fn game_pack(
+    app: tauri::AppHandle,
+    path: PathBuf,
+    write: bool,
+    textured: bool,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let mut guard = state.tools.lock().unwrap_or_else(|e| e.into_inner());
+        let server =
+            guard.get_or_insert_with(|| vs_mcp::tools::Server::new(state.projects_root.clone()));
+        let (name, args) = if write {
+            (
+                "export_pack",
+                serde_json::json!({ "project": path, "textured": textured }),
+            )
+        } else {
+            ("check_game_pack", serde_json::json!({ "project": path }))
+        };
+        let r = vs_mcp::handle(
+            server,
+            &serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                 "params": { "name": name, "arguments": args } }),
+        )
+        .ok_or("no reply")?
+        .map_err(|(_, e)| e)?;
+        let text = r["content"][0]["text"].as_str().unwrap_or("").to_string();
+        if r["isError"] == true {
+            Err(text)
+        } else {
+            Ok(text)
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[derive(Serialize)]
+struct CollisionView {
+    scene: String,
+    shapes: String,
+}
+
+/// The game's collision shapes over a ghost of the model.
+#[tauri::command]
+async fn collision_scene(app: tauri::AppHandle, path: PathBuf) -> Result<CollisionView, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let mut guard = state.tools.lock().unwrap_or_else(|e| e.into_inner());
+        let server =
+            guard.get_or_insert_with(|| vs_mcp::tools::Server::new(state.projects_root.clone()));
+        let (scene, shapes) = server.collision_scene_json(&path.display().to_string())?;
+        Ok(CollisionView { scene, shapes })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 // ---- Updates ----------------------------------------------------------------
 //
 // Reads the latest GitHub Release directly, so updates work whether or not
@@ -1107,6 +1170,8 @@ pub fn run() {
             search_textures,
             texture_defaults,
             export_glb,
+            game_pack,
+            collision_scene,
             knowledge_search,
             knowledge_article,
             knowledge_index,

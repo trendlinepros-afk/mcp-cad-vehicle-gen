@@ -370,6 +370,10 @@ export const api = {
   searchTextures: (query: string, source?: string) => invoke<TextureCandidate[]>("search_textures", { query, source }),
   textureDefaults: () => invoke<[string, string | null][]>("texture_defaults"),
   exportGlb: (path: string) => invoke<string>("export_glb", { path }),
+  /** Check (write false) or export (write true) the Dirt Digger pack; returns the report text. */
+  gamePack: (path: string, write: boolean, textured = false) =>
+    invoke<string>("game_pack", { path, write, textured }),
+  collisionScene: (path: string) => invoke<{ scene: string; shapes: string }>("collision_scene", { path }),
   projectUsage: (path: string) => invoke<UsageSummary>("project_usage", { path }),
   checkUpdate: () => invoke<UpdateInfo>("check_update"),
   installUpdate: (url: string) => invoke<void>("install_update", { url }),

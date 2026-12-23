@@ -147,6 +147,15 @@ export function Texture({
       setBaking(null);
     }
   };
+  const runPack = async (textured: boolean) => {
+    setMsg(textured ? "Exporting the game pack with pictures (bakes three times; takes minutes)…" : "Exporting the game pack…");
+    try {
+      const r = JSON.parse(await api.gamePack(path, true, textured));
+      setMsg(`Game pack written: ${r.pack}${r.report?.warning ? ` (${r.report.warning})` : ""}`);
+    } catch (e) {
+      setMsg(`Game pack not exported: ${e}`);
+    }
+  };
   const runExport = async () => {
     setMsg("Exporting…");
     try {
@@ -244,6 +253,9 @@ export function Texture({
           </button>
           <button onClick={runExport} disabled={!!baking || blocked} title={blocked ? "Fix the build rule violations first" : "glTF binary with hierarchy, joints and baked maps"}>
             Export for Unreal
+          </button>
+          <button onClick={() => runPack(false)} disabled={!!baking || blocked} title="Dirt Digger machine pack: checked first, flat clean colours (the game ages them)">
+            Export game pack
           </button>
           {!tex && <button onClick={start}>Set by hand</button>}
           {tex && (

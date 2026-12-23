@@ -16,6 +16,23 @@ type Tab = "photos" | "model" | "texture" | "pins";
 export function Workspace({ project, fields }: { project: Project; fields: Record<string, Field[]> }) {
   const [machine, setMachine] = useState<MachineDoc | null | undefined>(undefined);
   const [sceneJson, setSceneJson] = useState<string | null>(null);
+  // The game's collision shapes in place of the model, when switched on.
+  const [collision, setCollision] = useState<{ scene: string; shapes: string } | null>(null);
+  const [collisionBusy, setCollisionBusy] = useState(false);
+  const toggleCollision = async () => {
+    if (collision) {
+      setCollision(null);
+      return;
+    }
+    setCollisionBusy(true);
+    try {
+      setCollision(await api.collisionScene(project.path));
+    } catch (e) {
+      setProblem(`Collision view: ${e}`);
+    } finally {
+      setCollisionBusy(false);
+    }
+  };
   const [kernel, setKernel] = useState<{ name: string; problem: string | null }>({ name: "", problem: null });
   const [problem, setProblem] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<"saved" | "saving" | "unsaved" | "error">("saved");
@@ -210,6 +227,16 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
             {violations.length ? `${violations.length} rule violation${violations.length === 1 ? "" : "s"}` : "Rules pass"}
           </button>
         )}
+        {machine && sceneJson && (
+          <button
+            className={collision ? "active" : ""}
+            onClick={toggleCollision}
+            disabled={collisionBusy}
+            title={collision ? `Collision shapes per body: ${collision.shapes}` : "Show the game's collision shapes (a colour per body over a ghost of the model)"}
+          >
+            {collisionBusy ? "Collision…" : collision ? "Hide collision" : "Collision"}
+          </button>
+        )}
         <span className="kernel muted small" title={kernel.problem ?? ""}>
           {kernel.name && (kernel.name === "preview" ? "Preview geometry" : `CAD: ${kernel.name}`)}
           {kernel.problem && " ⚠"}
@@ -241,7 +268,14 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
       </header>
       <div className="ws-body">
         <div className="ws-center">
-          <Viewport sceneJson={sceneJson} pins={pins} focus={focus} onDropPin={dropPin} onSelectPin={focusPin} textures={textures}>
+          <Viewport
+            sceneJson={collision ? collision.scene : sceneJson}
+            pins={pins}
+            focus={focus}
+            onDropPin={dropPin}
+            onSelectPin={focusPin}
+            textures={collision ? null : textures}
+          >
             <Chat
               path={project.path}
               pins={pins}

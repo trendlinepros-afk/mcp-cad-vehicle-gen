@@ -1533,6 +1533,39 @@ impl Server {
         "Everything is done: the pack is exported and checked, with its pictures. Look over the pictures against the photos; any change means saving and exporting again.".into()
     }
 
+    /// The game's collision shapes as the pack would export them, a colour
+    /// per body over a ghost of the model, with each body's shape count.
+    fn collision(
+        &mut self,
+        p: &Project,
+    ) -> Result<(vs_scene::Scene, Vec<(String, usize)>), String> {
+        let (m, built) = self.custom_scene(p)?;
+        let (spec, _) = self.game_spec(p, &m, &built);
+        let out =
+            vs_pack::export(&built, &m, &spec, vs_pack::export::grey_png(64)).map_err(|e| {
+                format!(
+                    "can't export to show collision; missing: {}",
+                    e.0.join(", ")
+                )
+            })?;
+        vs_pack::view::collision_scene(&out.zip)
+    }
+
+    /// For the app: the collision view of a project (by folder) as scene
+    /// JSON, and a line naming the shapes per body.
+    pub fn collision_scene_json(&mut self, project: &str) -> Result<(String, String), String> {
+        let p = self.project(&json!({ "project": project }))?;
+        let (scene, counts) = self.collision(&p)?;
+        Ok((
+            serde_json::to_string(&scene).map_err(|e| e.to_string())?,
+            counts
+                .iter()
+                .map(|(b, n)| format!("{b} {n}"))
+                .collect::<Vec<_>>()
+                .join(", "),
+        ))
+    }
+
     /// The standard picture set (see the tool's description).
     fn picture_set(&mut self, args: &Value) -> Result<Vec<Value>, String> {
         let p = self.project(args)?;
@@ -1700,16 +1733,7 @@ impl Server {
         // The game's collision shapes, read back from the pack as it would export.
         let mut collision_note = String::new();
         if args["show"].as_str() == Some("collision") {
-            let (m, built) = self.custom_scene(p)?;
-            let (spec, _) = self.game_spec(p, &m, &built);
-            let out =
-                vs_pack::export(&built, &m, &spec, vs_pack::export::grey_png(64)).map_err(|e| {
-                    format!(
-                        "can't export to show collision; missing: {}",
-                        e.0.join(", ")
-                    )
-                })?;
-            let (s, counts) = vs_pack::view::collision_scene(&out.zip)?;
+            let (s, counts) = self.collision(p)?;
             scene = s;
             baked = None;
             collision_note = format!(
