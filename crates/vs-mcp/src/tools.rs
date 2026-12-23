@@ -866,8 +866,7 @@ impl Server {
             }
             "set_custom_machine" => {
                 let mut p = self.project(args)?;
-                let m: CustomMachine = serde_json::from_value(args["machine"].clone())
-                    .map_err(|e| format!("machine: {e}"))?;
+                let m: CustomMachine = parse_at(&args["machine"], "machine")?;
                 Self::check_branding(
                     &p,
                     m.parts
@@ -894,9 +893,8 @@ impl Server {
                     let Some(arr) = items.as_array() else {
                         return Ok(());
                     };
-                    for v in arr {
-                        let item: T = serde_json::from_value(v.clone())
-                            .map_err(|e| format!("{what}: {e}"))?;
+                    for (i, v) in arr.iter().enumerate() {
+                        let item: T = parse_at(v, &format!("{what}[{i}]"))?;
                         match list.iter().position(|x| name(x) == name(&item)) {
                             Some(i) => list[i] = item,
                             None => list.push(item),
@@ -980,8 +978,7 @@ impl Server {
                         v[k] = x.clone();
                     }
                 }
-                let spec: vs_pack::GameSpec =
-                    serde_json::from_value(v).map_err(|e| format!("game: {e}"))?;
+                let spec: vs_pack::GameSpec = parse_at(&v, "game")?;
                 Self::check_branding(&p, [spec.id.clone(), spec.name.clone()].into_iter())?;
                 vs_project::write_json(&p.path.join(vs_pack::GAME_FILE), &spec)
                     .map_err(|e| e.to_string())?;
@@ -1830,6 +1827,19 @@ pub fn downscale(bytes: &[u8], max: u32) -> Result<(String, &'static str), Strin
 }
 
 /// How to describe a machine part by part (the set_custom_machine tool).
+/// Read `v` as a `T`, naming where it went wrong (`machine.parts[1].hinge.axis: ...`).
+pub fn parse_at<T: serde::de::DeserializeOwned>(v: &Value, root: &str) -> Result<T, String> {
+    serde_path_to_error::deserialize(v.clone()).map_err(|e| {
+        let path = e.path().to_string();
+        let at = if path == "." || path.is_empty() {
+            root.to_string()
+        } else {
+            format!("{root}.{path}")
+        };
+        format!("{at}: {}", e.into_inner())
+    })
+}
+
 pub const CUSTOM_MACHINE_DOC: &str = "Design the machine from scratch, part by part, from the reference photos (every machine \
 type, excavators included: there are no templates). Replaces the project's machine. Metres, X forward, Y left, Z up. \
 materials: [{name, color (sRGB 0-1), roughness, metallic, opacity, wear, finish}]. \
@@ -1878,3 +1888,21 @@ writes them, naming places and bodies: hitch, bed, tow, coupler, levers, actions
 fifth_wheel, steering_wheel, deck}; static_tracks (default true: belts drawn as fixed mesh until the game draws pack \
 tracks); estimated [fields worked out rather than read off a spec sheet]. Never invent spec-sheet fields: anything with no \
 field goes in the export's report. No dozers or dozer blades as machines.";
+
+#[cfg(test)]
+mod parse_tests {
+    use super::*;
+
+    #[test]
+    fn errors_name_the_path() {
+        let e = parse_at::<CustomMachine>(
+            &json!({ "materials": [{"name": "p", "color": [1, 1, 1]}],
+                     "parts": [{"name": "a", "shape": {"type": "box", "size": [1, 1, 1]}, "material": "p"},
+                               {"name": "b", "parent": "a", "shape": {"type": "box", "size": [1, 1, 1]}, "material": "p",
+                                "hinge": {"axis": [1, 1], "min_deg": 0, "max_deg": 10}}] }),
+            "machine",
+        )
+        .unwrap_err();
+        assert!(e.starts_with("machine.parts[1].hinge.axis:"), "{e}");
+    }
+}
