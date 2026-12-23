@@ -236,3 +236,99 @@ pub fn collision_scene(zip: &[u8]) -> Result<(Scene, Vec<(String, usize)>), Stri
     }
     Ok((scene, counts))
 }
+
+/// A model file (pack model or a level of detail) as a scene in its own
+/// flat colours, collision left out: for checking LODs by eye.
+pub fn model_scene(glb: &[u8]) -> Result<Scene, String> {
+    let (json, bin) = crate::glb::read(glb).ok_or("the model can't be read")?;
+    let nodes = json["nodes"].as_array().cloned().unwrap_or_default();
+    let mut parent = vec![None; nodes.len()];
+    for (i, n) in nodes.iter().enumerate() {
+        for c in n["children"].as_array().into_iter().flatten() {
+            if let Some(c) = c.as_u64() {
+                parent[c as usize] = Some(i);
+            }
+        }
+    }
+    let world = |mut i: usize| {
+        let mut t = Vec3::ZERO;
+        loop {
+            if let Some(a) = nodes[i]["translation"].as_array() {
+                t += Vec3::new(
+                    a[0].as_f64().unwrap_or(0.0) as f32,
+                    a[1].as_f64().unwrap_or(0.0) as f32,
+                    a[2].as_f64().unwrap_or(0.0) as f32,
+                );
+            }
+            match parent[i] {
+                Some(p) => i = p,
+                None => return t,
+            }
+        }
+    };
+    let mut scene = Scene {
+        condition: 0.0,
+        ..Default::default()
+    };
+    for m in json["materials"].as_array().into_iter().flatten() {
+        let pbr = &m["pbrMetallicRoughness"];
+        let c = |k: usize| pbr["baseColorFactor"][k].as_f64().unwrap_or(0.7) as f32;
+        scene.materials.push(Material {
+            name: m["name"].as_str().unwrap_or("").to_string(),
+            base_color: [c(0), c(1), c(2)],
+            roughness: pbr["roughnessFactor"].as_f64().unwrap_or(0.6) as f32,
+            metallic: pbr["metallicFactor"].as_f64().unwrap_or(0.0) as f32,
+            wear: 0.0,
+            opacity: 1.0,
+            finish: Finish::Paint,
+            layers: Default::default(),
+            emissive: 0.0,
+        });
+    }
+    if scene.materials.is_empty() {
+        return Err("the model has no materials".into());
+    }
+    for (i, n) in nodes.iter().enumerate() {
+        let name = n["name"].as_str().unwrap_or("");
+        let Some(mesh) = n["mesh"].as_u64().filter(|_| !name.starts_with("UCX_")) else {
+            continue;
+        };
+        let at = world(i);
+        let mut surfaces = Vec::new();
+        for prim in json["meshes"][mesh as usize]["primitives"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
+            let (Some(pa), Some(ia)) = (
+                prim["attributes"]["POSITION"].as_u64(),
+                prim["indices"].as_u64(),
+            ) else {
+                continue;
+            };
+            let (Some(pos), Some(idx)) = (
+                floats3(&json, bin, pa as usize),
+                indices(&json, bin, ia as usize),
+            ) else {
+                continue;
+            };
+            let pos: Vec<[f32; 3]> = pos
+                .iter()
+                .map(|p| studio((Vec3::from(*p) + at).to_array()))
+                .collect();
+            surfaces.push(Surface {
+                material: prim["material"].as_u64().unwrap_or(0) as usize,
+                mesh: flat(&pos, &idx, false),
+                texture_size: 0,
+            });
+        }
+        scene.nodes.push(Node {
+            name: name.to_string(),
+            parent: None,
+            origin: [0.0; 3],
+            joint: Joint::Fixed,
+            surfaces,
+        });
+    }
+    Ok(scene)
+}

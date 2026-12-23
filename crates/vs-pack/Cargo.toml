@@ -13,6 +13,7 @@ glam.workspace = true
 vs-scene.workspace = true
 vs-parts.workspace = true
 image = { version = "0.25", default-features = false, features = ["png"] }
+meshopt = "0.7"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
