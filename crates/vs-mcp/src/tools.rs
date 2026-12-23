@@ -82,8 +82,14 @@ pub fn list() -> Vec<Value> {
         tool("set_machine_params", "Only for older projects made with the retired excavator generator: change their parameters. Every new model is designed from scratch with set_custom_machine.",
             json!({ "project": p, "params": { "type": "object" } }), &["project", "params"]),
         tool(
+            "picture_set",
+            "The standard pictures of the machine in the studio (soft sky, one sun, plain ground, reflections), 1920x1080 each: front three-quarter, rear three-quarter, side, a working pose, cab close-up, the operator's view from the seat camera, and the busiest joint (where parts, pins and cylinders meet: the area most likely to look wrong). Written to the pack's side folder `exports/<id>_source/pictures/`; small copies come back here to look at.",
+            json!({ "project": p }),
+            &["project"],
+        ),
+        tool(
             "set_custom_machine",
-            CUSTOM_MACHINE_DOC,
+            &format!("{CUSTOM_MACHINE_DOC}\n\n{}", vs_parts::generators::DOC),
             json!({ "project": p, "machine": { "type": "object", "properties": {
                 "materials": { "type": "array" }, "parts": { "type": "array" }, "tracks": { "type": "array" },
                 "cylinders": { "type": "array" }, "condition": { "type": "number" } }, "required": ["materials", "parts"] } }),
@@ -1011,6 +1017,7 @@ impl Server {
                 }
             }
             "render_view" => self.render(args),
+            "picture_set" => self.picture_set(args),
             "compare_photo" => self.compare_photo(args),
             "check_rules" => {
                 let p = self.project(args)?;
@@ -1282,6 +1289,130 @@ impl Server {
         self.render_scene(&p, w, h, None, args)
     }
 
+    /// The standard picture set (see the tool's description).
+    fn picture_set(&mut self, args: &Value) -> Result<Vec<Value>, String> {
+        let p = self.project(args)?;
+        let (m, built) = self.custom_scene(&p)?;
+        let (spec, _) = self.game_spec(&p, &m, &built);
+        let scene = self.build_scene(&p)?.scene;
+        let pose = scene.default_pose();
+        let world = scene.world_transforms(&pose);
+        // World bounds of one node's own surfaces.
+        let bounds_of = |i: usize| -> Option<(glam::Vec3, glam::Vec3)> {
+            let mut lo = glam::Vec3::splat(f32::MAX);
+            let mut hi = glam::Vec3::splat(f32::MIN);
+            for s in &scene.nodes[i].surfaces {
+                for q in &s.mesh.positions {
+                    let w = world[i].transform_point3(glam::Vec3::from(*q));
+                    lo = lo.min(w);
+                    hi = hi.max(w);
+                }
+            }
+            (lo.x <= hi.x).then_some((lo, hi))
+        };
+        let mut views: Vec<(&str, Value)> = vec![
+            (
+                "front_three_quarter",
+                json!({ "yaw_deg": 35, "pitch_deg": 14, "zoom": 1.5 }),
+            ),
+            (
+                "rear_three_quarter",
+                json!({ "yaw_deg": 215, "pitch_deg": 16, "zoom": 1.5 }),
+            ),
+            (
+                "side",
+                json!({ "yaw_deg": 90, "pitch_deg": 4, "zoom": 1.45 }),
+            ),
+        ];
+        // Working: every arm at the middle of its travel.
+        let mut work = serde_json::Map::new();
+        for j in scene.joints() {
+            if j.kind == vs_scene::JointKind::Angle && j.max > j.min && j.max - j.min < 6.0 {
+                work.insert(j.name.clone(), json!(((j.min + j.max) * 0.5).to_degrees()));
+            }
+        }
+        views.push((
+            "working",
+            json!({ "yaw_deg": 50, "pitch_deg": 18, "zoom": 1.4, "pose": Value::Object(work) }),
+        ));
+        // Cab: the part named for it, else the body the seat is on.
+        let cab = scene
+            .nodes
+            .iter()
+            .position(|n| n.name.to_lowercase().contains("cab") && !n.surfaces.is_empty())
+            .and_then(bounds_of);
+        match (cab, &spec.seat) {
+            (Some((lo, hi)), _) => views.push((
+                "cab",
+                json!({ "target": ((lo + hi) * 0.5).to_array(), "distance": ((hi - lo).length() * 1.6).max(1.2),
+                        "yaw_deg": 30, "pitch_deg": 12 }),
+            )),
+            // No part named for it: around the seat.
+            (None, Some(seat)) => {
+                let c = seat.point.map(|x| x as f32);
+                views.push((
+                    "cab",
+                    json!({ "target": [c[0], c[1], c[2] + 0.35], "distance": 3.4, "yaw_deg": 30, "pitch_deg": 14 }),
+                ));
+            }
+            _ => {}
+        }
+        if let Some(seat) = &spec.seat {
+            let c = seat.camera.map(|x| x as f32);
+            views.push((
+                "operator",
+                json!({ "eye": c, "yaw_deg": 0, "pitch_deg": -10, "fov_deg": 75 }),
+            ));
+        }
+        // The busiest hinge: most part origins close by.
+        let origin = |i: usize| world[i].transform_point3(glam::Vec3::ZERO);
+        let busiest = scene
+            .joints()
+            .into_iter()
+            .filter(|j| j.kind == vs_scene::JointKind::Angle)
+            .map(|j| {
+                let o = origin(j.node);
+                let n = (0..scene.nodes.len())
+                    .filter(|&k| origin(k).distance(o) < 0.6)
+                    .count();
+                (n, o, j.name)
+            })
+            .max_by_key(|x| x.0);
+        if let Some((_, o, name)) = busiest {
+            views.push((
+                "detail_busiest_joint",
+                json!({ "target": o.to_array(), "distance": 1.6, "yaw_deg": 60, "pitch_deg": 20, "joint": name }),
+            ));
+        }
+        let dir = p
+            .path
+            .join("exports")
+            .join(format!("{}_source", spec.id))
+            .join("pictures");
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let (w, h) = (1920u32, 1080u32);
+        let mut out = Vec::new();
+        let mut names = Vec::new();
+        for (name, mut a) in views {
+            a["project"] = args["project"].clone();
+            let (rgba, _) = self.render_rgba(&p, w, h, None, &a)?;
+            let img = image::RgbaImage::from_raw(w, h, rgba).ok_or("render size")?;
+            let file = dir.join(format!("{name}.png"));
+            img.save(&file).map_err(|e| e.to_string())?;
+            let small =
+                image::imageops::resize(&img, 640, 360, image::imageops::FilterType::Triangle);
+            let mut png = Vec::new();
+            small
+                .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+                .map_err(|e| e.to_string())?;
+            out.push(json!({ "type": "text", "text": name }));
+            out.push(json!({ "type": "image", "data": base64::engine::general_purpose::STANDARD.encode(&png), "mimeType": "image/png" }));
+            names.push(name);
+        }
+        out.push(json!({ "type": "text", "text": format!("{} pictures at 1920x1080 in {}", names.len(), dir.display()) }));
+        Ok(out)
+    }
+
     /// Render with pins shown as markers. `focus`: (part, local point,
     /// distance, yaw, pitch) to look at a spot; otherwise frame the machine
     /// using yaw_deg / pitch_deg / zoom from `args`.
@@ -1377,6 +1508,31 @@ impl Server {
                 }
                 camera.zoom(1.0 / args["zoom"].as_f64().unwrap_or(1.0).max(0.05) as f32);
             }
+        }
+        let v3 = |v: &Value| -> Option<glam::Vec3> {
+            let a = v.as_array()?;
+            Some(glam::Vec3::new(
+                a.first()?.as_f64()? as f32,
+                a.get(1)?.as_f64()? as f32,
+                a.get(2)?.as_f64()? as f32,
+            ))
+        };
+        if let Some(f) = args["fov_deg"].as_f64() {
+            camera.fov = (f as f32).clamp(10.0, 100.0).to_radians();
+        }
+        if let Some(eye) = v3(&args["eye"]) {
+            // Looking out from a point (the operator's eyes): yaw_deg is the
+            // direction looked in (0 = forward, +X), pitch_deg up from level.
+            let a = (args["yaw_deg"].as_f64().unwrap_or(0.0) as f32).to_radians();
+            let b = (args["pitch_deg"].as_f64().unwrap_or(-8.0) as f32).to_radians();
+            let f = glam::Vec3::new(a.cos() * b.cos(), a.sin() * b.cos(), b.sin());
+            camera.distance = 1.0;
+            camera.target = eye + f;
+            camera.yaw = a + std::f32::consts::PI;
+            camera.pitch = -b;
+        } else if let Some(target) = v3(&args["target"]) {
+            camera.target = target;
+            camera.distance = args["distance"].as_f64().unwrap_or(3.0).max(0.2) as f32;
         }
         // Pins as markers, coloured by status.
         let extent = scene
