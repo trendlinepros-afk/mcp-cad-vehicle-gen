@@ -14,7 +14,7 @@ pub mod rules;
 pub mod texture;
 
 /// Physically based material, linear-space colour.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Material {
     /// Slot name, matched to the Unreal material library on export.
     pub name: String,
@@ -41,7 +41,7 @@ pub struct Material {
 }
 
 /// Weathering layer strengths for one material (0 none, 1 normal, up to 3).
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
 pub struct Layers {
     /// Paint chips on edges, through primer to bare steel.
@@ -71,7 +71,9 @@ impl Default for Layers {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Finish {
     #[default]
@@ -120,7 +122,7 @@ fn opaque() -> f32 {
     1.0
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct MeshData {
     pub positions: Vec<[f32; 3]>,
     pub normals: Vec<[f32; 3]>,
@@ -136,7 +138,7 @@ impl MeshData {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Joint {
     Fixed,
@@ -192,7 +194,7 @@ pub enum Joint {
 }
 
 /// A closed loop in a parent frame's XZ plane, at fixed Y (a track's pitch line).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TrackPath {
     /// Loop points (x, z), in travel order.
     pub points: Vec<[f32; 2]>,
@@ -235,7 +237,7 @@ impl TrackPath {
 }
 
 /// One end of a hose: a point on a node, and the direction the hose leaves in.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Anchor {
     pub node: usize,
     pub point: [f32; 3],
@@ -245,7 +247,7 @@ pub struct Anchor {
 /// A flexible hydraulic hose between two moving parts. Its shape is
 /// recomputed for every pose (a smooth curve leaving each end along `dir`),
 /// so it bends with the machine; export writes it as a spline.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Hose {
     pub name: String,
     pub a: Anchor,
@@ -255,7 +257,7 @@ pub struct Hose {
 }
 
 /// A mesh drawn with one material, in its node's frame.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Surface {
     pub material: usize,
     pub mesh: MeshData,
@@ -265,7 +267,7 @@ pub struct Surface {
     pub texture_size: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Node {
     pub name: String,
     /// Parent node index; parents always come before children.
@@ -276,7 +278,7 @@ pub struct Node {
     pub surfaces: Vec<Surface>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Scene {
     pub nodes: Vec<Node>,
     pub materials: Vec<Material>,
@@ -303,7 +305,7 @@ fn working() -> f32 {
 }
 
 /// Where a ray met the machine.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct RayHit {
     pub node: usize,
     pub material: usize,
@@ -315,7 +317,7 @@ pub struct RayHit {
     pub distance: f32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum JointKind {
     /// Radians.
@@ -325,7 +327,7 @@ pub enum JointKind {
 }
 
 /// One movable joint, as listed for sliders and the `motion.set` tool.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct JointInfo {
     pub node: usize,
     pub name: String,

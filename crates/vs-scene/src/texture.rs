@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Finish, Layers, Scene};
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TextureSet {
     /// Where surface patterns come from: the app's own procedural patterns
     /// only (default), or also scanned textures downloaded from the free
@@ -27,7 +27,9 @@ pub struct TextureSet {
     pub notes: String,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum TextureSource {
     /// Only the app's own procedural patterns: nothing downloaded.
@@ -38,7 +40,7 @@ pub enum TextureSource {
 }
 
 /// Overrides for one material slot, matched by name.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct MaterialTexture {
     pub name: String,
     /// sRGB 0-1, as sampled from the photos.
