@@ -39,7 +39,29 @@ fn main() {
         "ok={ok}\n{}",
         r["content"][0]["text"].as_str().unwrap_or("")
     );
-    if ok {
+    if ok && std::env::var("VS_REVIEW").is_ok() {
+        // The review loop's pictures, as an AI gets them, with the time
+        // and size of the answer.
+        let t = std::time::Instant::now();
+        let (_, r) = call(&mut s, "review_machine", json!({ "project": "shot" }));
+        let size = serde_json::to_string(&r).unwrap().len();
+        let mut name = String::new();
+        for c in r["content"].as_array().unwrap() {
+            if let Some(d) = c["data"].as_str() {
+                std::fs::write(
+                    format!("{}_{name}.jpg", a[1]),
+                    base64::engine::general_purpose::STANDARD.decode(d).unwrap(),
+                )
+                .unwrap();
+            } else {
+                name = c["text"].as_str().unwrap_or("").to_string();
+            }
+        }
+        println!(
+            "review_machine: {:.1}s, {size} bytes\n{name}",
+            t.elapsed().as_secs_f32()
+        );
+    } else if ok {
         for (i, v) in views.iter().enumerate() {
             let mut args = v.clone();
             args["project"] = json!("shot");

@@ -1755,15 +1755,22 @@ impl Server {
             .join(format!("{}_source", spec.id))
             .join("pictures");
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let (w, h) = (1920u32, 1080u32);
+        // A review looks at the small copies only: render them at that size.
+        let (w, h) = if review {
+            (768u32, 432u32)
+        } else {
+            (1920u32, 1080u32)
+        };
         let mut out = Vec::new();
         let mut names = Vec::new();
         for (name, mut a) in views {
             a["project"] = args["project"].clone();
             let (rgba, _) = self.render_rgba(&p, w, h, None, &a)?;
             let img = image::RgbaImage::from_raw(w, h, rgba).ok_or("render size")?;
-            let file = dir.join(format!("{name}.png"));
-            img.save(&file).map_err(|e| e.to_string())?;
+            if !review {
+                let file = dir.join(format!("{name}.png"));
+                img.save(&file).map_err(|e| e.to_string())?;
+            }
             // Small JPEGs in the answer: an AI must see them, and a tool
             // result has to stay small.
             let small = image::DynamicImage::ImageRgba8(image::imageops::resize(
@@ -1781,7 +1788,9 @@ impl Server {
             out.push(json!({ "type": "image", "data": base64::engine::general_purpose::STANDARD.encode(&jpg), "mimeType": "image/jpeg" }));
             names.push(name);
         }
-        out.push(json!({ "type": "text", "text": format!("{} pictures at 1920x1080 in {}", names.len(), dir.display()) }));
+        if !review {
+            out.push(json!({ "type": "text", "text": format!("{} pictures at 1920x1080 in {}", names.len(), dir.display()) }));
+        }
         Ok(out)
     }
 
