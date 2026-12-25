@@ -2348,11 +2348,13 @@ real parts have plates, gussets, bosses, bolts, seams, lips and fillets; nothing
 curves exactly: anything curved in the photos (bucket shells, fenders, hoods, cab glass, counterweights) must be curved in \
 the model (plate, smooth extrude, loft, lathe, rounded_box), never facets or boxes. \
 tracks: [{name, parent, rear [x,z], front [x,z], rear_radius, front_radius (pitch line), y, shoe_width, shoe_pitch, \
-grouser_height?, material}]: a chain of shoes round the sprocket and idler that runs with a drive input named after the \
+grouser_height?, style: steel | rubber, material}]: a chain of shoes round the sprocket and idler that runs with a drive input named after the \
 track; sprockets, idlers and rollers you model with spins_with that track. \
 cylinders: [{name, from, from_point, to, to_point, radius, barrel_material, rod_material, fitting_material?}]: barrel and \
 rod on pins between two parts, staying on both pins as the Y-axis hinges between them move (booms, sticks, buckets, loader \
 arms, dump bodies). Model the lugs the pins pass through. \
+A part with no hinge of its own that must move with a linkage takes `follow` in place of a hinge (bucket links: see the \
+pieces' notes under bucket_link). \
 condition: 0 new .. 1 derelict. HARD RULES checked on every save: no part may pass through another at rest or at any \
 hinge limit (hinge ranges stop where parts would meet), no piece inside a part may pass through another piece, and every \
 piece must touch the machine the way the real part is fastened; a model that breaks them is refused with the list to fix.";
