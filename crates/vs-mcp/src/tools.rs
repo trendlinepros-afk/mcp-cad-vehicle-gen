@@ -83,7 +83,7 @@ pub fn list() -> Vec<Value> {
             json!({ "project": p, "params": { "type": "object" } }), &["project", "params"]),
         tool(
             "get_schema",
-            "The full JSON schema of a format, with a worked example: custom_machine (set_custom_machine's machine), part, shape, detail, hinge, game_spec (set_game_spec's game), texture (set_texture). Axes take both forms everywhere: a shape's axis is a letter or three numbers along one axis; a hinge's axis is three numbers or a letter.",
+            "The format of anything you send, with notes and a worked example: custom_machine (read first), pieces (large ready-made pieces: booms, cabs, bodies, tracks...), details (small ready-made details: bolts, hoses, lights...), part, shape, detail, hinge, game_spec, texture.",
             json!({ "of": { "type": "string", "enum": SCHEMAS } }),
             &["of"],
         ),
@@ -135,7 +135,7 @@ pub fn list() -> Vec<Value> {
         ),
         tool(
             "set_custom_machine",
-            &format!("{CUSTOM_MACHINE_DOC}\n\n{}", vs_parts::generators::DOC),
+            "Save the machine's first stage (replaces the project's machine; add the next stages with edit_custom_machine). Metres, X forward, Y left, Z up. machine: {materials: [...], parts: [...], tracks: [...], cylinders: [...]}. A part is {name, parent?, position, rotation_deg, material, hinge?, shape?/shapes?, details: [ready-made pieces and details by kind]}. Before the first call read get_schema of `custom_machine` (format, rules and an example) and of `pieces` (the ready-made pieces). Every save is checked: nothing may pass through anything in any pose, everything is attached; a refusal says what and where.",
             json!({ "project": p, "machine": { "type": "object", "properties": {
                 "materials": { "type": "array" }, "parts": { "type": "array" }, "tracks": { "type": "array" },
                 "cylinders": { "type": "array" }, "condition": { "type": "number" } }, "required": ["materials", "parts"] } }),
@@ -215,7 +215,7 @@ pub fn list() -> Vec<Value> {
         ),
         tool(
             "set_game_spec",
-            GAME_SPEC_DOC,
+            "Save the game block (how the machine drives and works in Dirt Digger): merged into the saved block field by field. Start from get_game_spec's draft; get_schema of `game_spec` has every field with notes and an example; get_class_guide has typical numbers. Never invent a field.",
             json!({ "project": p, "game": { "type": "object" },
                     "replace": { "type": "boolean", "description": "Replace the whole block instead of merging these top-level fields into it." } }),
             &["project", "game"],
@@ -295,27 +295,10 @@ pub fn list() -> Vec<Value> {
 /// take them (definitions at the root of each tool's input schema, where
 /// their references point).
 fn attach_schemas(tools: &mut [Value]) {
-    let full = |s: schemars::Schema| -> (Value, Value) {
-        let mut v = serde_json::to_value(s).unwrap_or_default();
-        let defs = v
-            .as_object_mut()
-            .and_then(|o| o.remove("$defs"))
-            .unwrap_or(json!({}));
-        if let Some(o) = v.as_object_mut() {
-            o.remove("$schema");
-        }
-        (v, defs)
-    };
-    let (machine, mdefs) = full(schemars::schema_for!(CustomMachine));
-    let (game, gdefs) = full(schemars::schema_for!(vs_pack::GameSpec));
     for t in tools.iter_mut() {
         let name = t["name"].as_str().unwrap_or("").to_string();
         let s = &mut t["inputSchema"];
         match name.as_str() {
-            "set_custom_machine" => {
-                s["properties"]["machine"] = machine.clone();
-                s["$defs"] = mdefs.clone();
-            }
             "edit_custom_machine" => {
                 // Same items as set_custom_machine's (its schema has them in
                 // full; get_schema gives each on its own).
@@ -323,15 +306,6 @@ fn attach_schemas(tools: &mut [Value]) {
                     s["properties"][format!("upsert_{k}")] = json!({ "type": "array",
                         "items": { "type": "object", "description": format!("one of set_custom_machine's machine.{k} (get_schema of \"part\" for parts)") } });
                 }
-            }
-            "set_game_spec" => {
-                // Fields are merged into the saved block: none required.
-                let mut g = game.clone();
-                if let Some(o) = g.as_object_mut() {
-                    o.remove("required");
-                }
-                s["properties"]["game"] = g;
-                s["$defs"] = gdefs.clone();
             }
             _ => {}
         }
@@ -1210,8 +1184,18 @@ impl Server {
             "get_schema" => {
                 let of = s(args, "of")?;
                 let (schema, example) = schema_of(of)?;
-                Ok(text(pretty(
-                    &json!({ "schema": schema, "example": example }),
+                if let Some(doc) = schema.as_str() {
+                    return Ok(text(doc));
+                }
+                let notes = match of {
+                    "custom_machine" => CUSTOM_MACHINE_DOC,
+                    "game_spec" => GAME_SPEC_DOC,
+                    _ => "",
+                };
+                Ok(text(format!(
+                    "{notes}\n\nEXAMPLE\n{}\n\nSCHEMA\n{}",
+                    serde_json::to_string(&example).unwrap_or_default(),
+                    serde_json::to_string(&schema).unwrap_or_default()
                 )))
             }
             "next_step" => {
@@ -2222,8 +2206,10 @@ pub fn downscale(bytes: &[u8], max: u32) -> Result<(String, &'static str), Strin
 }
 
 /// How to describe a machine part by part (the set_custom_machine tool).
-pub const SCHEMAS: [&str; 7] = [
+pub const SCHEMAS: [&str; 9] = [
     "custom_machine",
+    "pieces",
+    "details",
     "part",
     "shape",
     "detail",
@@ -2231,6 +2217,9 @@ pub const SCHEMAS: [&str; 7] = [
     "game_spec",
     "texture",
 ];
+
+/// The large ready-made pieces, in words (filled in from each module).
+pub const PIECES_DOC: &str = "PIECES: large ready-made pieces, used like details: in a part's \"details\": [{\"kind\": K, ...settings, \"position\": [x,y,z], \"rotation_deg\": [rx,ry,rz], \"materials\": {role: material}}]. piece_anchors gives the exact points other parts connect to (pins, lugs, mounts) for the settings you chose.";
 
 /// A format's schema (from the types themselves) and an example of it.
 pub fn schema_of(of: &str) -> Result<(Value, Value), String> {
@@ -2262,6 +2251,10 @@ pub fn schema_of(of: &str) -> Result<(Value, Value), String> {
     let to = |s: schemars::Schema| serde_json::to_value(s).unwrap_or_default();
     Ok(match of {
         "custom_machine" => (to(schemars::schema_for!(CustomMachine)), machine),
+        // Ready-made pieces and details are described in words (their
+        // schema is `detail`'s).
+        "pieces" => (json!(PIECES_DOC), Value::Null),
+        "details" => (json!(vs_parts::generators::DOC), Value::Null),
         "part" => (to(schemars::schema_for!(CustomPart)), part),
         "shape" => (to(schemars::schema_for!(Shape)), shape),
         "detail" => (
@@ -2363,6 +2356,10 @@ mod parse_tests {
         use vs_parts::custom::{CustomPart, Hinge, Shape};
         for of in SCHEMAS {
             let (schema, ex) = schema_of(of).unwrap();
+            if matches!(of, "pieces" | "details") {
+                assert!(schema.as_str().is_some_and(|s| s.len() > 100), "{of}");
+                continue;
+            }
             assert!(schema.is_object(), "{of}");
             let r = match of {
                 "custom_machine" => parse_at::<CustomMachine>(&ex, of)
@@ -2382,13 +2379,9 @@ mod parse_tests {
     #[test]
     fn the_tool_list_stays_small_enough_to_send_every_time() {
         let s = serde_json::to_string(&list()).unwrap();
-        assert!(s.len() < 80_000, "tools are {} bytes", s.len());
-        // Full schemas where whole documents go in.
-        let set = list()
-            .into_iter()
-            .find(|t| t["name"] == "set_custom_machine")
-            .unwrap();
-        assert!(set["inputSchema"]["$defs"]["CustomPart"].is_object());
+        // Every message a player sends carries this list: detail belongs
+        // behind get_schema.
+        assert!(s.len() < 30_000, "tools are {} bytes", s.len());
     }
 
     #[test]
