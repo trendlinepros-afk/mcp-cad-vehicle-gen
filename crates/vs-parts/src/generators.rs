@@ -73,6 +73,13 @@ pub enum Detail {
     Fender(crate::pieces_body::Fender),
     DumpBody(crate::pieces_body::DumpBody),
     Tailgate(crate::pieces_body::Tailgate),
+    Boom(crate::pieces_arm::Boom),
+    Stick(crate::pieces_arm::Stick),
+    Bucket(crate::pieces_arm::Bucket),
+    BucketLink(crate::pieces_arm::BucketLink),
+    SwingBracket(crate::pieces_arm::SwingBracket),
+    DozerBlade(crate::pieces_arm::DozerBlade),
+    HoseRun(crate::pieces_arm::HoseRun),
 }
 
 #[derive(
@@ -690,6 +697,13 @@ impl Detail {
             Detail::Fender(_) => "fender",
             Detail::DumpBody(_) => "dump_body",
             Detail::Tailgate(_) => "tailgate",
+            Detail::Boom(_) => "boom",
+            Detail::Stick(_) => "stick",
+            Detail::Bucket(_) => "bucket",
+            Detail::BucketLink(_) => "bucket_link",
+            Detail::SwingBracket(_) => "swing_bracket",
+            Detail::DozerBlade(_) => "dozer_blade",
+            Detail::HoseRun(_) => "hose_run",
         }
     }
 
@@ -744,6 +758,12 @@ impl Detail {
             Detail::Fender(_) => &["paint", "stay", "rubber"],
             Detail::DumpBody(_) => &["paint", "metal"],
             Detail::Tailgate(_) => &["paint", "metal"],
+            Detail::Boom(_) | Detail::Stick(_) => &["body", "pin", "fitting"],
+            Detail::Bucket(_) => &["body", "edge", "teeth", "pin", "bolt"],
+            Detail::BucketLink(_) => &["body", "pin"],
+            Detail::SwingBracket(_) => &["body", "pin", "fitting"],
+            Detail::DozerBlade(_) => &["body", "edge", "bolt", "pin"],
+            Detail::HoseRun(_) => &["hose", "clamp", "metal"],
         }
     }
 
@@ -936,6 +956,13 @@ impl Detail {
             Detail::Fender(p) => p.check(),
             Detail::DumpBody(p) => p.check(),
             Detail::Tailgate(p) => p.check(),
+            Detail::Boom(b) => b.check(),
+            Detail::Stick(b) => b.check(),
+            Detail::Bucket(b) => b.check(),
+            Detail::BucketLink(b) => b.check(),
+            Detail::SwingBracket(b) => b.check(),
+            Detail::DozerBlade(b) => b.check(),
+            Detail::HoseRun(b) => b.check(),
         }
     }
 }
@@ -996,6 +1023,13 @@ pub fn expand(d: &Detail) -> Result<Vec<(String, MeshData)>, String> {
         Detail::Fender(p) => return Ok(crate::pieces_body::fender(p)),
         Detail::DumpBody(p) => return Ok(crate::pieces_body::dump_body(p)),
         Detail::Tailgate(p) => return Ok(crate::pieces_body::tailgate(p)),
+        Detail::Boom(b) => crate::pieces_arm::boom(b, &mut o)?,
+        Detail::Stick(b) => crate::pieces_arm::stick(b, &mut o)?,
+        Detail::Bucket(b) => crate::pieces_arm::bucket(b, &mut o)?,
+        Detail::BucketLink(b) => crate::pieces_arm::bucket_link(b, &mut o)?,
+        Detail::SwingBracket(b) => crate::pieces_arm::swing_bracket(b, &mut o)?,
+        Detail::DozerBlade(b) => crate::pieces_arm::dozer_blade(b, &mut o)?,
+        Detail::HoseRun(b) => crate::pieces_arm::hose_run(b, &mut o)?,
     }
     Ok(o.0)
 }
@@ -1004,10 +1038,10 @@ pub fn expand(d: &Detail) -> Result<Vec<(String, MeshData)>, String> {
 // Mesh helpers
 
 #[derive(Default)]
-struct Out(Vec<(String, MeshData)>);
+pub(crate) struct Out(pub(crate) Vec<(String, MeshData)>);
 
 impl Out {
-    fn add(&mut self, role: &str, m: MeshData) {
+    pub(crate) fn add(&mut self, role: &str, m: MeshData) {
         match self.0.iter_mut().find(|(r, _)| r == role) {
             Some((_, acc)) => merge(acc, m),
             None => self.0.push((role.to_string(), m)),
@@ -1015,7 +1049,7 @@ impl Out {
     }
 }
 
-fn v3(p: [f64; 3]) -> Vec3 {
+pub(crate) fn v3(p: [f64; 3]) -> Vec3 {
     Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32)
 }
 
@@ -1333,7 +1367,7 @@ pub(crate) fn ring(r0: f32, r1: f32, z0: f32, z1: f32, segs: usize) -> MeshData 
 }
 
 /// Parallel-transported frames (tangent, normal, binormal) along a path.
-fn frames(path: &[Vec3]) -> Vec<(Vec3, Vec3, Vec3)> {
+pub(crate) fn frames(path: &[Vec3]) -> Vec<(Vec3, Vec3, Vec3)> {
     let n = path.len();
     let tangent =
         |i: usize| (path[(i + 1).min(n - 1)] - path[i.saturating_sub(1)]).normalize_or(Vec3::Z);
@@ -1446,7 +1480,7 @@ pub(crate) fn hollow_sweep(path: &[Vec3], ro: f32, ri: f32, segs: usize) -> Mesh
 }
 
 /// Why a path couldn't be rounded.
-enum FilletErr {
+pub(crate) enum FilletErr {
     /// The first (false) or last (true) segment is shorter than what must
     /// stay straight there.
     EndTooShort(bool),
@@ -1459,7 +1493,7 @@ enum FilletErr {
 /// fits (corners share each segment in proportion to how sharp they are),
 /// keeping `keep` straight at each end. Fails when an arc would be tighter
 /// than `r_min`.
-fn fillet(pts: &[Vec3], r_min: f32, keep: [f32; 2]) -> Result<Vec<Vec3>, FilletErr> {
+pub(crate) fn fillet(pts: &[Vec3], r_min: f32, keep: [f32; 2]) -> Result<Vec<Vec3>, FilletErr> {
     let mut p: Vec<Vec3> = Vec::new();
     let mut origin: Vec<usize> = Vec::new();
     for (i, &q) in pts.iter().enumerate() {
@@ -1543,7 +1577,7 @@ fn fillet(pts: &[Vec3], r_min: f32, keep: [f32; 2]) -> Result<Vec<Vec3>, FilletE
 }
 
 /// Point and tangent at arc length `s` along a polyline.
-fn at_length(path: &[Vec3], s: f32) -> (Vec3, Vec3) {
+pub(crate) fn at_length(path: &[Vec3], s: f32) -> (Vec3, Vec3) {
     let mut acc = 0.0;
     for w in path.windows(2) {
         let l = w[0].distance(w[1]);
@@ -1560,7 +1594,7 @@ fn at_length(path: &[Vec3], s: f32) -> (Vec3, Vec3) {
     )
 }
 
-fn path_len(path: &[Vec3]) -> f32 {
+pub(crate) fn path_len(path: &[Vec3]) -> f32 {
     path.windows(2).map(|w| w[0].distance(w[1])).sum()
 }
 
@@ -1726,7 +1760,7 @@ fn bolts(b: &Bolts, o: &mut Out) {
 
 /// A crimped hose fitting at the origin along +Z: hex nut seated into the
 /// port, then the ferrule. Returns the mesh and where the hose may start.
-fn hose_fitting(d: f32) -> MeshData {
+pub(crate) fn hose_fitting(d: f32) -> MeshData {
     let mut m = hex(1.5 * d, -0.004, 0.75 * d, 0.0, 0.1 * d);
     let (z0, z1) = (0.6 * d, 2.45 * d);
     let mut p = vec![(0.0, z0), (0.6 * d, z0), (0.66 * d, z0 + 0.06 * d)];
