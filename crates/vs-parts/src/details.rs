@@ -5,7 +5,7 @@
 use vs_kernel::Kernel;
 use vs_scene::{Anchor, Hose, Joint};
 
-use crate::builder::{ball, block, block_at, pin_y, rod_x, tube, BuildResult, Ctx, NodeBuilder};
+use crate::builder::{ball, block, block_at, tube, BuildResult, Ctx, NodeBuilder};
 
 /// Standard handrail: 42 mm tube, posts at every point, top rail at 1.0 m
 /// and a knee rail at 0.5 m.
@@ -470,16 +470,11 @@ pub fn hydraulic_cylinder<K: Kernel>(
         },
     );
     let bm = spec.barrel_material;
-    // Base eye (boss across the pin), base cap, tube, head gland.
-    barrel.add(bm, pin_y(k, 0.0, 0.0, -r * 0.85, r * 1.7, r * 1.05)?);
-    barrel.add(
-        spec.fitting_material,
-        // Base pin long enough to pass through both mounting lugs.
-        pin_y(k, 0.0, 0.0, -r * 1.62, r * 3.24, r * 0.42)?,
-    );
-    barrel.add(bm, rod_x(k, r * 0.6, 0.0, r * 0.9, r * 1.08)?);
-    barrel.add(bm, rod_x(k, r * 1.4, 0.0, barrel_len - r * 1.4, r)?);
-    barrel.add(bm, rod_x(k, barrel_len - r * 1.1, 0.0, r * 1.1, r * 1.12)?);
+    // Base eye (boss across the pin), base cap, tube, head gland: turned
+    // meshes, so they are round at any size.
+    let (body, base_pin) = crate::pieces_arm::cylinder_barrel(r as f32, barrel_len as f32);
+    barrel.add_mesh(bm, body);
+    barrel.add_mesh(spec.fitting_material, base_pin);
     // Ports on top (+Z). The head-end port is piped back along the barrel
     // in a rigid tube, so both hoses connect at the base end like on the
     // real machine.
@@ -544,15 +539,10 @@ pub fn hydraulic_cylinder<K: Kernel>(
             point: to_f32(spec.a.1),
         },
     );
-    rod.add(bm, pin_y(k, 0.0, 0.0, -rr * 1.3, rr * 2.6, rr * 1.55)?);
-    rod.add(
-        spec.fitting_material,
-        pin_y(k, 0.0, 0.0, -rr * 1.6, rr * 3.2, rr * 0.6)?,
-    );
-    rod.add(
-        spec.rod_material,
-        rod_x(k, rr * 1.2, 0.0, rod_len - rr * 1.2, rr)?,
-    );
+    let (eye, rod_pin, shaft) = crate::pieces_arm::cylinder_rod(rr as f32, rod_len as f32);
+    rod.add_mesh(bm, eye);
+    rod.add_mesh(spec.fitting_material, rod_pin);
+    rod.add_mesh(spec.rod_material, shaft);
     let (neck, nipple) = crate::generators::cylinder_rod_extras(rr as f32);
     rod.add_mesh(bm, neck);
     rod.add_mesh(spec.fitting_material, nipple);
