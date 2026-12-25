@@ -26,6 +26,26 @@ impl Report {
     pub fn pass(&self) -> bool {
         self.errors.is_empty()
     }
+
+    /// The lines `python3 check_pack.py <path>` prints for the same pack (the Python prints warnings and notes as
+    /// it meets them; here they come grouped, so compare the two sorted).
+    pub fn as_python(&self, path: &str) -> String {
+        let mut out = String::new();
+        for w in &self.warnings {
+            out += &format!("WARNING {w}\n");
+        }
+        for n in &self.notes {
+            out += &format!("NOTE {n}\n");
+        }
+        if !self.summary.is_empty() {
+            out += &format!("{}\n", self.summary);
+        }
+        out += &format!("{path}: {}\n", if self.pass() { "PASS" } else { "FAIL" });
+        for e in &self.errors {
+            out += &format!("  - {e}\n");
+        }
+        out
+    }
 }
 
 /// Check a pack's zip bytes.
@@ -74,6 +94,10 @@ const MAX_TEXT: usize = 1024 * 1024;
 const MAX_BODIES: usize = 24;
 const MAX_TRIS: i64 = 300_000;
 const MAX_WHEELS: usize = 16;
+/// A drawn track: shoes a side, triangles a shoe.
+const MIN_LINKS: i64 = 12;
+const MAX_LINKS: i64 = 120;
+const MAX_LINK_TRIS: i64 = 600;
 const MAX_NODES: usize = 4096;
 const MAX_MESHES: usize = 1024;
 const MAX_EXTENT_M: f64 = 25.0;
@@ -795,6 +819,63 @@ fn text_ok_str(s: &str, most: usize) -> Option<String> {
 fn text_ok(s: &J, most: usize) -> Option<String> {
     match s.s() {
         Some(t) => text_ok_str(t, most),
+        None => Some("isn't text: write it in quotes".into()),
+    }
+}
+
+fn name_res() -> &'static (regex::Regex, regex::Regex, regex::Regex) {
+    static RE: std::sync::OnceLock<(regex::Regex, regex::Regex, regex::Regex)> =
+        std::sync::OnceLock::new();
+    RE.get_or_init(|| {
+        let cur = r"[$\x{a2}-\x{a5}\x{20a0}-\x{20cf}]";
+        (
+            regex::Regex::new(r"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]").unwrap(),
+            regex::Regex::new(r"(?i)\bon sale ?\(").unwrap(),
+            regex::Regex::new(&format!(
+                r"(?i){cur}\s*\d|\d\s*{cur}|\d\s*(?:usd|eur|gbp|dollars?|euros?|bucks)\b|\b(?:usd|eur|gbp)\s*\d|\bnormally\s*\d"
+            ))
+            .unwrap(),
+        )
+    })
+}
+
+/// A pack's or a machine's name: the text rule, and nothing that reads like the dealer's own words (the name goes
+/// into lists, the catalog and the wallet's purchase line). Full-width and look-alike forms count as the plain ones.
+fn check_name_str(s: &str, most: usize) -> Option<String> {
+    if let Some(why) = text_ok_str(s, most) {
+        return Some(why);
+    }
+    let (odd, sale, money) = name_res();
+    let nfkc = icu_normalizer::ComposingNormalizerBorrowed::new_nfkc();
+    let plain = nfkc
+        .normalize(s)
+        .split(|c: char| c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c))
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    if odd.is_match(s) {
+        return Some(
+            "has control, invisible or direction characters in it: type it again in plain text"
+                .into(),
+        );
+    }
+    if plain.contains('[') || plain.contains(']') {
+        return Some("has square brackets in it: take them out, or use round ones".into());
+    }
+    if sale.is_match(&plain) {
+        return Some(
+            "has \"on sale (\" in it: take it out (the dealer writes sales itself)".into(),
+        );
+    }
+    if money.is_match(&plain) {
+        return Some("has a price in it: take it out (prices are set on zirtola.com)".into());
+    }
+    None
+}
+
+fn check_name(s: &J, most: usize) -> Option<String> {
+    match s.s() {
+        Some(t) => check_name_str(t, most),
         None => Some("isn't text: write it in quotes".into()),
     }
 }
@@ -1897,8 +1978,8 @@ fn check_manifest(man: &J, bad: &mut Vec<String>) {
     }
     let name = man.g("name");
     let why = match name.s() {
-        Some(t) => text_ok_str(py_strip(t), 60),
-        None => text_ok(name, 60),
+        Some(t) => check_name_str(py_strip(t), 60),
+        None => check_name(name, 60),
     };
     if why.is_some() || name.s().is_some_and(|t| py_strip(t).is_empty()) {
         bad.push(format!(
@@ -2119,12 +2200,6 @@ fn check_hitch_and_bed(
     }
     if !bd.is_obj() {
         ck.bad.push(format!("{wh}: \"bed\" must be an object"));
-        return;
-    }
-    if !(kind.eq_str("wheeled") || kind.eq_str("trailer")) {
-        ck.warn.push(format!(
-            "{wh}: \"bed\" is for a wheeled machine or a trailer; it's ignored here"
-        ));
         return;
     }
     let bw = format!("{wh} bed");
@@ -2555,6 +2630,9 @@ fn check_sheet(root: &str, sn: &str, files: &Files, man: &J, ck: &mut Ck) -> Res
         }
     };
     let kind = s.g("kind");
+    if kind.eq_str("equipment") {
+        return check_equipment(root, s, &mid, files, man, wh, ck);
+    }
     let kind_s = kind.s().unwrap_or("");
     let kind_valid = matches!(
         kind.s(),
@@ -2562,7 +2640,7 @@ fn check_sheet(root: &str, sn: &str, files: &Files, man: &J, ck: &mut Ck) -> Res
     );
     if !kind_valid {
         ck.bad.push(format!(
-            "{wh}: \"kind\" must be \"wheeled\", \"tracked\", \"attachment\" or \"trailer\""
+            "{wh}: \"kind\" must be \"wheeled\", \"tracked\", \"trailer\", \"attachment\" or \"equipment\""
         ));
     } else if kind_s == "trailer" {
         ck.note.push(format!(
@@ -2589,7 +2667,7 @@ fn check_sheet(root: &str, sn: &str, files: &Files, man: &J, ck: &mut Ck) -> Res
         ));
     }
     let midj = J::Str(mid.clone());
-    if let Some(why) = text_ok(s.g_or("name", &midj), 80) {
+    if let Some(why) = check_name(s.g_or("name", &midj), 60) {
         ck.bad.push(format!("{wh}: \"name\" {why}"));
     }
     if kind_s == "attachment" {
@@ -3198,6 +3276,69 @@ fn check_sheet(root: &str, sn: &str, files: &Files, man: &J, ck: &mut Ck) -> Res
                 "{tw}: \"speeds_kmh\" is a list of speeds over 0 and up to 60 km/h"
             ));
         }
+        // what's drawn of them: a shoe, the wheels that turn
+        let drawn_body = |key: &str, b: &J, bad: &mut Vec<String>| -> bool {
+            if b.s().is_some_and(|n| {
+                drawn.contains(n) && bodies_j.g(n).is_obj() && bodies_j.g(n).g("parent").truthy()
+            }) {
+                return true;
+            }
+            bad.push(format!(
+                "{tw}: \"{key}\" must name a body marked \"drawn\": true with a \"parent\" (\"{}\")",
+                py_str(b)
+            ));
+            false
+        };
+        if let Some(lm) = tr.get("link_mesh") {
+            if drawn_body("link_mesh", lm, &mut ck.bad) {
+                // (the last node of a name, as Python's dict keeps it)
+                let at = nodes.iter().rposition(|n| py_eq(n.g("name"), lm));
+                let t = match at {
+                    Some(i) => shoe_tris(&g, nodes, bodies_j, i, 0),
+                    None => 0,
+                };
+                if t > MAX_LINK_TRIS {
+                    ck.bad.push(format!(
+                        "{tw}: the link \"{}\" has {t} triangles (at most {MAX_LINK_TRIS}: it's drawn up to {} times): use fewer",
+                        py_str(lm),
+                        2 * MAX_LINKS
+                    ));
+                }
+            }
+        }
+        if tr
+            .get("default_shoe")
+            .is_some_and(|d| !matches!(d, J::Bool(_)))
+        {
+            ck.bad
+                .push(format!("{tw}: \"default_shoe\" is true or false"));
+        }
+        if let Some(n) = tr.get("link_count") {
+            if !n.num().is_some_and(|n| {
+                n == n.trunc() && (MIN_LINKS as f64..=MAX_LINKS as f64).contains(&n)
+            }) {
+                ck.bad.push(format!(
+                    "{tw}: \"link_count\" is a whole number of links a side, {MIN_LINKS} to {MAX_LINKS}"
+                ));
+            }
+        }
+        if tr.has("link_mesh") {
+            num(tr, "pitch", 0.02, 1.0, &tw, &mut ck.bad, false);
+        }
+        for key in ["sprocket", "idler", "rollers"] {
+            if let Some(l) = tr.get(key) {
+                match l.arr() {
+                    Some(a) if !a.is_empty() => {
+                        for b in a {
+                            drawn_body(key, b, &mut ck.bad);
+                        }
+                    }
+                    _ => ck.bad.push(format!(
+                        "{tw}: \"{key}\" is a list of bodies marked \"drawn\""
+                    )),
+                }
+            }
+        }
     } else if kind_s == "tracked" {
         ck.bad
             .push(format!("{wh}: a tracked machine needs \"tracks\""));
@@ -3667,6 +3808,649 @@ fn check(bytes: &[u8], ck: &mut Ck) -> Result<(), Refuse> {
     Ok(())
 }
 
+// ------------------------------------------------------------------------------------------------------------ drawn tracks
+
+/// A node's triangles as Python's `tri_count` (0 where the Python would stop on a bad file: glb_check has passed).
+fn tri_count(g: &J, n: &J) -> i64 {
+    let acc = g.g("accessors").arr().unwrap_or_default();
+    let Some(mesh) = n
+        .g("mesh")
+        .pyint()
+        .and_then(|k| g.g("meshes").arr().unwrap_or_default().get(k as usize))
+    else {
+        return 0;
+    };
+    let mut t = 0;
+    for p in mesh.g("primitives").arr().unwrap_or_default() {
+        let k = if p.has("indices") {
+            p.g("indices")
+        } else {
+            p.g("attributes").g("POSITION")
+        };
+        if let Some(a) = k.pyint().and_then(|k| acc.get(k as usize)) {
+            t += a.g("count").pyint().unwrap_or(0).div_euclid(3);
+        }
+    }
+    t
+}
+
+/// A shoe's triangles: its node's and what hangs under it, other bodies and collision left out.
+fn shoe_tris(g: &J, nodes: &[J], bodies: &J, i: usize, depth: usize) -> i64 {
+    let n = &nodes[i];
+    let mut t = if n.has("mesh") { tri_count(g, n) } else { 0 };
+    if depth > MAX_NODES {
+        return t;
+    }
+    for c in n.g("children").arr().unwrap_or_default() {
+        let Some(c) = c.pyint().filter(|c| (0..nodes.len() as i64).contains(c)) else {
+            continue;
+        };
+        let nm = nodes[c as usize].g("name");
+        if !in_keys(bodies, nm) && !nm.s().is_some_and(|s| s.starts_with("UCX_")) {
+            t += shoe_tris(g, nodes, bodies, c as usize, depth + 1);
+        }
+    }
+    t
+}
+
+// ------------------------------------------------------------------------------------------------------------ equipment looks
+
+/// The game's own things a pack may give a look ("kind": "equipment"): parts and places, cm, x forward, y right,
+/// z up (the table check_pack.py carries, from the game's part sources).
+const EQUIPMENT_BASES: &str = include_str!("equipment_bases.json");
+const EQ_LODS_OVER: i64 = 5000;
+const EQ_MATERIALS: usize = 24;
+const EQ_PART_MATERIALS: usize = 16;
+const EQ_WORD: usize = 64;
+
+fn eq_world(nodes: &[J], parent: &[i64]) -> Vec<M4> {
+    let mut world: Vec<Option<M4>> = vec![None; nodes.len()];
+    for i in 0..nodes.len() {
+        let mut chain = Vec::new();
+        let mut j = i as i64;
+        while j != -1 && world[j as usize].is_none() {
+            chain.push(j as usize);
+            j = parent[j as usize];
+        }
+        for &k in chain.iter().rev() {
+            let n = &nodes[k];
+            let mx = n
+                .g("matrix")
+                .arr()
+                .filter(|a| a.len() == 16)
+                .and_then(|a| a.iter().map(|v| v.num()).collect::<Option<Vec<f64>>>());
+            let m = match mx {
+                Some(mx) => {
+                    let mut m = [[0.0; 4]; 4];
+                    for (r, row) in m.iter_mut().enumerate() {
+                        for (c, v) in row.iter_mut().enumerate() {
+                            *v = mx[c * 4 + r];
+                        }
+                    }
+                    m
+                }
+                None => trs(n),
+            };
+            world[k] = Some(if parent[k] == -1 {
+                m
+            } else {
+                mul(world[parent[k] as usize].as_ref().unwrap_or(&m), &m)
+            });
+        }
+    }
+    world
+        .into_iter()
+        .map(|m| m.unwrap_or([[0.0; 4]; 4]))
+        .collect()
+}
+
+type V3 = [f64; 3];
+/// A part's node: its place and its three axes made square, its scale left out.
+type EqFrame = (V3, V3, V3, V3);
+
+fn eq_frame(m: &M4) -> EqFrame {
+    let unit = |v: V3| -> Option<V3> {
+        let ln = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        (ln > 1e-8).then(|| [v[0] / ln, v[1] / ln, v[2] / ln])
+    };
+    let cr = |a: V3, b: V3| -> V3 {
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
+    };
+    let col = |c: usize| [m[0][c], m[1][c], m[2][c]];
+    let x = unit(col(0)).unwrap_or([1.0, 0.0, 0.0]);
+    let y = unit(col(1)).unwrap_or([0.0, 1.0, 0.0]);
+    let z = unit(cr(x, y))
+        .or_else(|| unit(cr(x, [0.0, 1.0, 0.0])))
+        .or_else(|| unit(cr(x, [0.0, 0.0, 1.0])))
+        .unwrap_or([0.0, 0.0, 1.0]);
+    (col(3), x, cr(z, x), z)
+}
+
+/// A glTF world point in a part's frame, in the game's axes and cm.
+fn eq_local(f: &EqFrame, p: V3) -> V3 {
+    let d = [p[0] - f.0[0], p[1] - f.0[1], p[2] - f.0[2]];
+    let dot = |a: &V3| d[0] * a[0] + d[1] * a[1] + d[2] * a[2];
+    let (gx, gy, gz) = (dot(&f.1), dot(&f.2), dot(&f.3));
+    [100.0 * gz, -100.0 * gx, 100.0 * gy]
+}
+
+/// A JSON value with its keys sorted (for telling materials apart).
+fn canon(j: &J) -> String {
+    match j {
+        J::Obj(o) => {
+            let mut kv: Vec<String> = o
+                .iter()
+                .map(|(k, v)| format!("{}: {}", py_repr_str(k), canon(v)))
+                .collect();
+            kv.sort();
+            format!("{{{}}}", kv.join(", "))
+        }
+        J::Arr(a) => format!("[{}]", a.iter().map(canon).collect::<Vec<_>>().join(", ")),
+        other => py_repr(other),
+    }
+}
+
+struct EqDrawn {
+    lo: V3,
+    hi: V3,
+    tris: i64,
+    mats: HashSet<String>,
+}
+
+/// The box, triangles and materials of a node and what hangs under it, up to the next part.
+fn eq_drawn(
+    g: &J,
+    bin: &[u8],
+    nodes: &[J],
+    world: &[M4],
+    start: usize,
+    stop: &HashSet<usize>,
+    frame: &EqFrame,
+) -> Result<EqDrawn, Refuse> {
+    let mut d = EqDrawn {
+        lo: [f64::INFINITY; 3],
+        hi: [f64::NEG_INFINITY; 3],
+        tris: 0,
+        mats: HashSet::new(),
+    };
+    let acc = g.g("accessors").arr().unwrap_or_default();
+    let views = g.g("bufferViews").arr().unwrap_or_default();
+    let mt = g.g("materials").arr();
+    let mut stack = vec![start];
+    let mut seen = 0usize;
+    while let Some(i) = stack.pop() {
+        seen += 1;
+        if seen > 4 * MAX_NODES {
+            break;
+        }
+        let n = &nodes[i];
+        let nm = n.g("name").s().unwrap_or("");
+        if n.has("mesh") && !nm.starts_with("UCX_") && !PLACES.iter().any(|p| nm.starts_with(p)) {
+            d.tris += tri_count(g, n);
+            let m = &world[i];
+            let mesh = n
+                .g("mesh")
+                .pyint()
+                .and_then(|k| g.g("meshes").arr().unwrap_or_default().get(k as usize));
+            for p in mesh
+                .map(|m| m.g("primitives").arr().unwrap_or_default())
+                .unwrap_or_default()
+            {
+                let mat = p
+                    .g("material")
+                    .pyint()
+                    .filter(|k| *k >= 0)
+                    .and_then(|k| mt.and_then(|mt| mt.get(k as usize)))
+                    .filter(|m| m.is_obj());
+                d.mats.insert(match mat {
+                    Some(m) => canon(&J::Obj(
+                        m.obj()
+                            .unwrap_or_default()
+                            .iter()
+                            .filter(|(q, _)| q == "name" || q == "pbrMetallicRoughness")
+                            .cloned()
+                            .collect(),
+                    )),
+                    None => String::new(),
+                });
+                let Some(a) = p
+                    .g("attributes")
+                    .g("POSITION")
+                    .pyint()
+                    .and_then(|k| acc.get(k as usize))
+                else {
+                    continue;
+                };
+                let Some(view) = a
+                    .g("bufferView")
+                    .pyint()
+                    .and_then(|k| views.get(k as usize))
+                else {
+                    continue;
+                };
+                if a.g("componentType").eqnum() != Some(5126.0) || !a.g("type").eq_str("VEC3") {
+                    continue;
+                }
+                let stride = match view.g("byteStride").pyint() {
+                    Some(s) if s != 0 => s,
+                    _ => 12,
+                };
+                let at = view.g("byteOffset").pyint().unwrap_or(0)
+                    + a.g("byteOffset").pyint().unwrap_or(0);
+                let count = a.g("count").pyint().unwrap_or(0);
+                if stride < 12
+                    || at < 0
+                    || (count > 0 && at + stride * (count - 1) + 12 > bin.len() as i64)
+                {
+                    return Err("a mesh's points reach past the file's data: export it again as glTF Binary (.glb)".into());
+                }
+                for q in 0..count.max(0) {
+                    let o = (at + stride * q) as usize;
+                    let f = |k: usize| {
+                        f32::from_le_bytes(bin[o + 4 * k..o + 4 * k + 4].try_into().unwrap()) as f64
+                    };
+                    let (x, y, z) = (f(0), f(1), f(2));
+                    if !(x.is_finite() && y.is_finite() && z.is_finite()) {
+                        return Err("a mesh has a point that isn't a number: export it again as glTF Binary (.glb)".into());
+                    }
+                    let w = eq_local(
+                        frame,
+                        [
+                            m[0][0] * x + m[0][1] * y + m[0][2] * z + m[0][3],
+                            m[1][0] * x + m[1][1] * y + m[1][2] * z + m[1][3],
+                            m[2][0] * x + m[2][1] * y + m[2][2] * z + m[2][3],
+                        ],
+                    );
+                    for (r, v) in w.iter().enumerate() {
+                        d.lo[r] = d.lo[r].min(*v);
+                        d.hi[r] = d.hi[r].max(*v);
+                    }
+                }
+            }
+        }
+        for c in n.g("children").arr().unwrap_or_default() {
+            if let Some(c) = c.pyint().filter(|c| (0..nodes.len() as i64).contains(c)) {
+                if !stop.contains(&(c as usize)) {
+                    stack.push(c as usize);
+                }
+            }
+        }
+    }
+    Ok(d)
+}
+
+/// A look for one of the game's own things, as the game checks it.
+fn check_equipment(
+    root: &str,
+    s: &J,
+    mid: &str,
+    files: &Files,
+    man: &J,
+    wh: &str,
+    ck: &mut Ck,
+) -> Result<(), Refuse> {
+    let bases = Parser {
+        b: EQUIPMENT_BASES.as_bytes(),
+        src: EQUIPMENT_BASES,
+    }
+    .parse()
+    .expect("the equipment table");
+    // (one behind a switch of the game's that's off as it ships isn't offered)
+    let offered: Vec<&J> = bases
+        .arr()
+        .unwrap_or_default()
+        .iter()
+        .filter(|b| !b.g("switch").truthy())
+        .collect();
+    let Some(base) = offered
+        .iter()
+        .find(|b| s.g("base").s().is_some() && py_eq(b.g("id"), s.g("base")))
+    else {
+        ck.bad.push(format!(
+            "{wh}: \"base\" must be the game's own thing this look is for: {}",
+            offered
+                .iter()
+                .map(|b| format!("{} ({})", py_str(b.g("id")), py_str(b.g("name"))))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+        return Ok(());
+    };
+    let base_name = py_str(base.g("name"));
+    let midj = J::Str(mid.to_string());
+    if let Some(why) = check_name(s.g_or("name", &midj), 60) {
+        ck.bad.push(format!("{wh}: \"name\" {why}"));
+    }
+    let pid = man.g("id").s().unwrap_or("");
+    let both = pid.chars().count() + mid.chars().count();
+    if both + 2 > EQ_WORD {
+        ck.bad.push(format!(
+            "{wh}: the pack's id and the sheet's id are {both} characters together; for equipment they may be {}: shorten one",
+            EQ_WORD - 2
+        ));
+    }
+    for key in [
+        "machine",
+        "bodies",
+        "pins",
+        "cylinders",
+        "wheels",
+        "tracks",
+        "tool",
+        "fits",
+        "hitch",
+        "fuel_tank_l",
+        "pump_flow",
+    ] {
+        if s.has(key) {
+            ck.warn.push(format!(
+                "{wh}: \"{key}\" is ignored: equipment changes the look only, how it works stays the game's"
+            ));
+        }
+    }
+    num(s, "price", 0.0, 5e6, wh, &mut ck.bad, false);
+    let empty_s = J::Str(String::new());
+    let mesh = match s.g_or("mesh", &empty_s).s() {
+        Some(m) if name_ok(m).is_none() && m.to_lowercase().ends_with(".glb") => m,
+        _ => {
+            return Err(format!(
+                "{wh}: \"mesh\" must name a .glb inside the pack (meshes/<id>.glb)"
+            ))
+        }
+    };
+    let Some(data) = files.get(&format!("{root}{mesh}")) else {
+        return Err(format!(
+            "{wh}: {mesh} isn't in the pack: add it, or fix the name in \"mesh\""
+        ));
+    };
+    let gw = format!("{wh}: {mesh}");
+    let (g, binlen) = glb_parse(data, &gw)?;
+    let parent = glb_check(&g, binlen, &gw, &mut ck.bad)?;
+    let nodes = g.g("nodes").arr().unwrap_or_default();
+    let jl = le32(data, 12) as usize;
+    let bin = data
+        .get(28 + jl..)
+        .map(|b| &b[..binlen.min(b.len())])
+        .unwrap_or(&[]);
+    let mut names: HashMap<&str, usize> = HashMap::new();
+    let mut index: HashMap<&str, usize> = HashMap::new();
+    for (i, n) in nodes.iter().enumerate() {
+        if let Some(nm) = n.g("name").s() {
+            *names.entry(nm).or_insert(0) += 1;
+            index.entry(nm).or_insert(i);
+        }
+    }
+    let total: i64 = nodes
+        .iter()
+        .filter(|n| n.has("mesh"))
+        .map(|n| tri_count(&g, n))
+        .sum();
+    if total > MAX_TRIS {
+        ck.bad.push(format!(
+            "{wh}: {} triangles in the file (at most {}, the lower levels of detail counted): use fewer",
+            commas(total),
+            commas(MAX_TRIS)
+        ));
+    }
+    let parts = match s.g("parts").obj() {
+        Some(p) if !p.is_empty() => p,
+        _ => {
+            return Err(format!(
+                "{wh}: \"parts\" is missing: {{ \"Body\": {{}}, ... }}, each part you draw by the game's name for it"
+            ))
+        }
+    };
+    let node_of = |name: &str, o: &J| -> String {
+        match o.g("node").s() {
+            Some(n) if o.is_obj() && !n.is_empty() => n.to_string(),
+            _ => name.to_string(),
+        }
+    };
+    let lod = |node: &str, k: usize| -> String {
+        if k == 0 {
+            node.to_string()
+        } else {
+            format!("{node}_LOD{k}")
+        }
+    };
+    let stop: HashSet<usize> = parts
+        .iter()
+        .flat_map(|(n, o)| (0..3).map(move |k| (n, o, k)))
+        .filter_map(|(n, o, k)| index.get(lod(&node_of(n, o), k).as_str()).copied())
+        .collect();
+    let world = eq_world(nodes, &parent);
+    let base_parts = base.g("parts").arr().unwrap_or_default();
+    let known = |name: &str| base_parts.iter().find(|p| p.g("name").eq_str(name));
+    let known_names: Vec<String> = base_parts.iter().map(|p| py_str(p.g("name"))).collect();
+    let v3 = |j: &J| -> V3 {
+        let a = j.arr().unwrap_or_default();
+        [0, 1, 2].map(|k| a.get(k).and_then(|v| v.num()).unwrap_or(0.0))
+    };
+    let metres = |p: V3| {
+        format!(
+            "{:.2} forward, {:.2} right, {:.2} up",
+            p[0] / 100.0,
+            p[1] / 100.0,
+            p[2] / 100.0
+        )
+    };
+    let max3 = |v: V3| v[0].max(v[1]).max(v[2]);
+    let mut used: HashSet<String> = HashSet::new();
+    let mut drawn = 0i64;
+    let mut mats: HashSet<String> = HashSet::new();
+    for (name, o) in parts {
+        let pw = format!("{wh} part {name}");
+        let Some(ours) = known(name) else {
+            ck.bad.push(format!(
+                "{pw}: the {base_name} has no part of that name (its parts: {}): use one of those",
+                known_names.join(", ")
+            ));
+            continue;
+        };
+        if !o.is_obj() {
+            ck.bad.push(format!(
+                "{pw}: must be {{ }} or {{ \"node\": \"its node's name\" }}"
+            ));
+            continue;
+        }
+        if o.has("node") && o.g("node").s().is_none() {
+            ck.bad
+                .push(format!("{pw}: \"node\" must be a node's name in quotes"));
+            continue;
+        }
+        let node = node_of(name, o);
+        let Some(&ni) = index.get(node.as_str()) else {
+            ck.bad.push(format!(
+                "{pw}: no node \"{node}\" in {mesh}: use the object's name from the .glb (Blender's outliner)"
+            ));
+            continue;
+        };
+        if names[node.as_str()] > 1 {
+            ck.bad.push(format!(
+                "{pw}: {} nodes in {mesh} are named \"{node}\" (one only): rename the others",
+                names[node.as_str()]
+            ));
+            continue;
+        }
+        if used.contains(&node) {
+            ck.bad.push(format!(
+                "{pw}: node \"{node}\" is another part's already: give each part its own"
+            ));
+            continue;
+        }
+        used.insert(node.clone());
+        let frame = eq_frame(&world[ni]);
+        let d = eq_drawn(&g, bin, nodes, &world, ni, &stop, &frame)?;
+        let (lo, hi, tris) = (d.lo, d.hi, d.tris);
+        if tris == 0 || lo[0] > hi[0] {
+            ck.bad.push(format!(
+                "{pw}: nothing to draw: put a mesh on its node or under it"
+            ));
+            continue;
+        }
+        drawn += tris;
+        if d.mats.len() > EQ_PART_MATERIALS {
+            ck.bad.push(format!(
+                "{pw}: {} materials on one part (at most {EQ_PART_MATERIALS}): join some",
+                d.mats.len()
+            ));
+        }
+        mats.extend(d.mats);
+        let (omin, omax) = (v3(ours.g("min")), v3(ours.g("max")));
+        let size = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
+        let osize = [omax[0] - omin[0], omax[1] - omin[1], omax[2] - omin[2]];
+        let room = (0.15 * max3(osize)).max(8.0);
+        let what = py_str(ours.g("what"));
+        if ours.g("hose").truthy() {
+            if lo[0].abs() > 2.0 || (hi[0] - 100.0).abs() > 2.0 {
+                ck.bad.push(format!(
+                    "{pw}: {what} must run from 0 to 1.00 m forward of its node (it's laid end to end); this one runs from {:.2} to {:.2}",
+                    lo[0] / 100.0,
+                    hi[0] / 100.0
+                ));
+            }
+            if [1, 2]
+                .iter()
+                .any(|&k| size[k] < 0.5 * osize[k] || size[k] > 1.5 * osize[k])
+            {
+                ck.bad.push(format!(
+                    "{pw}: {:.0} by {:.0} cm across; ours is {:.0} by {:.0}, and it may be half to one and a half times that: make it nearer our size",
+                    size[1], size[2], osize[1], osize[2]
+                ));
+            }
+        } else if max3(size) < 0.4 * max3(osize) {
+            ck.bad.push(format!(
+                "{pw}: it's {:.2} m at its longest and ours is {:.2} m so it may not be in metres: fix the scale (in Blender, Ctrl+A > Scale) and export again",
+                max3(size) / 100.0,
+                max3(osize) / 100.0
+            ));
+        } else {
+            for (k, (a, b)) in [("back", "forward"), ("left", "right"), ("down", "up")]
+                .into_iter()
+                .enumerate()
+            {
+                for (over, way) in [(omin[k] - lo[k], a), (hi[k] - omax[k], b)] {
+                    if over > room {
+                        ck.bad.push(format!(
+                            "{pw}: it stands out {over:.0} cm further {way} than ours (at most {room:.0}): make it smaller there (what you bump into stays the game's)"
+                        ));
+                    }
+                }
+            }
+        }
+        let mut above = tris;
+        for k in [1usize, 2] {
+            let ln = lod(&node, k);
+            let Some(&li) = index.get(ln.as_str()) else {
+                if tris > EQ_LODS_OVER {
+                    ck.bad.push(format!(
+                        "{pw}: {} triangles need two lower levels of detail: add nodes \"{}\" and \"{}\" (parts up to {} don't)",
+                        commas(tris),
+                        lod(&node, 1),
+                        lod(&node, 2),
+                        commas(EQ_LODS_OVER)
+                    ));
+                } else if k == 1 && index.contains_key(lod(&node, 2).as_str()) {
+                    ck.bad.push(format!(
+                        "{pw}: \"{}\" without \"{ln}\": add it, or rename the one there",
+                        lod(&node, 2)
+                    ));
+                }
+                break;
+            };
+            if names[ln.as_str()] > 1 {
+                ck.bad.push(format!(
+                    "{pw}: {} nodes in {mesh} are named \"{ln}\" (one only): rename the others",
+                    names[ln.as_str()]
+                ));
+                break;
+            }
+            let d2 = eq_drawn(&g, bin, nodes, &world, li, &stop, &frame)?;
+            if d2.tris == 0 || d2.lo[0] > d2.hi[0] {
+                ck.bad.push(format!(
+                    "{pw}: \"{ln}\" has nothing to draw: put a mesh on it"
+                ));
+                break;
+            }
+            if d2.tris * 10 > above * 7 {
+                ck.bad.push(format!(
+                    "{pw}: \"{ln}\" has {} triangles; the level before it has {}: use at most 70% of that",
+                    commas(d2.tris),
+                    commas(above)
+                ));
+            }
+            let off = (0..3)
+                .map(|r| (d2.lo[r] - lo[r]).abs().max((d2.hi[r] - hi[r]).abs()))
+                .fold(f64::NEG_INFINITY, f64::max);
+            if off > room {
+                ck.bad.push(format!(
+                    "{pw}: \"{ln}\" isn't where \"{node}\" is, or isn't its size ({off:.0} cm off): put it in the same place"
+                ));
+            }
+            mats.extend(d2.mats);
+            above = d2.tris;
+        }
+    }
+    let max_tris = base.g("max_triangles").pyint().unwrap_or(0);
+    if drawn > max_tris {
+        ck.bad.push(format!(
+            "{wh}: {} triangles (a look for the {base_name} may have {}, its lower levels not counted): use fewer",
+            commas(drawn),
+            commas(max_tris)
+        ));
+    }
+    if mats.len() > EQ_MATERIALS {
+        ck.bad.push(format!(
+            "{wh}: {} materials (at most {EQ_MATERIALS}): join some",
+            mats.len()
+        ));
+    }
+    for pt in base.g("points").arr().unwrap_or_default() {
+        // (a part it doesn't draw keeps the game's, places and all)
+        let part = py_str(pt.g("part"));
+        let Some((_, o)) = parts.iter().rev().find(|(n, _)| *n == part) else {
+            continue;
+        };
+        let Some(&ni) = index.get(node_of(&part, o).as_str()) else {
+            continue;
+        };
+        let frame = eq_frame(&world[ni]);
+        let pname = py_str(pt.g("name"));
+        let what = py_str(pt.g("what"));
+        let want = v3(pt.g("at"));
+        let Some(&pi) = index.get(pname.as_str()) else {
+            ck.bad.push(format!(
+                "{wh}: no \"{pname}\" in {mesh} ({what}): add an empty of that name, {} of the {part} part's node (metres)",
+                metres(want)
+            ));
+            continue;
+        };
+        if names[pname.as_str()] > 1 {
+            ck.bad.push(format!(
+                "{wh}: {} nodes in {mesh} are named \"{pname}\" (one only): rename the others",
+                names[pname.as_str()]
+            ));
+            continue;
+        }
+        let m = &world[pi];
+        let at = eq_local(&frame, [m[0][3], m[1][3], m[2][3]]);
+        let off = dist(at, want);
+        let tol = pt.g("tolerance_cm").num().unwrap_or(0.0);
+        if off > tol {
+            ck.bad.push(format!(
+                "{wh}: {pname} ({what}) is at {}, {off:.0} cm off (at most {tol:.0}): move it to {}",
+                metres(at),
+                metres(want)
+            ));
+        }
+    }
+    Ok(())
+}
+
 // ------------------------------------------------------------------------------------------------------------ tests
 
 #[cfg(test)]
@@ -3674,7 +4458,13 @@ mod tests {
     use super::*;
     use std::io::Write;
 
-    const KIT: &str = "/tmp/claude-0/-home-user-mcp-cad-vehicle-gen/56019962-3f2c-50fd-bd75-d28f811200d6/scratchpad/dirt-digger/vehicle-studio-for-dirt-digger/modding-kit/examples/packs";
+    /// The modding kit's example packs (kit 10, game 0.5.14): `VS_MODDING_KIT` names the kit's folder.
+    fn kit() -> String {
+        let kit = std::env::var("VS_MODDING_KIT").unwrap_or_else(|_| {
+            "/tmp/claude-0/-home-user-mcp-cad-vehicle-gen/56019962-3f2c-50fd-bd75-d28f811200d6/scratchpad/round2/vehicle-studio-round-2/modding-kit".into()
+        });
+        format!("{kit}/examples/packs")
+    }
     const FIXTURE: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/tests/fixtures/example_excavator.zip"
@@ -3726,7 +4516,7 @@ mod tests {
             "example_excavator",
             0,
             0,
-            "example_excavator: 17 bodies, 896 triangles, 0 wheels, 48 nodes",
+            "example_excavator: 21 bodies, 1,508 triangles, 0 wheels, 52 nodes",
         ),
         (
             "example_flatbed_semi",
@@ -3782,13 +4572,15 @@ mod tests {
             1,
             "example_water_trailer: 3 bodies, 8,120 triangles, 2 wheels, 13 nodes",
         ),
+        // (an equipment look: the Python prints no summary for one)
+        ("example_open_pump", 0, 0, ""),
     ];
 
     #[test]
     fn check_examples_pass_as_in_python() {
         let mut ran = 0;
         for (name, warns, notes, summary) in EXAMPLES {
-            let path = format!("{KIT}/{name}.zip");
+            let path = format!("{}/{name}.zip", kit());
             let Ok(bytes) = std::fs::read(&path) else {
                 println!("note: {path} isn't here (no modding kit); skipped");
                 continue;
@@ -3805,7 +4597,7 @@ mod tests {
 
     #[test]
     fn check_example_adt_warning_wording() {
-        let Ok(bytes) = std::fs::read(format!("{KIT}/example_adt.zip")) else {
+        let Ok(bytes) = std::fs::read(format!("{}/example_adt.zip", kit())) else {
             println!("note: the modding kit isn't here; skipped");
             return;
         };
@@ -3821,7 +4613,7 @@ mod tests {
         assert_eq!(
             r,
             Report {
-                summary: "example_excavator: 17 bodies, 896 triangles, 0 wheels, 48 nodes".into(),
+                summary: "example_excavator: 21 bodies, 1,508 triangles, 0 wheels, 52 nodes".into(),
                 ..Report::default()
             }
         );
@@ -3859,7 +4651,7 @@ mod tests {
     fn check_too_many_bodies() {
         let bytes = edited("bodies25", |v| {
             let b = v["bodies"].as_object_mut().unwrap();
-            for i in 0..8 {
+            for i in 0..4 {
                 b.insert(
                     format!("Extra{i}"),
                     serde_json::json!({ "parent": "Chassis", "mass_kg": 10 }),
@@ -3868,7 +4660,7 @@ mod tests {
         });
         let r = check_zip(&bytes);
         let mut want = vec!["machines/example_excavator.json: 25 bodies (at most 24): join parts that move together into one body".to_string()];
-        for i in 0..8 {
+        for i in 0..4 {
             want.push(format!(
                 "machines/example_excavator.json body Extra{i}: no node of that name in meshes/example_excavator.glb: use the object's name from the .glb (Blender's outliner)"
             ));

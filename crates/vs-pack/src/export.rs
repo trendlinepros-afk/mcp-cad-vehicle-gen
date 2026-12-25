@@ -66,6 +66,20 @@ struct Plan {
     /// Body of each scene node (None: left out).
     of_node: Vec<Option<usize>>,
     merged: BTreeMap<String, Vec<String>>,
+    /// The wheels the game draws for moving tracks (None: none drawn).
+    wheels: Option<crate::tracks::DrawnWheels>,
+}
+
+/// The pose a machine is exported in: hinges at zero (their own start goes
+/// in `start_deg`).
+fn rest_world(scene: &Scene) -> Vec<Mat4> {
+    let mut pose = scene.default_pose();
+    for (i, n) in scene.nodes.iter().enumerate() {
+        if let Joint::Revolute { .. } = n.joint {
+            pose[i] = 0.0;
+        }
+    }
+    scene.world_transforms(&pose)
 }
 
 fn part_index(m: &CustomMachine) -> HashMap<&str, usize> {
@@ -113,6 +127,15 @@ fn plan(scene: &Scene, m: &CustomMachine, spec: &GameSpec) -> Result<Plan, Missi
             _ => {}
         }
     }
+    // Moving tracks: one sprocket, idler and roller are drawn bodies of
+    // their own and their twins are left out; the shoes too.
+    let wheels = (spec.kind == Kind::Tracked && !spec.static_tracks && !m.tracks.is_empty())
+        .then(|| crate::tracks::drawn_wheels(scene, m, &rest_world(scene)));
+    let track_part = |i: usize| {
+        wheels.as_ref().is_some_and(|w| {
+            [w.sprocket, w.idler, w.roller].contains(&Some(i)) || w.left_out.contains(&i)
+        })
+    };
     let mut bodies: Vec<BodyPlan> = Vec::new();
     let mut by_name: HashMap<String, usize> = HashMap::new();
     let mut body_of_part: Vec<usize> = vec![usize::MAX; m.parts.len()];
@@ -214,10 +237,12 @@ fn plan(scene: &Scene, m: &CustomMachine, spec: &GameSpec) -> Result<Plan, Missi
             )
         } else {
             let k = parent_body.unwrap_or(0);
-            merged
-                .entry(bodies[k].name.clone())
-                .or_default()
-                .push(p.name.clone());
+            if !track_part(i) {
+                merged
+                    .entry(bodies[k].name.clone())
+                    .or_default()
+                    .push(p.name.clone());
+            }
             k
         };
         body_of_part[i] = b;
@@ -239,7 +264,7 @@ fn plan(scene: &Scene, m: &CustomMachine, spec: &GameSpec) -> Result<Plan, Missi
     let mut of_node: Vec<Option<usize>> = vec![None; scene.nodes.len()];
     for (pi, n) in node_of_part.iter().enumerate() {
         if let Some(n) = n {
-            of_node[*n] = Some(body_of_part[pi]);
+            of_node[*n] = (!track_part(pi)).then_some(body_of_part[pi]);
         }
     }
     for (i, n) in scene.nodes.iter().enumerate() {
@@ -251,10 +276,13 @@ fn plan(scene: &Scene, m: &CustomMachine, spec: &GameSpec) -> Result<Plan, Missi
             of_node[i] = spec.static_tracks.then_some(0);
         }
     }
-    if bodies.len() > 24 {
+    let track_bodies = wheels.as_ref().map_or(0, |w| {
+        1 + [w.sprocket, w.idler, w.roller].iter().flatten().count()
+    });
+    let count = bodies.len() + 2 * m.cylinders.len() + track_bodies;
+    if count > 24 {
         problems.push(format!(
-            "{} bodies (the game takes 24, wheels and cylinder barrels and rods included): put fixed parts in the body they hang on",
-            bodies.len()
+            "{count} bodies (the game takes 24: wheels, cylinder barrels and rods, and a moving track's shoe, sprocket, idler and roller included): put fixed parts in the body they hang on"
         ));
     }
     if problems.is_empty() {
@@ -262,6 +290,7 @@ fn plan(scene: &Scene, m: &CustomMachine, spec: &GameSpec) -> Result<Plan, Missi
             bodies,
             of_node,
             merged,
+            wheels,
         })
     } else {
         Err(Missing(problems))
@@ -456,12 +485,18 @@ fn shells(tris: &[[DVec3; 3]]) -> Vec<Vec<[DVec3; 3]>> {
             }
         }
     }
-    let mut groups: HashMap<usize, Vec<[DVec3; 3]>> = HashMap::new();
+    // In the order their first triangle comes (the same every time).
+    let mut index: HashMap<usize, usize> = HashMap::new();
+    let mut groups: Vec<Vec<[DVec3; 3]>> = Vec::new();
     for (i, t) in tris.iter().enumerate() {
         let r = find(&mut uf, i);
-        groups.entry(r).or_default().push(*t);
+        let g = *index.entry(r).or_insert_with(|| {
+            groups.push(Vec::new());
+            groups.len() - 1
+        });
+        groups[g].push(*t);
     }
-    groups.into_values().collect()
+    groups
 }
 
 /// Rotation taking the file's +Z (a lamp's beam) to `dir` (file axes).
@@ -525,14 +560,7 @@ pub fn export_with(
     }
     let plan = plan(scene, m, spec)?;
     let parts = part_index(m);
-    // The rest pose: hinges at zero (their own start goes in start_deg).
-    let mut pose = scene.default_pose();
-    for (i, n) in scene.nodes.iter().enumerate() {
-        if let Joint::Revolute { .. } = n.joint {
-            pose[i] = 0.0;
-        }
-    }
-    let world: Vec<Mat4> = scene.world_transforms(&pose);
+    let world: Vec<Mat4> = rest_world(scene);
     let node_named = |name: &str| scene.nodes.iter().position(|n| n.name == name);
     let part_world = |part: &str| -> Option<Mat4> { node_named(part).map(|n| world[n]) };
     // The model's origin is the machine's own: built standing on the
@@ -544,6 +572,7 @@ pub fn export_with(
     let mut hi = Vec3::splat(f32::MIN);
     for (i, n) in scene.nodes.iter().enumerate() {
         if plan.of_node[i] != Some(0)
+            && !matches!(n.joint, Joint::OnPath { .. })
             && !plan
                 .bodies
                 .iter()
@@ -834,6 +863,112 @@ pub fn export_with(
             e.1 = name.clone();
         }
     }
+    // A moving track's shoe and wheels: drawn bodies on the main body, each
+    // modelled once about its own node, as the kit's example has them (the
+    // game draws them at every place of their kind, on both sides).
+    let mut drawn_track: Vec<(&str, String)> = Vec::new();
+    if let Some(w) = &plan.wheels {
+        let mut taken: Vec<String> = plan.bodies.iter().map(|b| b.name.clone()).collect();
+        taken.extend(drawn_cyl.iter().map(|c| c.0.clone()));
+        let mut fresh = |base: &str| {
+            let mut name = base.to_string();
+            let mut k = 2;
+            while taken.contains(&name) {
+                name = format!("{base}{k}");
+                k += 1;
+            }
+            taken.push(name.clone());
+            name
+        };
+        for (key, base, part) in [
+            ("sprocket", "TrackSprocket", w.sprocket),
+            ("idler", "TrackIdler", w.idler),
+            ("rollers", "TrackRoller", w.roller),
+        ] {
+            let Some(ni) = part.and_then(|pi| node_named(&m.parts[pi].name)) else {
+                continue;
+            };
+            let node = &scene.nodes[ni];
+            let centre = world[ni].transform_point3(Vec3::ZERO);
+            let rot = Quat::from_mat4(&world[ni]);
+            let mut by_mat: BTreeMap<usize, Prim> = BTreeMap::new();
+            for (si, s) in node.surfaces.iter().enumerate() {
+                let slot = slot_for(&mut doc, s.material);
+                let prim = by_mat.entry(slot).or_insert_with(|| Prim {
+                    material: Some(slot),
+                    ..Default::default()
+                });
+                let base = prim.positions.len() as u32;
+                if let Some(uv) = uv_of(ni, si, s) {
+                    prim.uvs.extend(uv);
+                }
+                for (p, nrm) in s.mesh.positions.iter().zip(&s.mesh.normals) {
+                    let q = world[ni].transform_point3(Vec3::from(*p));
+                    prim.positions.push(to_file(q - centre).to_array());
+                    prim.normals.push(
+                        to_file(rot * Vec3::from(*nrm))
+                            .normalize_or_zero()
+                            .to_array(),
+                    );
+                }
+                prim.indices.extend(s.mesh.indices.iter().map(|i| i + base));
+            }
+            let mesh: Vec<Prim> = by_mat.into_values().collect();
+            let name = fresh(base);
+            *tri_count.entry(name.clone()).or_default() +=
+                mesh.iter().map(Prim::triangles).sum::<usize>();
+            doc.add(GNode {
+                name: name.clone(),
+                parent: Some(gnode_of_body[0]),
+                mesh,
+                ..Default::default()
+            });
+            drawn_track.push((key, name));
+        }
+        // The shoe, lying on the ground under the model's origin.
+        let t0 = &m.tracks[0];
+        let shoe_mat = scene
+            .nodes
+            .iter()
+            .find(|n| matches!(n.joint, Joint::OnPath { .. }))
+            .and_then(|n| n.surfaces.first())
+            .map(|s| s.material);
+        if let Some(mi) = shoe_mat {
+            let link = crate::tracks::link(t0);
+            let slot = slot_for(&mut doc, mi);
+            let uvs = match (&atlas, takes_pictures(&scene.materials[mi])) {
+                // Not baked: the sheet's first texel.
+                (Some(a), true) => {
+                    vec![[0.5 / a.size as f32, 0.5 / a.height as f32]; link.positions.len()]
+                }
+                _ => vec![],
+            };
+            let prim = Prim {
+                positions: link
+                    .positions
+                    .iter()
+                    .map(|p| to_file(Vec3::from(*p)).to_array())
+                    .collect(),
+                normals: link
+                    .normals
+                    .iter()
+                    .map(|p| to_file(Vec3::from(*p)).to_array())
+                    .collect(),
+                indices: link.indices.clone(),
+                material: Some(slot),
+                uvs,
+            };
+            let name = fresh("TrackLink");
+            *tri_count.entry(name.clone()).or_default() += prim.triangles();
+            doc.add(GNode {
+                name: name.clone(),
+                parent: Some(gnode_of_body[0]),
+                mesh: vec![prim],
+                ..Default::default()
+            });
+            drawn_track.push(("link_mesh", name));
+        }
+    }
     // Collision.
     let mut hull_report = BTreeMap::new();
     for (bi, b) in plan.bodies.iter().enumerate() {
@@ -1055,7 +1190,31 @@ pub fn export_with(
     // Seat.
     let mut sheet_seat = None;
     if let Some(s) = &spec.seat {
-        let b = s.body.as_deref().and_then(body_index).unwrap_or(0);
+        // On the body the cab is on (an excavator's house), so the view
+        // turns with it: the one named, else the body of the seat or cab part.
+        let cab_part = |words: &[&str]| {
+            m.parts.iter().position(|p| {
+                let name = p.name.to_lowercase();
+                words
+                    .iter()
+                    .any(|w| name.contains(w) || p.details.iter().any(|d| d.kind.name() == *w))
+            })
+        };
+        let b = match s.body.as_deref() {
+            Some(name) => body_index(name).unwrap_or(0),
+            None => cab_part(&["seat"])
+                .or_else(|| cab_part(&["cab"]))
+                .and_then(|pi| node_named(&m.parts[pi].name))
+                .and_then(|n| plan.of_node[n])
+                .filter(|b| !plan.bodies[*b].drawn)
+                .unwrap_or(0),
+        };
+        if b != 0 && s.body.is_none() {
+            notes.push(format!(
+                "the seat, the cab view and the exit hang on {} (the body the seat is in), so the view turns with it",
+                plan.bodies[b].name
+            ));
+        }
         place(&mut doc, "SEAT", b, local(s.point), None);
         place(&mut doc, "CAM_Cab", b, local(s.camera), None);
         let exit = if s.exit[1] >= s.point[1] {
@@ -1113,6 +1272,27 @@ pub fn export_with(
             top.remove("belly");
             top.insert("front".into(), json!(t.front));
             top.insert("rear".into(), json!(t.rear));
+            if plan.wheels.is_some() {
+                // What's drawn of them: one shoe, laid round by the game.
+                for (key, name) in &drawn_track {
+                    if *key == "link_mesh" {
+                        top.insert("link_mesh".into(), json!(name));
+                    } else {
+                        top.insert((*key).into(), json!([name]));
+                    }
+                }
+                let n = crate::tracks::link_count(&m.tracks[0]);
+                if (12..=120).contains(&n) {
+                    top.insert("link_count".into(), json!(n));
+                } else {
+                    notes.push(format!(
+                        "{n} shoes a side; the game draws 12 to 120, so it works the number out from the pitch: use a longer or shorter shoe_pitch"
+                    ));
+                }
+            } else {
+                // The model's own belts: no plain shoe from the game on top.
+                top.insert("default_shoe".into(), json!(false));
+            }
             tracks_top = Some(Value::Object(top));
         }
     }
@@ -1167,6 +1347,12 @@ pub fn export_with(
         bodies.insert(
             name.clone(),
             json!({ "parent": plan.bodies[*body].name, "drawn": true }),
+        );
+    }
+    for (_, name) in &drawn_track {
+        bodies.insert(
+            name.clone(),
+            json!({ "parent": plan.bodies[0].name, "drawn": true }),
         );
     }
     let mut sheet = Map::new();
@@ -1254,8 +1440,11 @@ pub fn export_with(
         let mut buf = std::io::Cursor::new(Vec::new());
         {
             let mut z = zip::ZipWriter::new(&mut buf);
+            // The same bytes every time: a fixed date, a fixed order.
             let o = zip::write::SimpleFileOptions::default()
-                .compression_method(zip::CompressionMethod::Deflated);
+                .compression_method(zip::CompressionMethod::Deflated)
+                .last_modified_time(zip::DateTime::default())
+                .unix_permissions(0o644);
             let mut put = |name: &str, bytes: &[u8]| -> std::io::Result<()> {
                 z.start_file(name, o)?;
                 z.write_all(bytes)
@@ -1331,7 +1520,8 @@ pub fn export_with(
         "triangle_budget": "aim 150,000-250,000; limit 300,000",
         "lods": lods,
         "materials_per_body": mats_per_body,
-        "bodies": plan.bodies.len() + drawn_cyl.len(),
+        "bodies": plan.bodies.len() + drawn_cyl.len() + drawn_track.len(),
+        "drawn_tracks": drawn_track.iter().map(|(k, n)| (k.to_string(), json!(n))).collect::<Map<String, Value>>(),
         "merged": plan.merged,
         "materials": doc.materials.iter().map(|m| m.name.clone()).collect::<Vec<_>>(),
         "collision": hull_report,

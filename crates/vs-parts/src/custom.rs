@@ -285,9 +285,14 @@ pub struct CrawlerTrack {
     pub shoe_width: f64,
     /// Chain pitch (shoe length), about 0.19 m on a 20 t excavator.
     pub shoe_pitch: f64,
-    /// Grouser tip height above the pitch line; default 0.55 x pitch.
+    /// Grouser (or rubber lug) tip height above the pitch line; default
+    /// 0.55 x pitch for steel, 0.36 x pitch for rubber.
     #[serde(default)]
     pub grouser_height: Option<f64>,
+    /// `steel` (a chain of triple-grouser shoes; default) or `rubber` (a
+    /// continuous belt with moulded lugs, for minis).
+    #[serde(default)]
+    pub style: crate::pieces_under::TrackStyle,
     pub material: String,
 }
 
@@ -1128,44 +1133,13 @@ fn track_loop(t: &CrawlerTrack) -> Vec<[f32; 2]> {
     pts
 }
 
-/// One track shoe in its own frame (X along travel, Z out from the loop,
-/// origin on the pitch line): plate with three grousers, two link rails and
-/// the bushing.
-fn shoe_mesh<K: Kernel>(ctx: &mut Ctx<K>, t: &CrawlerTrack) -> BuildResult<vs_scene::MeshData> {
-    use crate::builder::{arc, pin_y, side_prism};
-    let pitch = t.shoe_pitch;
-    let tip = t.grouser_height.unwrap_or(0.55 * pitch).max(0.3 * pitch);
-    let (v0, v1) = (0.24 * pitch, 0.38 * pitch);
-    let rail = 0.26 * pitch;
-    let link_w = 0.37 * pitch;
-    let link_gap = (t.shoe_width * 0.42)
-        .max(0.95 * pitch)
-        .min(t.shoe_width - 2.0 * link_w - 0.01);
-    let mut profile = vec![[-pitch * 0.5, v0], [pitch * 0.5, v0], [pitch * 0.5, v1]];
-    for c in [0.32, 0.0, -0.32] {
-        let u = c * pitch;
-        profile.push([u + 0.07 * pitch, v1]);
-        profile.push([u + 0.035 * pitch, tip]);
-        profile.push([u - 0.035 * pitch, tip]);
-        profile.push([u - 0.07 * pitch, v1]);
+/// The length of a track's pitch line, metres.
+pub fn track_length(t: &CrawlerTrack) -> f64 {
+    vs_scene::TrackPath {
+        points: track_loop(t),
+        y: t.y as f32,
     }
-    profile.push([-pitch * 0.5, v1]);
-    let k = &mut *ctx.k;
-    let plate = side_prism(k, &profile, -t.shoe_width / 2.0, t.shoe_width)?;
-    let mut m = ctx.mesh(plate)?;
-    for y in [-link_gap / 2.0 - link_w, link_gap / 2.0] {
-        let mut outline = arc([pitch * 0.5, 0.0], rail, -PI / 2.0, PI / 2.0, 6);
-        outline.extend(arc([-pitch * 0.5, 0.0], rail, PI / 2.0, 1.5 * PI, 6));
-        let k = &mut *ctx.k;
-        let link = side_prism(k, &outline, y, link_w)?;
-        let lm = ctx.mesh(link)?;
-        crate::smooth::merge(&mut m, lm);
-    }
-    let k = &mut *ctx.k;
-    let bush = pin_y(k, pitch * 0.5, 0.0, -link_gap / 2.0, link_gap, 0.18 * pitch)?;
-    let bm = ctx.mesh(bush)?;
-    crate::smooth::merge(&mut m, bm);
-    Ok(m)
+    .length() as f64
 }
 
 /// Build the scene: one node per part, then tracks and cylinders.
@@ -1293,7 +1267,7 @@ pub fn build<K: Kernel>(k: &mut K, m: &CustomMachine) -> BuildResult<Scene> {
     }
     // Crawler tracks: shoes round the loop, riding with the drive.
     for t in &m.tracks {
-        let shoe = shoe_mesh(&mut ctx, t)?;
+        let shoe = crate::pieces_under::shoe(t);
         let path = ctx.paths.len();
         let tp = vs_scene::TrackPath {
             points: track_loop(t),
