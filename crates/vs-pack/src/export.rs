@@ -559,7 +559,6 @@ pub fn export_with(
         return Err(Missing(need));
     }
     let plan = plan(scene, m, spec)?;
-    let parts = part_index(m);
     let world: Vec<Mat4> = rest_world(scene);
     let node_named = |name: &str| scene.nodes.iter().position(|n| n.name == name);
     let part_world = |part: &str| -> Option<Mat4> { node_named(part).map(|n| world[n]) };
@@ -733,8 +732,15 @@ pub fn export_with(
         .cylinders
         .iter()
         .flat_map(|c| {
-            let from = parts[c.from.as_str()];
-            let to = parts[c.to.as_str()];
+            // The node each end rides in the game (a linkage bar's end
+            // rides the body the bar reaches for).
+            let (from, to) = match crate::cyl::for_game(scene, m, c) {
+                Some(g) => (g.from, g.to),
+                None => (
+                    node_named(&c.from).unwrap_or(0),
+                    node_named(&c.to).unwrap_or(0),
+                ),
+            };
             let b = node_named(&format!("{}_barrel", c.name)).map(|n| (n, (from, "Barrel")));
             let r = node_named(&format!("{}_rod", c.name)).map(|n| (n, (to, "Rod")));
             [b, r].into_iter().flatten()
@@ -742,9 +748,9 @@ pub fn export_with(
         .collect();
     let mut drawn_cyl: Vec<(String, usize, usize)> = Vec::new(); // (name, scene node, parent body)
     for (ni, node) in scene.nodes.iter().enumerate() {
-        if let Some(&(part, what)) = cyl_nodes.get(&ni) {
+        if let Some(&(rides, what)) = cyl_nodes.get(&ni) {
             let cyl = &node.name[..node.name.rfind('_').unwrap()];
-            let body = plan.of_node[node_named(&m.parts[part].name).unwrap()].unwrap();
+            let body = plan.of_node[rides].unwrap();
             drawn_cyl.push((format!("{}_{what}", node_name(cyl)), ni, body));
             continue;
         }
@@ -1010,6 +1016,14 @@ pub fn export_with(
                 ..Default::default()
             });
         };
+    // Packs have no linkages: a pin worked through one turns only as far
+    // as its cylinder reaches without it.
+    let narrowed: HashMap<usize, (f32, f32)> = m
+        .cylinders
+        .iter()
+        .filter_map(|c| crate::cyl::for_game(scene, m, c)?.limits)
+        .map(|(d, lo, hi)| (d, (lo, hi)))
+        .collect();
     // Pins.
     let mut pins = Map::new();
     for (bi, b) in plan.bodies.iter().enumerate() {
@@ -1025,6 +1039,21 @@ pub fn export_with(
         else {
             continue;
         };
+        let (min, max) = match narrowed.get(&h) {
+            Some(&(lo, hi)) => {
+                notes.push(format!(
+                    "PIN_{}: turns {:.0} to {:.0} degrees in the game (the model's {:.0} to {:.0} needs its linkage, which packs don't have; the links are drawn fixed)",
+                    b.name,
+                    lo.to_degrees(),
+                    hi.to_degrees(),
+                    min.to_degrees(),
+                    max.to_degrees()
+                ));
+                (lo, hi)
+            }
+            None => (min, max),
+        };
+        let default = default.clamp(min, max);
         let a = Vec3::from(axis);
         let (letter, sign) = if a.y.abs() >= a.x.abs() && a.y.abs() >= a.z.abs() {
             ("y", a.y.signum())
@@ -1069,14 +1098,15 @@ pub fn export_with(
         };
         let a = fw.transform_point3(local(c.from_point));
         let b = tw.transform_point3(local(c.to_point));
-        let (fb, tb) = (
-            plan.of_node[node_named(&c.from).unwrap()].unwrap(),
-            plan.of_node[node_named(&c.to).unwrap()].unwrap(),
-        );
+        // An end on a linkage bar rides the body the bar reaches for.
+        let Some(gc) = crate::cyl::for_game(scene, m, c) else {
+            continue;
+        };
+        let (fb, tb) = (plan.of_node[gc.from].unwrap(), plan.of_node[gc.to].unwrap());
         place(&mut doc, &format!("CYL_{n}_A"), fb, a, None);
         place(&mut doc, &format!("CYL_{n}_B"), tb, b, None);
         let g = spec.cylinders.get(&c.name).cloned().unwrap_or_default();
-        let (closed, stroke) = crate::cyl::closed_and_stroke(scene, m, c);
+        let (closed, stroke) = (gc.closed, gc.stroke);
         let bore = g.bore.or(c.bore).unwrap_or(c.radius * 1.6);
         let rod = g.rod.or(c.rod).unwrap_or(bore * 0.55);
         let mut v = json!({

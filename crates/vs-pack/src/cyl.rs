@@ -17,12 +17,53 @@ fn drivers(scene: &Scene, a: usize, b: usize) -> Vec<usize> {
     };
     let (ca, cb) = (chain(a), chain(b));
     let common = ca.iter().find(|n| cb.contains(n)).copied();
-    ca.iter()
+    let path: Vec<usize> = ca
+        .iter()
         .take_while(|n| Some(**n) != common)
         .chain(cb.iter().take_while(|n| Some(**n) != common))
         .copied()
-        .filter(|&n| matches!(scene.nodes[n].joint, Joint::Revolute { .. }))
-        .collect()
+        .collect();
+    let mut out: Vec<usize> = Vec::new();
+    for &n in &path {
+        match scene.nodes[n].joint {
+            Joint::Revolute { .. } => out.push(n),
+            // A linkage bar moves with the hinges between it and the part
+            // it follows.
+            Joint::Reach { target, .. } | Joint::AimY { target, .. } => {
+                if let Some(parent) = scene.nodes[n].parent {
+                    out.extend(drivers(scene, parent, target));
+                }
+            }
+            _ => {}
+        }
+    }
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+/// The hinged nodes a cylinder turns (through any linkage bars).
+pub fn turns(scene: &Scene, c: &CustomCylinder) -> Vec<usize> {
+    let at = |name: &str| scene.nodes.iter().position(|n| n.name == name);
+    match (at(&c.from), at(&c.to)) {
+        (Some(a), Some(b)) => drivers(scene, a, b),
+        _ => Vec::new(),
+    }
+}
+
+/// Where a cylinder end rides in the game. Packs have no linkages: a bar
+/// that follows other parts is drawn with the body it hangs on. So an end
+/// pinned to a bar that reaches for another part (a bucket's side links)
+/// rides that part instead, at the same place at rest.
+pub fn game_end(scene: &Scene, node: usize, point: Vec3) -> (usize, Vec3) {
+    match scene.nodes[node].joint {
+        Joint::Reach { target, .. } => {
+            let w = scene.world_transforms(&scene.default_pose());
+            let world = w[node].transform_point3(point);
+            (target, w[target].inverse().transform_point3(world))
+        }
+        _ => (node, point),
+    }
 }
 
 /// One sample of the cylinder over the travel: pin distance, the moment
@@ -35,6 +76,8 @@ struct Sample {
 fn sweep(scene: &Scene, c: &CustomCylinder) -> Option<Vec<Sample>> {
     let a = scene.nodes.iter().position(|n| n.name == c.from)?;
     let b = scene.nodes.iter().position(|n| n.name == c.to)?;
+    let p = |v: [f64; 3]| Vec3::new(v[0] as f32, v[1] as f32, v[2] as f32);
+    let (from_point, to_point) = (p(c.from_point), p(c.to_point));
     let ds = drivers(scene, a, b);
     let ranges: Vec<(usize, f32, f32)> = ds
         .iter()
@@ -46,7 +89,6 @@ fn sweep(scene: &Scene, c: &CustomCylinder) -> Option<Vec<Sample>> {
     let steps = 24usize;
     let total = (steps + 1).pow(ranges.len().min(2) as u32);
     let mut pose = scene.default_pose();
-    let p = |v: [f64; 3]| Vec3::new(v[0] as f32, v[1] as f32, v[2] as f32);
     let mut out = Vec::new();
     for combo in 0..total.max(1) {
         let mut k = combo;
@@ -55,8 +97,8 @@ fn sweep(scene: &Scene, c: &CustomCylinder) -> Option<Vec<Sample>> {
             k /= steps + 1;
         }
         let w: Vec<Mat4> = scene.world_transforms(&pose);
-        let pa = w[a].transform_point3(p(c.from_point));
-        let pb = w[b].transform_point3(p(c.to_point));
+        let pa = w[a].transform_point3(from_point);
+        let pb = w[b].transform_point3(to_point);
         // Arm: the hinge pin's distance from the cylinder's line, in the
         // plane the hinge turns in.
         let arm = ranges
@@ -86,6 +128,82 @@ fn sweep(scene: &Scene, c: &CustomCylinder) -> Option<Vec<Sample>> {
     Some(out)
 }
 
+/// A cylinder as the game works it, when one end is pinned to a linkage
+/// bar: the end rides the bar's target body, and that body's pin turns
+/// only as far as the real cylinder's stroke reaches without the linkage.
+pub struct GameCylinder {
+    /// The scene node each end rides in the game.
+    pub from: usize,
+    pub to: usize,
+    pub closed: f64,
+    pub stroke: f64,
+    /// The hinge node whose range the game must narrow, and to what
+    /// (radians).
+    pub limits: Option<(usize, f32, f32)>,
+}
+
+/// The cylinder's numbers for the game. One whose ends ride ordinary
+/// parts is as modelled.
+pub fn for_game(scene: &Scene, m: &CustomMachine, c: &CustomCylinder) -> Option<GameCylinder> {
+    let a = scene.nodes.iter().position(|n| n.name == c.from)?;
+    let b = scene.nodes.iter().position(|n| n.name == c.to)?;
+    let p = |v: [f64; 3]| Vec3::new(v[0] as f32, v[1] as f32, v[2] as f32);
+    let (ga, pa) = game_end(scene, a, p(c.from_point));
+    let (gb, pb) = game_end(scene, b, p(c.to_point));
+    let (closed, stroke) = closed_and_stroke(scene, m, c);
+    if (ga, gb) == (a, b) {
+        return Some(GameCylinder {
+            from: a,
+            to: b,
+            closed,
+            stroke,
+            limits: None,
+        });
+    }
+    // The one hinge between the two bodies the ends now ride.
+    let d = *drivers(scene, ga, gb).first()?;
+    let Joint::Revolute {
+        min, max, default, ..
+    } = scene.nodes[d].joint
+    else {
+        return None;
+    };
+    let steps = 180usize;
+    let angle = |k: usize| min + (max - min) * k as f32 / steps as f32;
+    let mut pose = scene.default_pose();
+    let lens: Vec<f64> = (0..=steps)
+        .map(|k| {
+            pose[d] = angle(k);
+            let w = scene.world_transforms(&pose);
+            w[ga]
+                .transform_point3(pa)
+                .distance(w[gb].transform_point3(pb)) as f64
+        })
+        .collect();
+    // From the resting angle outward, as far as the length stays inside
+    // the real stroke and keeps going the same way (no dead centre).
+    let k0 = (((default - min) / (max - min).max(1e-6)) * steps as f32).round() as usize;
+    let k0 = k0.clamp(1, steps - 1);
+    let rising = lens[k0 + 1] >= lens[k0 - 1];
+    let inside = |l: f64| l >= closed - 1e-3 && l <= closed + stroke + 1e-3;
+    let way = |x: f64, y: f64| if rising { y >= x } else { y <= x };
+    let (mut lo, mut hi) = (k0, k0);
+    while lo > 0 && inside(lens[lo - 1]) && way(lens[lo - 1], lens[lo]) {
+        lo -= 1;
+    }
+    while hi < steps && inside(lens[hi + 1]) && way(lens[hi], lens[hi + 1]) {
+        hi += 1;
+    }
+    let (l0, l1) = (lens[lo].min(lens[hi]), lens[lo].max(lens[hi]));
+    Some(GameCylinder {
+        from: ga,
+        to: gb,
+        closed: l0,
+        stroke: l1 - l0,
+        limits: Some((d, angle(lo), angle(hi))),
+    })
+}
+
 /// Pin to pin fully in, and the stroke, over the hinges' range.
 pub fn closed_and_stroke(scene: &Scene, _m: &CustomMachine, c: &CustomCylinder) -> (f64, f64) {
     match sweep(scene, c) {
@@ -100,8 +218,25 @@ pub fn closed_and_stroke(scene: &Scene, _m: &CustomMachine, c: &CustomCylinder) 
 
 /// Each cylinder's numbers and what's wrong with them, for check_rules.
 pub fn report(scene: &Scene, m: &CustomMachine) -> Vec<(String, Vec<String>)> {
+    report_with(scene, m, &Default::default())
+}
+
+/// The same, with the game block's bore, rod and lever where it gives
+/// them (they win over the model's own).
+pub fn report_with(
+    scene: &Scene,
+    m: &CustomMachine,
+    game: &std::collections::BTreeMap<String, crate::spec::Cylinder>,
+) -> Vec<(String, Vec<String>)> {
     let mut out = Vec::new();
     for c in &m.cylinders {
+        let mut c = c.clone();
+        if let Some(g) = game.get(&c.name) {
+            c.bore = g.bore.or(c.bore);
+            c.rod = g.rod.or(c.rod);
+            c.lever = g.lever.clone().or(c.lever);
+        }
+        let c = &c;
         let mut bad = Vec::new();
         let Some(samples) = sweep(scene, c) else {
             continue;
