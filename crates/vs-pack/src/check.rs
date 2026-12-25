@@ -3279,9 +3279,7 @@ fn check_sheet(root: &str, sn: &str, files: &Files, man: &J, ck: &mut Ck) -> Res
         // what's drawn of them: a shoe, the wheels that turn
         let drawn_body = |key: &str, b: &J, bad: &mut Vec<String>| -> bool {
             if b.s().is_some_and(|n| {
-                drawn.contains(n)
-                    && bodies_j.g(n).is_obj()
-                    && bodies_j.g(n).g("parent").truthy()
+                drawn.contains(n) && bodies_j.g(n).is_obj() && bodies_j.g(n).g("parent").truthy()
             }) {
                 return true;
             }
@@ -3308,7 +3306,10 @@ fn check_sheet(root: &str, sn: &str, files: &Files, man: &J, ck: &mut Ck) -> Res
                 }
             }
         }
-        if tr.get("default_shoe").is_some_and(|d| !matches!(d, J::Bool(_))) {
+        if tr
+            .get("default_shoe")
+            .is_some_and(|d| !matches!(d, J::Bool(_)))
+        {
             ck.bad
                 .push(format!("{tw}: \"default_shoe\" is true or false"));
         }
@@ -4457,7 +4458,13 @@ mod tests {
     use super::*;
     use std::io::Write;
 
-    const KIT: &str = "/tmp/claude-0/-home-user-mcp-cad-vehicle-gen/56019962-3f2c-50fd-bd75-d28f811200d6/scratchpad/dirt-digger/vehicle-studio-for-dirt-digger/modding-kit/examples/packs";
+    /// The modding kit's example packs (kit 10, game 0.5.14): `VS_MODDING_KIT` names the kit's folder.
+    fn kit() -> String {
+        let kit = std::env::var("VS_MODDING_KIT").unwrap_or_else(|_| {
+            "/tmp/claude-0/-home-user-mcp-cad-vehicle-gen/56019962-3f2c-50fd-bd75-d28f811200d6/scratchpad/round2/vehicle-studio-round-2/modding-kit".into()
+        });
+        format!("{kit}/examples/packs")
+    }
     const FIXTURE: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/tests/fixtures/example_excavator.zip"
@@ -4509,7 +4516,7 @@ mod tests {
             "example_excavator",
             0,
             0,
-            "example_excavator: 17 bodies, 896 triangles, 0 wheels, 48 nodes",
+            "example_excavator: 21 bodies, 1,508 triangles, 0 wheels, 52 nodes",
         ),
         (
             "example_flatbed_semi",
@@ -4565,13 +4572,15 @@ mod tests {
             1,
             "example_water_trailer: 3 bodies, 8,120 triangles, 2 wheels, 13 nodes",
         ),
+        // (an equipment look: the Python prints no summary for one)
+        ("example_open_pump", 0, 0, ""),
     ];
 
     #[test]
     fn check_examples_pass_as_in_python() {
         let mut ran = 0;
         for (name, warns, notes, summary) in EXAMPLES {
-            let path = format!("{KIT}/{name}.zip");
+            let path = format!("{}/{name}.zip", kit());
             let Ok(bytes) = std::fs::read(&path) else {
                 println!("note: {path} isn't here (no modding kit); skipped");
                 continue;
@@ -4588,7 +4597,7 @@ mod tests {
 
     #[test]
     fn check_example_adt_warning_wording() {
-        let Ok(bytes) = std::fs::read(format!("{KIT}/example_adt.zip")) else {
+        let Ok(bytes) = std::fs::read(format!("{}/example_adt.zip", kit())) else {
             println!("note: the modding kit isn't here; skipped");
             return;
         };
@@ -4604,7 +4613,7 @@ mod tests {
         assert_eq!(
             r,
             Report {
-                summary: "example_excavator: 17 bodies, 896 triangles, 0 wheels, 48 nodes".into(),
+                summary: "example_excavator: 21 bodies, 1,508 triangles, 0 wheels, 52 nodes".into(),
                 ..Report::default()
             }
         );
