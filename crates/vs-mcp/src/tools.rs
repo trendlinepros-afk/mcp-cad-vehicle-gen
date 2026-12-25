@@ -1131,7 +1131,7 @@ impl Server {
                 let d: vs_parts::generators::PartDetail = parse_at(&args["piece"], "piece")?;
                 let meshes = vs_parts::generators::expand(&d.kind)?;
                 let tris: usize = meshes.iter().map(|(_, m)| m.indices.len() / 3).sum();
-                let anchors = vs_parts::generators::anchors(&d)
+                let anchors = vs_parts::pieces::anchors(&d)
                     .ok_or_else(|| format!("`{}` is a small detail with no anchors: it sits where its position puts it.", d.kind.name()))?;
                 let r = |v: f64| (v * 10000.0).round() / 10000.0;
                 let list: serde_json::Map<String, Value> = anchors
@@ -2279,7 +2279,7 @@ pub fn schema_of(of: &str) -> Result<(Value, Value), String> {
         "pieces" => (
             json!(format!(
                 "{PIECES_DOC}\n\n{}",
-                vs_parts::generators::pieces_doc()
+                vs_parts::pieces::pieces_doc()
             )),
             Value::Null,
         ),

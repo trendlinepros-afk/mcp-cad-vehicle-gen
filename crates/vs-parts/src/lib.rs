@@ -7,6 +7,7 @@ pub mod details;
 pub mod excavator;
 pub mod generators;
 pub mod interior;
+pub mod pieces;
 pub mod pieces_body;
 pub mod profile;
 pub mod smooth;
