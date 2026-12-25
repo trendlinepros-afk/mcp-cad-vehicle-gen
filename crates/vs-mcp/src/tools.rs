@@ -607,6 +607,44 @@ impl Server {
             })
             .collect();
         let combo = combination_note(&scene);
+        // Ranges that came out narrower than asked: say what is in the way.
+        let mut stopped: Vec<String> = Vec::new();
+        if let Machine::Custom { params } = m {
+            for part in &params.parts {
+                let (Some(h), Some(n)) = (
+                    &part.hinge,
+                    scene.nodes.iter().position(|n| n.name == part.name),
+                ) else {
+                    continue;
+                };
+                let vs_scene::Joint::Revolute { min, max, .. } = scene.nodes[n].joint else {
+                    continue;
+                };
+                for (asked, got) in [(h.min_deg, min), (h.max_deg, max)] {
+                    let asked = asked.to_radians();
+                    if (asked - got).abs() > 1f32.to_radians() {
+                        if let Some(why) =
+                            vs_scene::rules::what_stops(&scene, n, asked, &Default::default())
+                        {
+                            stopped.push(format!(
+                                "{} stops at {:.0} deg, not {:.0}: {why}",
+                                part.name,
+                                got.to_degrees(),
+                                asked.to_degrees()
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        let combo = if stopped.is_empty() {
+            combo
+        } else {
+            format!(
+                "\nNarrower than you asked (reshape or move these if the real machine goes further):\n- {}{combo}",
+                stopped.join("\n- ")
+            )
+        };
         // Edges with no rounding: a warning, not a refusal.
         let sharp = match m {
             Machine::Custom { params } => vs_parts::custom::sharp_edges(params),
@@ -1270,7 +1308,12 @@ impl Server {
                 out.push_str(&combination_note(&prepared.scene));
                 // Hydraulic cylinders: real numbers and their checks.
                 if let Ok(Machine::Custom { params }) = self.machine(&p) {
-                    let cyl = vs_pack::cyl::report(&prepared.scene, &params);
+                    let game = vs_project::read_json::<vs_pack::GameSpec>(
+                        &p.path.join(vs_pack::GAME_FILE),
+                    )
+                    .map(|g| g.cylinders)
+                    .unwrap_or_default();
+                    let cyl = vs_pack::cyl::report_with(&prepared.scene, &params, &game);
                     if !cyl.is_empty() {
                         out.push_str("\n\nCylinders:");
                         for (line, bad) in cyl {
