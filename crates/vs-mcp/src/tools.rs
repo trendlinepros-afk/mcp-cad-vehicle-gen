@@ -461,7 +461,7 @@ impl Server {
             None
         };
         let (spec, draft) = self.game_spec(p, &m, &scene);
-        let cylinders: Vec<Value> = vs_pack::cyl::report(&scene, &m)
+        let cylinders: Vec<Value> = vs_pack::cyl::report_with(&scene, &m, &spec.cylinders)
             .into_iter()
             .map(|(line, bad)| json!({ "cylinder": line, "problems": bad }))
             .collect();
@@ -1044,7 +1044,7 @@ impl Server {
                 let (m, scene) = self.custom_scene(&p)?;
                 let (spec, draft) = self.game_spec(&p, &m, &scene);
                 let missing = vs_pack::missing(&scene, &m, &spec);
-                let cyl: Vec<String> = vs_pack::cyl::report(&scene, &m)
+                let cyl: Vec<String> = vs_pack::cyl::report_with(&scene, &m, &spec.cylinders)
                     .into_iter()
                     .map(|(line, bad)| {
                         if bad.is_empty() {

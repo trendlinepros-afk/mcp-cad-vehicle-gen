@@ -264,6 +264,80 @@ pub fn draft(
             });
         }
     }
+    // The same from ready-made pieces inside parts: the seat of an operator
+    // station (or a seat detail), work lights and beacons.
+    for (i, p) in m.parts.iter().enumerate() {
+        let Some(n) = node(&p.name) else { continue };
+        let body = Some(body_of[i].clone()).filter(|b| b != "Chassis");
+        let mut lamp_no = 0;
+        for d in &p.details {
+            let at = world[n].transform_point3(Vec3::new(
+                d.position[0] as f32,
+                d.position[1] as f32,
+                d.position[2] as f32,
+            ));
+            match d.kind.name() {
+                "operator_station" | "seat" if kind != Kind::Trailer && spec.seat.is_none() => {
+                    let side = if at.y >= 0.0 { 1.0 } else { -1.0 };
+                    spec.seat = Some(Seat {
+                        point: [round(at.x), round(at.y), round(at.z + 0.12)],
+                        camera: [round(at.x + 0.05), round(at.y), round(at.z + 0.78)],
+                        exit: [round(at.x + 0.2), round(at.y + side * 1.15), 0.0],
+                        body: body.clone(),
+                    });
+                    est.push("seat".into());
+                }
+                k @ ("work_light" | "beacon") => {
+                    lamp_no += 1;
+                    spec.lamps.push(Lamp {
+                        point: [round(at.x), round(at.y), round(at.z)],
+                        aim: (k == "work_light").then_some(if at.x >= 0.0 {
+                            [1.0, 0.0, -0.25]
+                        } else {
+                            [-1.0, 0.0, -0.25]
+                        }),
+                        kind: if k == "beacon" { "beacon" } else { "work" }.into(),
+                        group: None,
+                        body: body.clone(),
+                        name: Some(format!(
+                            "{}{}{lamp_no}",
+                            node_name(&p.name),
+                            if k == "beacon" { "Beacon" } else { "Light" }
+                        )),
+                    });
+                }
+                _ => {}
+            }
+        }
+    }
+    // A pin that stands upright and has no cylinder (a boom's swing post):
+    // a motor on a spare lever, so it doesn't swing loose.
+    for p in m.parts.iter().skip(1) {
+        let Some(h) = &p.hinge else { continue };
+        let b = node_name(&p.name);
+        if h.axis[2].abs() > 0.9
+            && (h.max_deg - h.min_deg) < 359.0
+            && swing_body.as_deref() != Some(b.as_str())
+            && !wheel_parts.iter().any(|w| w.name == p.name)
+            && !m
+                .cylinders
+                .iter()
+                .any(|c| crate::cyl::turns(scene, c).contains(&node(&p.name).unwrap_or(usize::MAX)))
+        {
+            spec.motors.insert(
+                b.clone(),
+                Motor {
+                    lever: "aux1".into(),
+                    deg_per_s: 25.0,
+                    torque_nm: (sum.max(500.0) * scale * 1.5)
+                        .clamp(300.0, 500_000.0)
+                        .round(),
+                    flow_m3s: 0.0003,
+                },
+            );
+            est.push(format!("motors.{b}"));
+        }
+    }
     // Cylinders: the lever from the name.
     for c in &m.cylinders {
         let n = low(&c.name);
