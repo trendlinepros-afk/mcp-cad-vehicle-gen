@@ -21,11 +21,11 @@ use crate::smooth::{self, merge, place, Soft};
 
 /// Reference of the pieces in this module, for Claude (served on request).
 pub const DOC: &str = r#"BODY PIECES: large ready-made details, used like any detail ({"kind": K, ...settings, "position", "rotation_deg", "materials": {role: material}}). Metres; defaults in (). Frame: x forward, y left, z up. Each has anchors (points to mount other parts on, in the piece's frame; ask for them by kind).
-- house_shell: excavator upper body, origin = slew centre on the bearing face (z=0 sits on the undercarriage's turntable). Covers: counterweight band round the tail, engine cover above it, a side tower beside the operator, a seat base, a floor sill with a tread plate. width (1.5), front (0.66 slew centre to front face), rear (0.77 tail swing radius), tail_round (1 = round in plan as a zero-tail mini, 0 = square as a large machine), corner (0.06 front corners), height (0.8 engine cover top), counterweight_height (0.36; 0 = no band, use a separate counterweight), engine_front (-0.36 x of the engine cover's front edge), tower_width (0.4), tower_height (0.72), tower_split (none; x of a second split in the tower), seat_base_front (0.12), seat_base_height (0.52), floor_height (0.27), boom_slot (0; a trough between tower and operator bay for a large machine's boom foot), operator_side left|right, crown (0.012), shoulder (0.045 top edge radius), gap (0.008 between covers), floor_pattern studs|ribs|plain, swing_mount (true: two hinge plates for a boom swing bracket at the front), swing_pin_x (front+0.06), boom_y (0), skirt_radius (0.42), skirt_height (0.05), grilles (default set; else [{"on": tail|tower|sill|seat_front, "along": 0.5, "up": 0.5, "size": [w,h], "slats": 6, "door": true, "latch": true}]). Roles paint, counterweight, grille, dark, floor, gap, trim, metal. Anchors: slew_centre, operator_floor, seat_mount, canopy_foot_fl/fr/rl/rr, canopy_centre, swing_pin_bottom/top, exhaust, filler, tower_top.
+- house_shell: excavator upper body, origin = slew centre on the bearing face (z=0 sits on the undercarriage's turntable). Covers: counterweight band round the tail, engine cover above it, a side tower beside the operator, a seat base, a floor sill with a tread plate. width (1.5), front (0.66 slew centre to front face), rear (0.77 tail swing radius), tail_round (1 = round in plan as a zero-tail mini, 0 = square as a large machine), corner (0.06 front corners), height (0.8 engine cover top), counterweight_height (0.36; 0 = no band, use a separate counterweight), engine_front (-0.36 x of the engine cover's front edge), tower_width (0.4), tower_height (0.72), tower_split (none; x of a second split in the tower), seat_base_front (0.12), seat_base_height (0.52), floor_height (0.27), boom_slot (0; a trough between tower and operator bay for a large machine's boom foot), operator_side left|right, crown (0.012), shoulder (0.045 top edge radius), gap (0.008 between covers), floor_pattern studs|ribs|plain, swing_mount (true: two hinge plates for a boom swing bracket at the front), swing_pin_x (front+0.06), boom_y (0), skirt_radius (0.42), skirt_height (0.05), frame_height (0.055 dark underframe showing between the skirt and the covers; 0 = none), band_gap (0.02 shadow gap between counterweight band and engine cover), band_step (0.02 the engine cover stands in from the band), rear_lamps (2 lamp clusters set in the counterweight's tail; 0 = none), entry_step (true: a studded step out of the underframe below the entry sill), grilles (default set; else [{"on": tail|tower|sill|seat_front, "along": 0.5, "up": 0.5, "size": [w,h], "slats": 6, "door": true, "latch": true}]). Roles paint, counterweight, grille, dark, floor (tread plates: dark painted or bare steel), gap, trim, metal (underframe, slew skirt, hinge plates: dark), lens (rear lamps: red). Anchors: slew_centre, operator_floor, seat_mount, canopy_foot_fl/fr/rl/rr, canopy_centre, swing_pin_bottom/top, exhaust, filler, tower_top, entry_step.
 - counterweight: separate cast counterweight, origin = centre of its front (mounting) face at the bottom, tail toward -X. width (2.7), depth (0.75), height (1.0), tail_round (0.5), radius (0.09 edge), crown (0.02), draft (0.02), lifting_eyes (2), recess (true: pockets with tie-down bars). Roles counterweight, metal, dark. Anchors: mount_top_l/r, mount_bottom_l/r, lift_eye_0.., tail.
-- canopy: ROPS/TOPS frame of bent tube with a moulded roof, origin = on the floor midway between the front feet line and rear feet line. style four_post|two_post, width (0.96 between post centres), rear_width (same), depth (1.05 front feet to rear feet), height (1.62 floor to roof top), rear_rise (0; rear feet higher than the front by this), post_diameter (0.06), post_lean_deg (6 front posts lean back), roof_overhang (0.07), roof_thickness (0.045), roof_crown (0.015), guard_bar (false: bar across the front posts), foot_bolts (4). Roles tube, roof, foot, bolt. Anchors: foot_fl/fr/rl/rr, roof_centre, light_l/r, mirror_l/r, rear_light.
+- canopy: ROPS/TOPS frame of bent tube with a moulded roof, origin = on the floor midway between the front feet line and rear feet line. style four_post|two_post, width (0.96 between post centres), rear_width (same), depth (1.05 front feet to rear feet), height (1.62 floor to roof top), rear_rise (0; rear feet higher than the front by this), post_diameter (0.06), post_lean_deg (6 front posts lean back), roof_overhang (0.07), roof_thickness (0.06), roof_crown (0.015), guard_bar (false: bar across the front posts), foot_bolts (4), lights (2 twin-LED work lights under the roof's front edge beside the posts; 0 = none), mirrors (2 on stalks from the front posts; 1 = left only, 0 = none), mirror_reach (0.3 stalk length, outward and forward), mirror_size [w,h] ([0.11,0.17]), grab_handle left|right|both|none (left: on the outside of that front post). It draws its own lights, mirrors and handle: add work_light / mirror details only for extra ones (light_l/r, mirror_l/r, rear_light stay free for them). Roles tube, roof, foot (feet, light and mirror housings), bolt, lens, glass. Anchors: foot_fl/fr/rl/rr, roof_centre, light_l/r, mirror_l/r, rear_light.
 - cab_shell: closed pressed-steel cab, open inside, origin = floor centre at the bottom. width (1.0), depth (1.5), height (1.65), front_rake_deg (8), pillar (0.07), corner (0.07 pillar radius), door_side left|right, lower_front_pane (true), door_half_pane (true), rear_window (true), roof_crown (0.03), roof_overhang (0.03), sill (0.75 waist: lower edge of the main windows), handle_height (0.9). The door is a panel in its own gap with two hinges and a latch. Roles paint, glass, seal, trim, floor. Anchors: seat_mount, door_handle, wiper_pivot, mirror_l/r, roof_light_l/r, roof_centre, beacon.
-- operator_station: seat on a pedestal with armrest consoles and joysticks, travel levers and pedals, blade lever, throttle, display on an arm from the console, pilot hoses, floor mat. Origin = on the seat mount surface under the seat, facing +X; the floor is floor_drop below. seat_width (0.48), seat_height (0.22 cushion top above the mount), back_height (0.55), headrest (true), console_length (0.55), console_width (0.13), floor_drop (0.25), lever_reach (0.52 x of the travel levers), travel_levers (2; 0 = none), lever_height (0.52), pedals (true), blade_lever (true), throttle (true), display (true), display_side left|right, hoses (true), mat [length,width] ([0.5,0.6]; 0 = none), suspension (true: boot under the seat). Roles cushion, frame, console, grip, boot, lever, rubber, metal, screen, mat. Anchors: seat_reference, eye, joystick_l, joystick_r, travel_l, travel_r, blade, throttle, display.
+- operator_station: seat on a pedestal, a console pod each side (dark deck, role frame, over a deep body, role console) with a joystick in a boot, armrests on the seat back, travel levers and pedals, blade lever, throttle, display on an arm from the console, red safety lever, pilot hoses from the console noses down to the floor, floor mat. Origin = on the seat mount surface under the seat, facing +X; the floor is floor_drop below and must reach 0.15 past the console noses (x = console_length - 0.14). seat_width (0.48), seat_height (0.22 cushion top above the mount), back_height (0.55), headrest (true), armrests (true), console_length (0.55), console_width (0.16), safety_lever left|right|both|none (left: on that console's outer side), floor_drop (0.25), lever_reach (0.52 x of the travel levers), travel_levers (2; 0 = none), lever_height (0.52), pedals (true), blade_lever (true), throttle (true), display (true), display_side left|right, hoses (true), mat [length,width] ([0.5,0.6]; 0 = none), suspension (true: boot under the seat). Roles cushion, frame, console, grip, boot, lever, rubber, metal, screen, mat, safety (red). Anchors: seat_reference, eye, joystick_l, joystick_r, travel_l, travel_r, blade, throttle, display, safety_lever.
 - hood: engine hood, origin = centre of the rear (cab-side) face at the bottom, nose toward +X. length (1.4), width (1.1), height (0.75), front_width (0.85 of width), drop (0.08 the top falls to the front), crown (0.03), shoulder (0.09), corner (0.12 nose corners in plan), grille [w,h] ([0.55,0.4]), slats (7), slats_along horizontal|vertical, lamps none|round|square, lamp_size (0.13), side_louvres (5; 0 = none), split (0.5; 0 = none: a panel gap across). Roles paint, grille, dark, lens, trim, gap. Anchors: grille_centre, lamp_l/r, top_rear, exhaust, hinge_l/r.
 - fender: round-topped wheel guard, origin = wheel centre, wheel axis Y, front end +X, rolled edge on +Y, stays run out 0.1 past the -Y edge to the frame (turn 180 about Z for the other side). radius (0.62 inside), width (0.4), arc_deg (150), flat_top (0), tilt_deg (0 the arc's middle leans forward by this), thickness (0.006), lip (0.03 rolled edge), stays (2), flap (false). Roles paint, stay, rubber. Anchors: stay_0.., top, front_end, rear_end.
 - dump_body: tipper body, origin = underside of its sills at the front centre, body runs toward -X (cab guard toward +X). length (4.2), width (2.3), height (0.9), floor_rake_deg (0 floor rising to the rear), ribs (6 per side), rib_style box|flat|none, top_rail (0.09), cab_guard (0.5 length over the cab; 0 = none), headboard_extra (0.25 above the sides), mid_rail (true), hinge_x (length-0.5), hoist_x (1.4 from the front), sill (0.14 depth of the sills under the floor). Roles paint, metal. Anchors: tip_pin_l/r, hoist_lug, tailgate_pivot_l/r, tailgate_latch_l/r, floor_centre.
@@ -1107,8 +1107,8 @@ impl Feature {
                 z0: self.z - 0.5 * d.y,
                 z1: self.z + 0.5 * d.y,
                 r: 0.03f32.min(0.25 * d.y),
-                depth: 0.014,
-                lip: 0.002,
+                depth: 0.016,
+                lip: 0.0025,
             },
             None => Pocket {
                 s0: self.s - 0.5 * self.size.x,
@@ -1136,12 +1136,12 @@ impl Feature {
                         k.z0 - 0.003,
                         k.z1 + 0.003,
                         k.r + 0.003,
-                        0.0128,
-                        0.018,
+                        0.0155,
+                        0.0185,
                         &[],
                     ),
                 );
-                let g = 0.005;
+                let g = 0.0065;
                 let gs = self.s + self.shift.x * (0.5 * (d.x - self.size.x) - 0.03).max(0.0);
                 let gz = self.z + self.shift.y * (0.5 * (d.y - self.size.y) - 0.03).max(0.0);
                 let open = Pocket {
@@ -1164,7 +1164,7 @@ impl Feature {
                         k.z1 - g,
                         (k.r - g).max(0.004),
                         0.0006,
-                        0.020,
+                        0.0215,
                         if has {
                             std::slice::from_ref(&open)
                         } else {
@@ -1258,17 +1258,18 @@ fn tread(outline: &[Col], z: f32, pattern: FloorPattern, margin: f32) -> MeshDat
     match pattern {
         FloorPattern::Plain => {}
         FloorPattern::Studs => {
-            let pitch = 0.042;
+            let pitch = 0.037;
             let (nx, ny) = (
                 ((hi.x - lo.x) / pitch) as usize + 1,
                 ((hi.y - lo.y) / pitch) as usize + 1,
             );
             let loz = [
-                Vec2::new(0.013, 0.0),
-                Vec2::new(0.0, 0.005),
-                Vec2::new(-0.013, 0.0),
-                Vec2::new(0.0, -0.005),
+                Vec2::new(0.0135, 0.0),
+                Vec2::new(0.0, 0.0058),
+                Vec2::new(-0.0135, 0.0),
+                Vec2::new(0.0, -0.0058),
             ];
+            let mut mb = Mb::default();
             let mut placed = 0;
             for i in 0..nx {
                 for j in 0..ny {
@@ -1276,18 +1277,29 @@ fn tread(outline: &[Col], z: f32, pattern: FloorPattern, margin: f32) -> MeshDat
                         lo.x + (i as f32 + 0.5) * pitch,
                         lo.y + (j as f32 + 0.5) * pitch,
                     );
-                    if inside_by(outline, c) < margin + 0.014 || placed >= 420 {
+                    if inside_by(outline, c) < margin + 0.014 || placed >= 520 {
                         continue;
                     }
                     placed += 1;
                     let rot = Vec2::from_angle(if (i + j) % 2 == 0 { 0.785 } else { -0.785 });
-                    let o: Vec<Vec2> = loz.iter().map(|p| c + rot.rotate(*p)).collect();
-                    merge(
-                        &mut m,
-                        gen::bevel_prism(&o, z - 0.0015, z + 0.003, 0.0, 0.0015),
-                    );
+                    // A closed frustum: 12 triangles a stud.
+                    let lo: Vec<Vec3> = loz
+                        .iter()
+                        .map(|p| (c + rot.rotate(*p)).extend(z - 0.0015))
+                        .collect();
+                    let hi: Vec<Vec3> = loz
+                        .iter()
+                        .map(|p| (c + rot.rotate(*p * 0.62)).extend(z + 0.0036))
+                        .collect();
+                    mb.quad([lo[3], lo[2], lo[1], lo[0]], None);
+                    mb.quad([hi[0], hi[1], hi[2], hi[3]], None);
+                    for k in 0..4 {
+                        let n = (k + 1) % 4;
+                        mb.quad([lo[k], lo[n], hi[n], hi[k]], None);
+                    }
                 }
             }
+            merge(&mut m, mb.0);
         }
         FloorPattern::Ribs => {
             let pitch = 0.03;
@@ -1423,6 +1435,16 @@ pub struct HouseShell {
     pub skirt_height: f64,
     // Grilles and louvred doors; default: a set like a mini excavator's.
     pub grilles: Option<Vec<HouseGrille>>,
+    // Dark underframe showing under the covers; 0 = covers down to the skirt.
+    pub frame_height: f64,
+    // Shadow gap between the counterweight band and the engine cover.
+    pub band_gap: f64,
+    // The engine cover stands in from the band by this.
+    pub band_step: f64,
+    // Lamp clusters set in the counterweight's tail (0 or 2).
+    pub rear_lamps: usize,
+    // A studded step out of the underframe below the entry sill.
+    pub entry_step: bool,
 }
 
 impl Default for HouseShell {
@@ -1454,6 +1476,11 @@ impl Default for HouseShell {
             skirt_radius: 0.42,
             skirt_height: 0.05,
             grilles: None,
+            frame_height: 0.055,
+            band_gap: 0.02,
+            band_step: 0.02,
+            rear_lamps: 2,
+            entry_step: true,
         }
     }
 }
@@ -1465,6 +1492,8 @@ struct HouseLay {
     front: f32,
     rear: f32,
     zb: f32,
+    /// Bottom of the covers (the underframe shows between zb and zc).
+    zc: f32,
     g: f32,
     xe: f32,
     xs: f32,
@@ -1488,11 +1517,17 @@ impl HouseShell {
         let rt_max = hw.min(0.5 * (front + rear));
         let rt = (0.1 + (rt_max - 0.1) * self.tail_round as f32).clamp(0.03, rt_max);
         let yt = -hw + self.tower_width as f32;
+        let zb = self.skirt_height as f32;
+        let mut fh = (self.frame_height as f32).min(self.floor_height as f32 - zb - 0.06);
+        if self.counterweight_height > 0.0 {
+            fh = fh.min(self.counterweight_height as f32 - zb - 0.1);
+        }
         HouseLay {
             hw,
             front,
             rear,
-            zb: self.skirt_height as f32,
+            zb,
+            zc: zb + fh.max(0.0),
             g: self.gap as f32,
             xe: self.engine_front as f32,
             xs: self.seat_base_front as f32,
@@ -1523,6 +1558,12 @@ impl HouseShell {
         within("gap", self.gap, 0.004, 0.03)?;
         within("shoulder", self.shoulder, 0.01, 0.15)?;
         within("crown", self.crown, 0.0, 0.08)?;
+        within("frame_height", self.frame_height, 0.0, 0.3)?;
+        within("band_gap", self.band_gap, 0.004, 0.06)?;
+        within("band_step", self.band_step, 0.0, 0.06)?;
+        if self.rear_lamps != 0 && self.rear_lamps != 2 {
+            return Err("rear_lamps must be 0 or 2".into());
+        }
         let zb = self.skirt_height;
         within("floor_height", self.floor_height, zb + 0.08, 2.0)?;
         within(
@@ -1642,7 +1683,8 @@ impl HouseShell {
         let mut an: Vec<(&'static str, Vec3)> = vec![("slew_centre", Vec3::ZERO)];
         let g2 = 0.5 * l.g;
         let band = l.hcw > 0.0;
-        let step = if band { 0.012 } else { 0.0 };
+        let step = if band { self.band_step as f32 } else { 0.0 };
+        let bg = self.band_gap as f32;
         // Covers: outline, bottom, top, role.
         let mk = |c: Vec<Col>, z0: f32, z1: f32, crown: f32, top_r: f32| Slab {
             top_r,
@@ -1654,7 +1696,7 @@ impl HouseShell {
         // Engine cover.
         let eng = mk(
             clip_box(&self.plan(&l, step), (None, Some(l.xe - g2)), (None, None)),
-            if band { l.hcw + l.g } else { l.zb },
+            if band { l.hcw + bg } else { l.zc },
             l.h,
             l.crown,
             l.sh,
@@ -1675,7 +1717,7 @@ impl HouseShell {
                         (Some(*a), Some(*b)),
                         (None, Some(if slot { l.yt } else { l.yt - g2 })),
                     ),
-                    l.zb,
+                    l.zc,
                     l.ht,
                     l.crown,
                     l.sh,
@@ -1689,14 +1731,14 @@ impl HouseShell {
                 (Some(l.xe + g2), Some(l.xs - g2)),
                 (Some(ylo), None),
             ),
-            l.zb,
+            l.zc,
             l.hs,
             l.crown * 0.6,
             l.sh,
         );
         let sill = mk(
             clip_box(&plan0, (Some(l.xs + g2), None), (Some(ylo), None)),
-            l.zb,
+            l.zc,
             l.hf,
             0.0,
             0.016,
@@ -1755,12 +1797,12 @@ impl HouseShell {
                 HouseWall::Tower => {
                     let a = tw.nearest(Vec2::new(l.xe, -l.hw));
                     let b = tw.nearest(Vec2::new(l.front, -l.hw));
-                    (&tw, a, tw.ahead(a, b), l.zb + 0.03, l.ht - l.sh - 0.02)
+                    (&tw, a, tw.ahead(a, b), l.zc + 0.03, l.ht - l.sh - 0.02)
                 }
                 HouseWall::Sill => {
                     let a = sw.nearest(Vec2::new(l.front, l.hw));
                     let b = sw.nearest(Vec2::new(l.xs, l.hw));
-                    (&sw, a, sw.ahead(a, b), l.zb + 0.02, l.hf - 0.03)
+                    (&sw, a, sw.ahead(a, b), l.zc + 0.02, l.hf - 0.03)
                 }
                 HouseWall::SeatFront => {
                     let a = stw.nearest(Vec2::new(l.xs, ylo));
@@ -1859,6 +1901,12 @@ impl HouseShell {
             "tower_top",
             last.on_top(Vec2::new(l.front - 0.22, 0.5 * (-l.hw + l.yt))),
         ));
+        // Entry step: a plate out of the underframe under the sill.
+        let step_x = l.xs + 0.34 * (l.front - l.xs);
+        let step_on = self.entry_step && l.zc - l.zb > 0.03 && l.front - l.xs > 0.4;
+        if step_on {
+            an.push(("entry_step", Vec3::new(step_x, l.hw + 0.045, l.zc + 0.004)));
+        }
         let anchors = |an: Vec<(&'static str, Vec3)>| -> Vec<(&'static str, [f64; 3])> {
             let flip = self.operator_side == Side::Right;
             named(an)
@@ -1923,7 +1971,7 @@ impl HouseShell {
                         &clip_box(&plan0, (None, Some(l.xe - g2)), (None, None)),
                         0.05,
                     ),
-                    l.zb,
+                    l.zc,
                     l.hcw,
                 )
             };
@@ -1935,29 +1983,85 @@ impl HouseShell {
                     cww.nearest(Vec2::new(l.xe, l.hw)),
                     cww.nearest(Vec2::new(l.xe, -l.hw)),
                 );
-            let zc = l.zb + 0.42 * (l.hcw - l.zb);
+            let zt = l.zc + 0.4 * (l.hcw - l.zc);
             let mut pockets = Vec::new();
-            if arc > 0.5 && l.hcw - l.zb > 0.2 {
+            if arc > 0.5 && l.hcw - l.zc > 0.2 {
                 for sgn in [-1.0f32, 1.0] {
                     let s = mid + sgn * 0.55 * arc;
                     pockets.push(Pocket {
                         s0: s - 0.045,
                         s1: s + 0.045,
-                        z0: zc - 0.028,
-                        z1: zc + 0.028,
+                        z0: zt - 0.028,
+                        z1: zt + 0.028,
                         r: 0.02,
                         depth: 0.03,
                         lip: 0.004,
                     });
                 }
             }
+            let ties = pockets.len();
+            // Lamp clusters: a recess each side of the middle with two
+            // round lamps in bezels.
+            let zl = l.zc + 0.66 * (l.hcw - l.zc);
+            if self.rear_lamps == 2 && arc > 0.45 && l.hcw - l.zc > 0.16 {
+                for sgn in [-1.0f32, 1.0] {
+                    let s = mid + sgn * 0.3 * arc;
+                    pockets.push(Pocket {
+                        s0: s - 0.062,
+                        s1: s + 0.062,
+                        z0: zl - 0.03,
+                        z1: zl + 0.03,
+                        r: 0.012,
+                        depth: 0.014,
+                        lip: 0.003,
+                    });
+                }
+            }
             let (m, b) = cw.build(&pockets);
             o.add("counterweight", m);
-            for k in &pockets {
+            for k in &pockets[..ties] {
                 let s = 0.5 * (k.s0 + k.s1);
                 let bar = gen::rcyl(0.007, -0.034, 0.034, 0.002, 12);
                 let q = gen::frame(Vec3::Z, b.wall.n3(s)) * gen::q_x();
-                o.add("metal", place(bar, q, b.wall.at(s, zc, 0.014)));
+                o.add("metal", place(bar, q, b.wall.at(s, zt, 0.014)));
+            }
+            for k in &pockets[ties..] {
+                let sm = 0.5 * (k.s0 + k.s1);
+                o.add(
+                    "trim",
+                    patch(
+                        &b.wall,
+                        k.s0 + 0.004,
+                        k.s1 - 0.004,
+                        k.z0 + 0.004,
+                        k.z1 - 0.004,
+                        0.008,
+                        0.006,
+                        0.02,
+                        &[],
+                    ),
+                );
+                for ds in [-0.028f32, 0.028] {
+                    let s = sm + ds;
+                    let q = b.wall.onto(s);
+                    let p = b.wall.at(s, zl, 0.006);
+                    o.add(
+                        "trim",
+                        place(gen::ring(0.015, 0.02, -0.004, 0.005, 20), q, p),
+                    );
+                    let mut lens = gen::lathe(
+                        &[
+                            (0.0, -0.004),
+                            (0.016, -0.004),
+                            (0.016, 0.001),
+                            (0.011, 0.0035),
+                            (0.0, 0.0045),
+                        ],
+                        20,
+                    );
+                    smooth::smooth_normals(&mut lens);
+                    o.add("lens", place(lens, q, p));
+                }
             }
             // What shows in the gap under the engine cover.
             let core = round_cuts(
@@ -1968,13 +2072,20 @@ impl HouseShell {
                 ),
                 0.03,
             );
-            o.add("gap", block(&core, l.hcw - 0.02, l.hcw + l.g + 0.02, 0.002));
+            o.add("gap", block(&core, l.hcw - 0.02, l.hcw + bg + 0.02, 0.002));
         }
-        // Base plate and gap fillers.
+        // Underframe: a dark web set in under the covers, a flange proud
+        // of it at the bottom; then the gap fillers.
         o.add(
-            "gap",
-            block(&self.plan(&l, 0.016), l.zb - 0.012, l.zb + 0.02, 0.003),
+            "metal",
+            block(&self.plan(&l, 0.018), l.zb - 0.012, l.zc + 0.02, 0.003),
         );
+        if l.zc - l.zb > 0.03 {
+            o.add(
+                "metal",
+                block(&self.plan(&l, 0.003), l.zb - 0.012, l.zb + 0.012, 0.004),
+            );
+        }
         let deep = self.plan(&l, 0.022);
         let mut filler = |x: (f32, f32), y: (f32, f32), top: f32| {
             let c = clip_box(&deep, (Some(x.0), Some(x.1)), (Some(y.0), Some(y.1)));
@@ -2011,6 +2122,21 @@ impl HouseShell {
         if let Some(x) = self.tower_split {
             let x = x as f32;
             filler((x - g2 - e, x + g2 + e), (-l.hw, l.yt), l.ht - l.sh - 0.012);
+        }
+        if step_on {
+            let so = rrect(
+                step_x - 0.14,
+                step_x + 0.14,
+                l.hw - 0.03,
+                l.hw + 0.09,
+                0.018,
+            );
+            o.add("floor", block(&so, l.zc - 0.012, l.zc + 0.004, 0.002));
+            let face = clip_box(&so, (None, None), (Some(l.hw + 0.004), None));
+            o.add(
+                "floor",
+                tread(&face, l.zc + 0.004, FloorPattern::Studs, 0.002),
+            );
         }
         // Floor plate with its tread.
         let fo = round_cuts(
@@ -2152,6 +2278,15 @@ fn at_height(path: &[Vec3], z: f32) -> Vec3 {
     path[0]
 }
 
+/// A plain disc about Z with its top edge chamfered: bolt heads, small
+/// bosses (a third of the triangles of a rounded one).
+fn puck(r: f32, z0: f32, z1: f32, c: f32, segs: usize) -> MeshData {
+    gen::lathe(
+        &[(0.0, z0), (r, z0), (r, z1 - c), (r - c, z1), (0.0, z1)],
+        segs,
+    )
+}
+
 fn sphere(r: f32, segs: usize) -> MeshData {
     let n = (segs / 2).max(4);
     let prof: Vec<(f32, f32)> = (0..=n)
@@ -2174,6 +2309,18 @@ pub enum CanopyStyle {
     #[default]
     FourPost,
     TwoPost,
+}
+
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum HandleSide {
+    None,
+    #[default]
+    Left,
+    Right,
+    Both,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -2200,6 +2347,16 @@ pub struct Canopy {
     pub guard_bar: bool,
     // Bolts per foot (2 or 4).
     pub foot_bolts: usize,
+    // Twin-LED work lights under the roof's front edge (0 or 2).
+    pub lights: usize,
+    // Mirrors on stalks from the front posts (0, 1 = left only, 2).
+    pub mirrors: usize,
+    // Stalk length, outward and forward.
+    pub mirror_reach: f64,
+    // Mirror glass width and height.
+    pub mirror_size: [f64; 2],
+    // A grab handle on the outside of a front post.
+    pub grab_handle: HandleSide,
 }
 
 impl Default for Canopy {
@@ -2214,10 +2371,15 @@ impl Default for Canopy {
             post_diameter: 0.06,
             post_lean_deg: 6.0,
             roof_overhang: 0.07,
-            roof_thickness: 0.045,
+            roof_thickness: 0.06,
             roof_crown: 0.015,
             guard_bar: false,
             foot_bolts: 4,
+            lights: 2,
+            mirrors: 2,
+            mirror_reach: 0.3,
+            mirror_size: [0.11, 0.17],
+            grab_handle: HandleSide::Left,
         }
     }
 }
@@ -2251,6 +2413,13 @@ impl Canopy {
         if self.foot_bolts != 2 && self.foot_bolts != 4 {
             return Err("foot_bolts must be 2 or 4".into());
         }
+        if self.lights != 0 && self.lights != 2 {
+            return Err("lights must be 0 or 2".into());
+        }
+        count("mirrors", self.mirrors, 0, 2)?;
+        within("mirror_reach", self.mirror_reach, 0.12, 0.6)?;
+        within("mirror_size width", self.mirror_size[0], 0.06, 0.3)?;
+        within("mirror_size height", self.mirror_size[1], 0.08, 0.4)?;
         Ok(())
     }
 
@@ -2320,14 +2489,15 @@ impl Canopy {
             ),
         ));
         let lx = l.roof_x.1 - 0.5 * self.roof_thickness as f32 - 0.05;
-        a.push(("light_l", Vec3::new(lx, 0.6 * yf, l.roof_z0)));
-        a.push(("light_r", Vec3::new(lx, -0.6 * yf, l.roof_z0)));
+        let zl = l.roof_z0 - LINER;
+        a.push(("light_l", Vec3::new(lx, 0.6 * yf, zl)));
+        a.push(("light_r", Vec3::new(lx, -0.6 * yf, zl)));
         a.push((
             "rear_light",
             Vec3::new(
                 l.roof_x.0 + 0.5 * self.roof_thickness as f32 + 0.05,
                 0.0,
-                l.roof_z0,
+                zl,
             ),
         ));
         // Mirror mounts: on the outside of the front posts (four post) or
@@ -2341,6 +2511,163 @@ impl Canopy {
         a.push(("mirror_r", Vec3::new(m.x, -m.y - l.r, m.z)));
         named(a)
     }
+}
+
+/// Depth of the liner under the canopy roof.
+const LINER: f32 = 0.014;
+
+/// Built for the left (+Y) side; flips to the right for `sy` < 0.
+fn mirror_side(m: &mut MeshData, sy: f32) {
+    if sy < 0.0 {
+        mirror_y(m);
+    }
+}
+
+/// A twin-LED work light hanging under a surface at `at` (z down), its
+/// lenses toward +X and tipped a little down: base plate, yoke, finned
+/// housing, bezel, two lenses.
+fn led_light(o: &mut Out, at: Vec3, w: f32) {
+    let (bx, bz) = (0.44 * w, 0.48 * w);
+    let mut br = gen::at(
+        gen::brick(Vec3::new(0.46 * w, 0.62 * w, 0.012), 0.003),
+        Vec3::new(0.0, 0.0, -0.003),
+    );
+    let zc = -(0.009 + 0.12 * w + 0.5 * bz);
+    for sy in [1.0f32, -1.0] {
+        merge(
+            &mut br,
+            gen::at(
+                gen::brick(
+                    Vec3::new(0.2 * w, 0.006, 0.12 * w + 0.5 * bz + 0.006),
+                    0.0015,
+                ),
+                Vec3::new(0.0, sy * (0.5 * w + 0.002), 0.5 * (zc - 0.006)),
+            ),
+        );
+        merge(
+            &mut br,
+            place(
+                puck(0.09 * w, -0.002, 0.005, 0.0015, 10),
+                gen::q_y() * Quat::from_rotation_x(if sy > 0.0 { 0.0 } else { PI }),
+                Vec3::new(0.0, sy * (0.5 * w + 0.004), zc),
+            ),
+        );
+    }
+    // The yoke's ears reach the plate through a bridge.
+    merge(
+        &mut br,
+        gen::at(
+            gen::brick(Vec3::new(0.2 * w, w + 0.016, 0.006), 0.0015),
+            Vec3::new(0.0, 0.0, -0.011),
+        ),
+    );
+    o.add("foot", gen::at(br, at));
+    let q = Quat::from_rotation_y(9f32.to_radians());
+    let c = at + Vec3::Z * zc;
+    let mut body = smooth::rounded([bx, w, bz], Soft::round(0.07 * w));
+    for k in 0..4 {
+        let z = (k as f32 - 1.5) * 0.105 * w;
+        merge(
+            &mut body,
+            gen::at(
+                gen::brick(Vec3::new(0.1 * w, 0.84 * w, 0.045 * w), 0.008 * w),
+                Vec3::new(-0.5 * bx - 0.03 * w, 0.0, z),
+            ),
+        );
+    }
+    let rect = |hy: f32, hz: f32, cy: f32| -> Vec<Vec2> {
+        smooth::rounded_rect(hy, hz, 0.035 * w, 0.0, 2)
+            .iter()
+            .map(|p| Vec2::new(p.x + cy, p.y))
+            .collect()
+    };
+    let (ly, lz) = (0.19 * w, 0.15 * w);
+    let qp = gen::q_prof_x();
+    // Bezel: a frame of bars round the two lenses.
+    let xb = 0.5 * bx + 0.002;
+    let (ey, ez) = (0.5 * w + 0.003, 0.5 * bz + 0.003);
+    for sgn in [1.0f32, -1.0] {
+        merge(
+            &mut body,
+            gen::at(
+                gen::brick(Vec3::new(0.012, 2.0 * ey, ez - lz), 0.002),
+                Vec3::new(xb, 0.0, sgn * 0.5 * (ez + lz)),
+            ),
+        );
+        let y0 = 0.235 * w + ly;
+        merge(
+            &mut body,
+            gen::at(
+                gen::brick(Vec3::new(0.012, ey - y0, 2.0 * ez), 0.002),
+                Vec3::new(xb, sgn * 0.5 * (ey + y0), 0.0),
+            ),
+        );
+    }
+    merge(
+        &mut body,
+        gen::at(
+            gen::brick(Vec3::new(0.012, 2.0 * (0.235 * w - ly), 2.0 * ez), 0.002),
+            Vec3::new(xb, 0.0, 0.0),
+        ),
+    );
+    o.add("foot", place(body, q, c));
+    let mut lens = MeshData::default();
+    for cy in [0.235 * w, -0.235 * w] {
+        merge(
+            &mut lens,
+            gen::bevel_prism(
+                &rect(ly - 0.0015, lz - 0.0015, cy),
+                0.5 * bx - 0.004,
+                0.5 * bx + 0.004,
+                0.0,
+                0.0012,
+            ),
+        );
+    }
+    o.add("lens", place(lens, q * qp, c));
+}
+
+/// A mirror on a stalk from a post: clamp round the post at `post` (axis
+/// `dir`, tube radius `r`), stalk outward (side `sy`) and forward, a
+/// housing hanging from its end with the glass toward the operator.
+fn stalk_mirror(o: &mut Out, post: Vec3, dir: Vec3, r: f32, sy: f32, reach: f32, size: Vec2) {
+    let mut foot = place(
+        gen::ring(r - 0.003, r + 0.007, -0.022, 0.022, 24),
+        Quat::from_rotation_arc(Vec3::Z, dir),
+        post,
+    );
+    let s0 = post + Vec3::Y * (r + 0.002);
+    merge(
+        &mut foot,
+        place(puck(0.016, -0.004, 0.012, 0.003, 12), gen::q_y(), s0),
+    );
+    let e1 = s0 + Vec3::new(0.5, 0.866, 0.0) * reach;
+    let e2 = e1 - Vec3::Z * 0.05;
+    let stalk = tube(&bend_path(&[s0, e1, e2], 0.045), 0.008, 10);
+    let (gw, gh) = (size.x, size.y);
+    let (hw, hh, ht) = (gw + 0.024, gh + 0.024, 0.034);
+    let q = Quat::from_rotation_z(20f32.to_radians());
+    let hc = e2 - Vec3::Z * (0.5 * hh - 0.012);
+    merge(&mut foot, gen::at(sphere(0.014, 10), e2));
+    merge(
+        &mut foot,
+        place(smooth::rounded([ht, hw, hh], Soft::round(0.012)), q, hc),
+    );
+    let glass = gen::bevel_prism(
+        &gen::crect(0.5 * gw, 0.5 * gh, 0.008),
+        0.5 * ht - 0.004,
+        0.5 * ht + 0.002,
+        0.0,
+        0.0005,
+    );
+    let mut glass = place(glass, q * Quat::from_rotation_z(PI) * gen::q_prof_x(), hc);
+    let mut stalk = stalk;
+    for m in [&mut foot, &mut stalk, &mut glass] {
+        mirror_side(m, sy);
+    }
+    o.add("foot", foot);
+    o.add("tube", stalk);
+    o.add("glass", glass);
 }
 
 pub(crate) fn canopy(c: &Canopy) -> Vec<(String, MeshData)> {
@@ -2436,6 +2763,72 @@ pub(crate) fn canopy(c: &Canopy) -> Vec<(String, MeshData)> {
             }
         }
     }
+    // Work lights under the roof's front edge, just inboard of the posts.
+    if c.lights == 2 {
+        let lw = 0.1f32;
+        let x = l.roof_x.1 - 0.5 * c.roof_thickness as f32 - 0.05;
+        let y = (l.hoop[0].y - r - 0.014 - 0.5 * lw).max(0.5 * lw + 0.01);
+        for sy in [1.0f32, -1.0] {
+            led_light(&mut o, Vec3::new(x, sy * y, l.roof_z0 - LINER), lw);
+        }
+    }
+    // Mirrors on stalks and a grab handle, on the front posts (four post)
+    // or the rail's front end (two post).
+    let (post, dir) = if four {
+        (
+            at_height(&path, 0.8 * l.zrail),
+            (l.hoop[1] - l.hoop[0]).normalize(),
+        )
+    } else {
+        (Vec3::new(l.hoop[0].x - 0.2, l.hoop[0].y, l.zrail), Vec3::X)
+    };
+    for (k, sy) in [1.0f32, -1.0].into_iter().enumerate() {
+        if k < c.mirrors {
+            stalk_mirror(
+                &mut o,
+                post,
+                dir,
+                r,
+                sy,
+                c.mirror_reach as f32,
+                Vec2::new(c.mirror_size[0] as f32, c.mirror_size[1] as f32),
+            );
+        }
+        let want = match c.grab_handle {
+            HandleSide::None => false,
+            HandleSide::Left => sy > 0.0,
+            HandleSide::Right => sy < 0.0,
+            HandleSide::Both => true,
+        };
+        if want && four {
+            let (a, b) = (
+                at_height(&path, 0.34 * l.zrail),
+                at_height(&path, 0.56 * l.zrail),
+            );
+            let out = Vec3::Y * sy;
+            let hp = bend_path(
+                &[
+                    a + out * (r - 0.004),
+                    a + out * (r + 0.065),
+                    b + out * (r + 0.065),
+                    b + out * (r - 0.004),
+                ],
+                0.03,
+            );
+            let mut h = tube(&hp, 0.011, 12);
+            mirror_side(&mut h, sy);
+            o.add("tube", h);
+            for p in [a, b] {
+                let mut f = place(
+                    puck(0.019, -0.003, 0.007, 0.002, 14),
+                    gen::q_y(),
+                    Vec3::new(p.x, p.y + r, p.z),
+                );
+                mirror_side(&mut f, sy);
+                o.add("foot", f);
+            }
+        }
+    }
     // Roof: a moulded slab with a rolled edge and a drip rail under it.
     let rc = (0.14f32).min(0.3 * l.roof_hy);
     let roof = Slab {
@@ -2450,6 +2843,23 @@ pub(crate) fn canopy(c: &Canopy) -> Vec<(String, MeshData)> {
     };
     let (rm, rb) = roof.build(&[]);
     o.add("roof", rm);
+    // A liner under it, set in from the rim: the edge reads as two steps.
+    let li = 0.4 * c.roof_thickness as f32 + 0.012;
+    o.add(
+        "roof",
+        block(
+            &rrect(
+                l.roof_x.0 + li,
+                l.roof_x.1 - li,
+                -l.roof_hy + li,
+                l.roof_hy - li,
+                (rc - li).max(0.02),
+            ),
+            l.roof_z0 - LINER,
+            l.roof_z0 + 0.01,
+            0.005,
+        ),
+    );
     let zr = l.roof_z0 + 0.3 * c.roof_thickness as f32 + 0.004;
     let rail: Vec<Vec3> = rb
         .wall
@@ -2511,6 +2921,10 @@ pub struct OperatorStation {
     pub hoses: bool,
     // Floor mat length and width; 0 = none.
     pub mat: [f64; 2],
+    // Padded armrests on arms from the seat back.
+    pub armrests: bool,
+    // The red pilot cut-off lever on a console's outer side.
+    pub safety_lever: HandleSide,
 }
 
 impl Default for OperatorStation {
@@ -2522,7 +2936,7 @@ impl Default for OperatorStation {
             headrest: true,
             suspension: true,
             console_length: 0.55,
-            console_width: 0.13,
+            console_width: 0.16,
             floor_drop: 0.25,
             lever_reach: 0.52,
             travel_levers: 2,
@@ -2534,6 +2948,8 @@ impl Default for OperatorStation {
             display_side: Side::Right,
             hoses: true,
             mat: [0.5, 0.6],
+            armrests: true,
+            safety_lever: HandleSide::Left,
         }
     }
 }
@@ -2610,6 +3026,16 @@ impl OperatorStation {
         Vec3::new(l.cx1 - 0.24, -(l.cy + 0.5 * cw + 0.045), l.ctop + 0.1)
     }
 
+    /// The safety lever's pivot and grip end on the left console (mirror
+    /// y for the right).
+    fn safety_at(&self) -> (Vec3, Vec3) {
+        let l = self.lay();
+        let cw = self.console_width as f32;
+        let p = Vec3::new(l.cx1 - 0.14, l.cy + 0.5 * cw + 0.011, l.ctop - 0.078);
+        let a = 38f32.to_radians();
+        (p, p + Vec3::new(a.cos(), 0.0, a.sin()) * 0.19)
+    }
+
     fn throttle_knob(&self) -> Vec3 {
         let l = self.lay();
         Vec3::new(l.cx1 - 0.2, -l.cy + 0.03, l.ctop + 0.062)
@@ -2661,7 +3087,12 @@ impl OperatorStation {
         if self.display {
             let (p, post) = self.display_at();
             a.push(("display", p + Vec3::new(-0.03, 0.0, post)));
-            let _ = l;
+        }
+        let (_, grip) = self.safety_at();
+        match self.safety_lever {
+            HandleSide::None => {}
+            HandleSide::Right => a.push(("safety_lever", grip * Vec3::new(1.0, -1.0, 1.0))),
+            _ => a.push(("safety_lever", grip)),
         }
         named(a)
     }
@@ -2754,7 +3185,7 @@ fn seat_parts(o: &mut Out, w: f32, hs: f32, hb: f32, headrest: bool, suspension:
         merge(
             &mut cu,
             gen::at(
-                smooth::rounded([cl - 0.03, 0.2 * w, 0.06], Soft::round(0.028)),
+                smooth::rounded([cl - 0.03, 0.2 * w, 0.06], Soft::round(0.018)),
                 Vec3::new(cx + 0.005, sy * 0.4 * w, hs - 0.016),
             ),
         );
@@ -2792,7 +3223,7 @@ fn seat_parts(o: &mut Out, w: f32, hs: f32, hb: f32, headrest: bool, suspension:
         merge(
             &mut cu,
             place(
-                smooth::rounded([0.07, 0.19 * w, 0.8 * hb], Soft::round(0.03)),
+                smooth::rounded([0.07, 0.19 * w, 0.8 * hb], Soft::round(0.018)),
                 q,
                 up(0.035, sy * 0.39 * w, 0.46 * hb),
             ),
@@ -2856,6 +3287,21 @@ fn seat_parts(o: &mut Out, w: f32, hs: f32, hb: f32, headrest: bool, suspension:
     o.add("cushion", cu);
 }
 
+/// A lighter rubber boot than [`gen::boot`] for the small ones.
+fn boot16(r0: f32, r1: f32, h: f32, folds: usize, depth: f32) -> MeshData {
+    let steps = folds * 3;
+    let profile: Vec<(f32, f32)> = (0..=steps)
+        .map(|i| {
+            let t = i as f32 / steps as f32;
+            let fold = (t * folds as f32 * PI).sin().abs();
+            (r0 + (r1 - r0) * t + depth * fold, t * h)
+        })
+        .collect();
+    let mut m = gen::lathe(&profile, 16);
+    smooth::smooth_normals(&mut m);
+    m
+}
+
 pub(crate) fn operator_station(s: &OperatorStation) -> Vec<(String, MeshData)> {
     let l = s.lay();
     let mut o = Out::default();
@@ -2868,13 +3314,16 @@ pub(crate) fn operator_station(s: &OperatorStation) -> Vec<(String, MeshData)> {
         s.headrest,
         s.suspension,
     );
-    // Consoles: moulded pods on arms from the seat pan.
+    // Consoles: a moulded deck over a deep body, carried on a bracket
+    // from the seat pan.
     let pan_z = l.hs - 0.085 + 0.012 - 0.015;
+    let deck_z = l.ctop - 0.05;
+    let body_z = (pan_z - 0.045).max(0.03);
     for sy in [1.0f32, -1.0] {
         let y = sy * l.cy;
         let pod = Slab {
-            top_r: 0.026,
-            bot_r: 0.02,
+            top_r: 0.02,
+            bot_r: 0.012,
             crown: 0.006,
             ..Slab::new(
                 rrect4(
@@ -2884,36 +3333,98 @@ pub(crate) fn operator_station(s: &OperatorStation) -> Vec<(String, MeshData)> {
                     y + 0.5 * cw,
                     [0.45 * cw, 0.45 * cw, 0.035, 0.035],
                 ),
-                l.ctop - 0.1,
+                deck_z,
                 l.ctop,
             )
         };
         let (pm, pb) = pod.build(&[]);
-        o.add("console", pm);
-        // Arm and post carrying the pod.
-        let mut arm = gen::at(
-            gen::brick(Vec3::new(0.07, 0.5 * cw + 0.06, 0.024), 0.005),
-            Vec3::new(-0.02, sy * (0.5 * l.w + 0.25 * cw + 0.01), pan_z),
-        );
-        merge(
-            &mut arm,
+        o.add("frame", pm);
+        let body = Slab {
+            top_r: 0.004,
+            bot_r: 0.028,
+            crown: 0.0,
+            ..Slab::new(
+                rrect4(
+                    l.cx0 + 0.02,
+                    l.cx1 - 0.075,
+                    y - 0.5 * cw + 0.012,
+                    y + 0.5 * cw - 0.012,
+                    [0.04, 0.04, 0.025, 0.025],
+                ),
+                body_z,
+                deck_z + 0.012,
+            )
+        };
+        o.add("console", body.build(&[]).0);
+        // Screws along the body's outer side.
+        for k in 0..3 {
+            let x = l.cx0 + 0.07 + k as f32 * 0.5 * (l.cx1 - l.cx0 - 0.2);
+            let mut b = place(
+                puck(0.007, -0.003, 0.003, 0.0012, 8),
+                gen::q_y(),
+                Vec3::new(x, l.cy + 0.5 * cw - 0.012, deck_z - 0.03),
+            );
+            mirror_side(&mut b, sy);
+            o.add("metal", b);
+        }
+        // Bracket from the seat pan into the body.
+        let (ya, yb) = (0.5 * l.w - 0.02, l.cy - 0.5 * cw + 0.03);
+        o.add(
+            "frame",
             gen::at(
-                gen::brick(Vec3::new(0.06, 0.03, l.ctop - 0.09 - pan_z + 0.012), 0.005),
-                Vec3::new(-0.02, y, 0.5 * (pan_z + l.ctop - 0.09) - 0.004),
+                gen::brick(Vec3::new(0.18, yb - ya, 0.03), 0.006),
+                Vec3::new(0.0, sy * 0.5 * (ya + yb), pan_z),
             ),
         );
-        o.add("frame", arm);
-        // Armrest pad.
-        let pl = (s.console_length as f32 - 0.27).min(0.3);
-        if pl > 0.1 {
-            let px = l.cx0 + 0.02 + 0.5 * pl;
-            o.add(
-                "cushion",
+        // Armrest: a pad on a steel arm hinged on the seat back.
+        if s.armrests {
+            let za = l.hs + 0.2;
+            let ys = 0.48 * l.w;
+            let mut arm = place(
+                gen::rcyl(0.026, -0.004, 0.036, 0.004, 16),
+                gen::q_y(),
+                Vec3::new(-0.195, ys, za),
+            );
+            merge(
+                &mut arm,
                 gen::at(
-                    smooth::rounded([pl, cw - 0.03, 0.034], Soft::round(0.014)),
-                    pb.on_top(Vec2::new(px, y)) + Vec3::Z * 0.011,
+                    gen::brick(Vec3::new(0.29, 0.03, 0.02), 0.004),
+                    Vec3::new(-0.055, ys + 0.035, za),
                 ),
             );
+            let mut pad = gen::at(
+                smooth::rounded([0.3, 0.076, 0.04], Soft::round(0.011)),
+                Vec3::new(-0.03, ys + 0.035, za + 0.026),
+            );
+            mirror_side(&mut arm, sy);
+            mirror_side(&mut pad, sy);
+            o.add("frame", arm);
+            o.add("cushion", pad);
+        }
+        // The red pilot cut-off lever on the outer side.
+        let lever = match s.safety_lever {
+            HandleSide::None => false,
+            HandleSide::Left => sy > 0.0,
+            HandleSide::Right => sy < 0.0,
+            HandleSide::Both => true,
+        };
+        if lever {
+            let (p, g) = s.safety_at();
+            let dir = (g - p).normalize();
+            let mut boss = place(gen::rcyl(0.019, -0.03, 0.007, 0.003, 14), gen::q_y(), p);
+            let mut red = tube(&[p, g - dir * 0.02], 0.0065, 10);
+            merge(
+                &mut red,
+                place(
+                    gen::rcyl(0.0125, -0.085, 0.0, 0.005, 12),
+                    Quat::from_rotation_arc(Vec3::Z, dir),
+                    g,
+                ),
+            );
+            mirror_side(&mut boss, sy);
+            mirror_side(&mut red, sy);
+            o.add("frame", boss);
+            o.add("safety", red);
         }
         // Joystick at the front.
         let jp = Vec2::new(l.cx1 - 0.075, y);
@@ -2954,10 +3465,7 @@ pub(crate) fn operator_station(s: &OperatorStation) -> Vec<(String, MeshData)> {
                 ),
             );
             let foot = Vec3::new(k.x + 0.02, k.y + 0.005, bz + 0.018);
-            o.add(
-                "boot",
-                gen::at(gen::boot(0.024, 0.01, 0.04, 3, 0.004), foot),
-            );
+            o.add("boot", gen::at(boot16(0.024, 0.01, 0.04, 3, 0.004), foot));
             o.add("metal", tube(&[foot, k], 0.0055, 10));
             o.add("grip", gen::at(sphere(0.019, 16), k));
         }
@@ -3015,10 +3523,7 @@ pub(crate) fn operator_station(s: &OperatorStation) -> Vec<(String, MeshData)> {
             let foot = Vec3::new(p[0].x, p[0].y, mat_top + 0.008);
             let path = bend_path(&[foot, p[1], p[2]], 0.25);
             o.add("lever", tube(&path, 0.0085, 12));
-            o.add(
-                "boot",
-                gen::at(gen::boot(0.034, 0.014, 0.075, 4, 0.005), foot),
-            );
+            o.add("boot", gen::at(boot16(0.034, 0.014, 0.075, 4, 0.005), foot));
             // Grip along the top of the rod.
             let dir = (p[2] - p[1]).normalize();
             let grip = gen::lathe(
@@ -3068,7 +3573,7 @@ pub(crate) fn operator_station(s: &OperatorStation) -> Vec<(String, MeshData)> {
     if s.display {
         let (p, post) = s.display_at();
         // An arm out of the console's nose, up to the display's foot.
-        let root = Vec3::new(l.cx1 - 0.02, p.y, l.ctop - 0.055);
+        let root = Vec3::new(l.cx1 - 0.02, p.y, l.ctop - 0.026);
         let arm = bend_path(
             &[root, Vec3::new(p.x, p.y, root.z), p + Vec3::Z * 0.002],
             0.05,
@@ -3086,30 +3591,39 @@ pub(crate) fn operator_station(s: &OperatorStation) -> Vec<(String, MeshData)> {
         );
     }
     if s.hoses {
-        // Two pilot hoses per console, down into the seat mount, each end
-        // in a ferrule. Bends stay above 6 diameters.
+        // Two pilot hoses per console: out of the nose in a ferrule, a
+        // bow forward, down through a grommet on a plate on the floor.
+        // Bends stay above 6 diameters.
         for sy in [1.0f32, -1.0] {
-            for (k, dy) in [-0.028f32, 0.028].into_iter().enumerate() {
+            let xf = l.cx1 + 0.06;
+            o.add(
+                "metal",
+                gen::at(
+                    gen::brick(Vec3::new(0.07, 0.125, 0.012), 0.003),
+                    Vec3::new(xf, sy * l.cy, l.zf + 0.004),
+                ),
+            );
+            for dy in [-0.03f32, 0.03] {
                 let y = sy * l.cy + dy;
-                let x = l.cx1 - 0.2 - 0.03 * k as f32;
-                let top = Vec3::new(x, y, l.ctop - 0.094);
-                let drop = (top.z - 0.02).max(0.12);
-                let foot = Vec3::new(x - 0.75 * drop.min(0.16), y, -0.004);
-                let knee = Vec3::new(x, y, foot.z + 0.75 * drop.min(0.16) + 0.02);
-                let path = bend_path(&[top, knee, foot], 0.14);
-                o.add("rubber", tube(&path, 0.0105, 10));
+                let top = Vec3::new(l.cx1 - 0.042, y, deck_z);
+                let p1 = top - Vec3::Z * 0.12;
+                let total = p1.z - l.zf;
+                let bow = (0.2 * total).min(0.1);
+                let foot = Vec3::new(xf, y, l.zf + 0.006);
+                let mut pts = vec![top, p1, Vec3::new(xf + 0.4 * bow, y, l.zf + 0.5 * total)];
+                if total > 0.3 {
+                    pts.push(foot + Vec3::Z * 0.09);
+                }
+                pts.push(foot);
+                let path = bend_path(&pts, 0.14);
+                o.add("rubber", tube(&path, 0.0105, 8));
                 o.add(
                     "metal",
-                    gen::at(gen::rcyl(0.014, -0.03, 0.004, 0.003, 12), top),
+                    gen::at(gen::rcyl(0.014, -0.032, 0.004, 0.003, 12), top),
                 );
-                let dir = (foot - knee).normalize();
                 o.add(
-                    "metal",
-                    place(
-                        gen::rcyl(0.014, -0.03, 0.004, 0.003, 12),
-                        Quat::from_rotation_arc(Vec3::Z, dir),
-                        foot - dir * 0.012,
-                    ),
+                    "boot",
+                    gen::at(boot16(0.022, 0.0125, 0.036, 2, 0.003), foot),
                 );
             }
         }
@@ -5388,7 +5902,7 @@ mod tests {
         vec![
             (Detail::HouseShell(HouseShell::default()), 30_000),
             (Detail::Counterweight(Counterweight::default()), 6_000),
-            (Detail::Canopy(Canopy::default()), 8_000),
+            (Detail::Canopy(Canopy::default()), 14_000),
             (Detail::CabShell(CabShell::default()), 25_000),
             (Detail::OperatorStation(OperatorStation::default()), 30_000),
             (Detail::Hood(Hood::default()), 12_000),
@@ -5441,6 +5955,9 @@ mod tests {
             r#"{"kind":"house_shell","width":1.0,"front":0.5,"rear":0.55,"height":0.6,"counterweight_height":0.25,"tower_width":0.25,"tower_height":0.5,"seat_base_height":0.4,"floor_height":0.2,"skirt_radius":0.3,"engine_front":-0.3}"#,
             r#"{"kind":"counterweight","width":0.9,"depth":0.3,"height":0.4,"tail_round":1.0,"radius":0.04,"lifting_eyes":0,"recess":false}"#,
             r#"{"kind":"canopy","style":"two_post","width":1.2,"depth":0.9,"height":2.0,"guard_bar":true}"#,
+            r#"{"kind":"canopy","width":0.8,"rear_width":0.5,"depth":0.7,"height":1.3,"rear_rise":0.4,"post_lean_deg":14.0,"lights":0,"mirrors":1,"mirror_reach":0.5,"mirror_size":[0.2,0.3],"grab_handle":"both"}"#,
+            r#"{"kind":"house_shell","frame_height":0.2,"band_gap":0.05,"band_step":0.05,"rear_lamps":0,"floor_height":0.2,"seat_base_height":0.45}"#,
+            r#"{"kind":"operator_station","floor_drop":0.0,"console_width":0.1,"console_length":0.35,"safety_lever":"both","armrests":false}"#,
             r#"{"kind":"cab_shell","width":1.6,"depth":2.0,"height":1.9,"front_rake_deg":0.0,"door_side":"right","lower_front_pane":false,"door_half_pane":false,"rear_window":false,"roof_crown":0.0}"#,
             r#"{"kind":"operator_station","seat_width":0.55,"headrest":false,"suspension":false,"travel_levers":0,"pedals":false,"blade_lever":false,"throttle":false,"display":false,"hoses":false,"mat":[0.0,0.0]}"#,
             r#"{"kind":"hood","length":2.4,"width":1.8,"height":1.2,"front_width":1.0,"drop":0.0,"crown":0.0,"grille":[1.2,0.8],"slats":12,"slats_along":"vertical","lamps":"square","side_louvres":0,"split":0.0}"#,
@@ -5510,6 +6027,7 @@ mod tests {
                     ("tower_top", 0.01),
                     ("exhaust", 0.01),
                     ("filler", 0.01),
+                    ("entry_step", 0.01),
                 ],
             ),
             (
@@ -5563,6 +6081,7 @@ mod tests {
                     ("blade", 0.05),
                     ("throttle", 0.05),
                     ("display", 0.06),
+                    ("safety_lever", 0.02),
                 ],
             ),
             (
@@ -5628,6 +6147,62 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The canopy and the house draw their own lights, mirrors, handle and
+    /// lamps by default; each can be switched off, and switching them off
+    /// leaves the anchors where they were.
+    #[test]
+    fn built_in_fittings_can_be_switched_off() {
+        let has = |d: &Detail, role: &str| mesh_of(d).iter().any(|(r, _)| r == role);
+        let full = Detail::Canopy(Canopy::default());
+        let bare = Detail::Canopy(Canopy {
+            lights: 0,
+            mirrors: 0,
+            grab_handle: HandleSide::None,
+            ..Canopy::default()
+        });
+        assert!(has(&full, "lens") && has(&full, "glass"));
+        assert!(!has(&bare, "lens") && !has(&bare, "glass"));
+        assert!(tris(&mesh_of(&full)) > tris(&mesh_of(&bare)) + 2_000);
+        assert_eq!(anchors(&full), anchors(&bare));
+        let one = Detail::Canopy(Canopy {
+            mirrors: 1,
+            ..Canopy::default()
+        });
+        let glass = |d: &Detail| {
+            mesh_of(d)
+                .iter()
+                .find(|(r, _)| r == "glass")
+                .map_or(0, |(_, m)| m.indices.len())
+        };
+        assert_eq!(2 * glass(&one), glass(&full));
+        let house = Detail::HouseShell(HouseShell::default());
+        let plain = Detail::HouseShell(HouseShell {
+            rear_lamps: 0,
+            ..HouseShell::default()
+        });
+        assert!(has(&house, "lens") && !has(&plain, "lens"));
+        assert_eq!(anchors(&house), anchors(&plain));
+        // No underframe: no step out of it; everything else stays put.
+        let low = Detail::HouseShell(HouseShell {
+            frame_height: 0.0,
+            ..HouseShell::default()
+        });
+        let (a, b) = (anchors(&house).unwrap(), anchors(&low).unwrap());
+        assert_eq!(a.len(), b.len() + 1);
+        assert!(b.iter().all(|x| a.contains(x)));
+        let st = Detail::OperatorStation(OperatorStation::default());
+        let no = Detail::OperatorStation(OperatorStation {
+            safety_lever: HandleSide::None,
+            armrests: false,
+            ..OperatorStation::default()
+        });
+        assert!(has(&st, "safety") && !has(&no, "safety"));
+        assert!(anchors(&no)
+            .unwrap()
+            .iter()
+            .all(|(n, _)| *n != "safety_lever"));
     }
 
     /// The tailgate's pins meet the body's bosses when it hangs from the
