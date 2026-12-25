@@ -1986,6 +1986,7 @@ impl Server {
                 r.assign_texture(e.node, e.surface, key);
             }
         }
+        r.enable_ao();
         r.set_lighting(match args["light"].as_str() {
             Some("low_sun") => vs_render::Lighting::LowSun,
             _ => vs_render::Lighting::Studio,
