@@ -287,6 +287,32 @@ pub fn draft(
                     });
                     est.push("seat".into());
                 }
+                "canopy" | "cab_shell" => {
+                    // Lights the piece draws itself.
+                    let own = match &d.kind {
+                        vs_parts::generators::Detail::Canopy(c) => c.lights > 0,
+                        _ => false,
+                    };
+                    for (name, a) in vs_parts::pieces::anchors(d).unwrap_or_default() {
+                        if !(own && matches!(name, "light_l" | "light_r")) {
+                            continue;
+                        }
+                        let at = world[n].transform_point3(Vec3::new(
+                            a[0] as f32,
+                            a[1] as f32,
+                            a[2] as f32,
+                        ));
+                        lamp_no += 1;
+                        spec.lamps.push(Lamp {
+                            point: [round(at.x), round(at.y), round(at.z - 0.03)],
+                            aim: Some([1.0, 0.0, -0.25]),
+                            kind: "work".into(),
+                            group: None,
+                            body: body.clone(),
+                            name: Some(format!("{}Light{lamp_no}", node_name(&p.name))),
+                        });
+                    }
+                }
                 k @ ("work_light" | "beacon") => {
                     lamp_no += 1;
                     spec.lamps.push(Lamp {
