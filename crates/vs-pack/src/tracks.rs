@@ -75,10 +75,7 @@ pub fn sheet_numbers(
     nums.insert("re".into(), json!(r3(mean(&re))));
     nums.insert(
         "belt_t".into(),
-        json!(r3(t0
-            .grouser_height
-            .unwrap_or(0.55 * t0.shoe_pitch)
-            .max(0.3 * t0.shoe_pitch) as f32)),
+        json!(r3(vs_parts::pieces_under::tip_height(t0) as f32)),
     );
     if !rollers.is_empty() {
         let mut xs: Vec<f32> = rollers.iter().map(|r| r.0).collect();
