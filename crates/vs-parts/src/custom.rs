@@ -288,6 +288,10 @@ pub struct CrawlerTrack {
     /// Grouser tip height above the pitch line; default 0.55 x pitch.
     #[serde(default)]
     pub grouser_height: Option<f64>,
+    /// `steel` (a chain of triple-grouser shoes; default) or `rubber` (a
+    /// continuous belt with moulded lugs, for minis).
+    #[serde(default)]
+    pub style: crate::pieces_under::TrackStyle,
     pub material: String,
 }
 
@@ -1072,6 +1076,15 @@ fn track_loop(t: &CrawlerTrack) -> Vec<[f32; 2]> {
     let last = pts.pop().unwrap();
     pts.insert(0, last);
     pts
+}
+
+/// The length of a track's pitch line, metres.
+pub fn track_length(t: &CrawlerTrack) -> f64 {
+    vs_scene::TrackPath {
+        points: track_loop(t),
+        y: t.y as f32,
+    }
+    .length() as f64
 }
 
 /// One track shoe in its own frame (X along travel, Z out from the loop,

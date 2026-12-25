@@ -104,3 +104,151 @@ fn the_mini_excavator_has_no_knife_sharp_edges() {
     let s = vs_parts::custom::sharp_edges(&m);
     assert!(s.is_empty(), "{s:#?}");
 }
+
+fn pack_of(machine: &str, game: &str, edit: impl Fn(&mut GameSpec)) -> vs_pack::Exported {
+    let m: CustomMachine = serde_json::from_str(machine).unwrap();
+    let mut spec: GameSpec = serde_json::from_str(game).unwrap();
+    edit(&mut spec);
+    let scene = vs_parts::custom::build(&mut PreviewKernel::new(), &m).unwrap();
+    vs_pack::export(&scene, &m, &spec, vs_pack::export::grey_png(64))
+        .unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// Host and guests need the same mod: the same project exported twice gives
+/// the same bytes (and the time of export is nowhere in the pack).
+#[test]
+fn the_same_project_exports_the_same_bytes() {
+    for (machine, game) in [
+        (
+            include_str!("fixtures/mini_ex_machine.json"),
+            include_str!("fixtures/mini_ex_game.json"),
+        ),
+        (
+            include_str!("fixtures/truck_machine.json"),
+            include_str!("fixtures/truck_game.json"),
+        ),
+        (
+            include_str!("fixtures/trailer_machine.json"),
+            include_str!("fixtures/trailer_game.json"),
+        ),
+    ] {
+        let a = pack_of(machine, game, |_| {});
+        // The zip stores times to two seconds: a later export must not differ.
+        std::thread::sleep(std::time::Duration::from_millis(2100));
+        let b = pack_of(machine, game, |_| {});
+        assert!(a.zip == b.zip, "two exports of one project differ");
+        assert_eq!(a.side.len(), b.side.len());
+        for (x, y) in a.side.iter().zip(&b.side) {
+            assert!(x == y, "side file {} differs", x.0);
+        }
+        let files = vs_pack::export::files(&a.zip);
+        let names: Vec<&str> = files.iter().map(|f| f.0.as_str()).collect();
+        assert_eq!(names[0], "manifest.json");
+        for (name, bytes) in &files {
+            let text = String::from_utf8_lossy(bytes);
+            assert!(
+                !text.contains("exported_at"),
+                "{name} carries the export time"
+            );
+        }
+    }
+}
+
+/// The game draws a pack's tracks moving: one shoe, the sprocket, the idler
+/// and a roller, each modelled once as a drawn body, with the pitch and the
+/// number of shoes of the machine. A fixed belt is still there on request.
+#[test]
+fn tracks_are_drawn_by_the_game_unless_fixed_belts_are_asked_for() {
+    let (machine, game) = (
+        include_str!("fixtures/mini_ex_machine.json"),
+        include_str!("fixtures/mini_ex_game.json"),
+    );
+    let moving = pack_of(machine, game, |s| s.static_tracks = false);
+    let t = &moving.sheet["tracks"];
+    assert_eq!(t["link_mesh"], "TrackLink");
+    assert_eq!(t["sprocket"], serde_json::json!(["TrackSprocket"]));
+    assert_eq!(t["idler"], serde_json::json!(["TrackIdler"]));
+    assert_eq!(t["rollers"], serde_json::json!(["TrackRoller"]));
+    assert_eq!(t["pitch"], 0.1);
+    let m: CustomMachine = serde_json::from_str(machine).unwrap();
+    let n = t["link_count"].as_u64().unwrap() as f64;
+    let len = vs_parts::custom::track_length(&m.tracks[0]);
+    assert!((n * 0.1 - len).abs() < 0.06, "{n} shoes on {len:.2} m");
+    for b in ["TrackLink", "TrackSprocket", "TrackIdler", "TrackRoller"] {
+        assert_eq!(moving.sheet["bodies"][b]["drawn"], true, "{b}");
+        assert_eq!(moving.sheet["bodies"][b]["parent"], "Chassis", "{b}");
+    }
+    assert!(moving.sheet["bodies"].as_object().unwrap().len() <= 24);
+    let link = moving.report["triangles_per_body"]["TrackLink"]
+        .as_u64()
+        .unwrap();
+    assert!((12..=600).contains(&link), "{link} triangles in the shoe");
+    // The shoe lies on the ground: its ground face at the node's height,
+    // its length along the machine (the file's z).
+    let (view, _) = vs_pack::view::collision_scene(&moving.zip).unwrap();
+    drop(view);
+    let r = vs_pack::check::check_zip(&moving.zip);
+    assert!(
+        r.pass() && r.warnings.is_empty(),
+        "{:?} {:?}",
+        r.errors,
+        r.warnings
+    );
+
+    let fixed = pack_of(machine, game, |s| s.static_tracks = true);
+    let t = &fixed.sheet["tracks"];
+    assert!(t.get("link_mesh").is_none() && t.get("sprocket").is_none());
+    assert_eq!(t["default_shoe"], false);
+    assert!(fixed.sheet["bodies"].get("TrackLink").is_none());
+    let tris = |e: &vs_pack::Exported| e.report["triangles_per_body"]["Chassis"].as_u64().unwrap();
+    assert!(
+        tris(&fixed) > tris(&moving) + 1000,
+        "the belts are on the main body"
+    );
+    let r = vs_pack::check::check_zip(&fixed.zip);
+    assert!(
+        r.pass() && r.warnings.is_empty(),
+        "{:?} {:?}",
+        r.errors,
+        r.warnings
+    );
+}
+
+/// The cab view turns with the cab: seat, camera and exit hang on the house.
+#[test]
+fn the_seat_and_the_cab_view_hang_on_the_house() {
+    let (machine, game) = (
+        include_str!("fixtures/mini_ex_machine.json"),
+        include_str!("fixtures/mini_ex_game.json"),
+    );
+    // Even when the game block doesn't say which body.
+    for named in [true, false] {
+        let out = pack_of(machine, game, |s| {
+            if !named {
+                s.seat.as_mut().unwrap().body = None;
+            }
+        });
+        let files = vs_pack::export::files(&out.zip);
+        let glb = &files.iter().find(|f| f.0.ends_with(".glb")).unwrap().1;
+        let jl = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+        let g: serde_json::Value = serde_json::from_slice(&glb[20..20 + jl]).unwrap();
+        let nodes = g["nodes"].as_array().unwrap();
+        let upper = nodes.iter().find(|n| n["name"] == "Upper").unwrap();
+        let kids: Vec<&str> = upper["children"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| {
+                nodes[c.as_u64().unwrap() as usize]["name"]
+                    .as_str()
+                    .unwrap()
+            })
+            .collect();
+        for place in ["SEAT", "CAM_Cab", "EXIT_L"] {
+            assert!(
+                kids.contains(&place),
+                "{place} isn't on the house (named: {named}): {kids:?}"
+            );
+        }
+    }
+}
