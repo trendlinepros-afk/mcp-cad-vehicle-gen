@@ -291,23 +291,15 @@ pub fn list() -> Vec<Value> {
     tools
 }
 
-/// The full schemas of the machine and the game block on the tools that
-/// take them (definitions at the root of each tool's input schema, where
-/// their references point).
+/// What edit_custom_machine's lists hold (get_schema has each in full).
 fn attach_schemas(tools: &mut [Value]) {
     for t in tools.iter_mut() {
-        let name = t["name"].as_str().unwrap_or("").to_string();
-        let s = &mut t["inputSchema"];
-        match name.as_str() {
-            "edit_custom_machine" => {
-                // Same items as set_custom_machine's (its schema has them in
-                // full; get_schema gives each on its own).
-                for k in ["materials", "parts", "tracks", "cylinders"] {
-                    s["properties"][format!("upsert_{k}")] = json!({ "type": "array",
-                        "items": { "type": "object", "description": format!("one of set_custom_machine's machine.{k} (get_schema of \"part\" for parts)") } });
-                }
-            }
-            _ => {}
+        if t["name"] != "edit_custom_machine" {
+            continue;
+        }
+        for k in ["materials", "parts", "tracks", "cylinders"] {
+            t["inputSchema"]["properties"][format!("upsert_{k}")] = json!({ "type": "array",
+                "items": { "type": "object", "description": format!("one of the machine's {k} (get_schema of \"custom_machine\", or \"part\" for parts)") } });
         }
     }
 }
