@@ -3,12 +3,17 @@
 
 use glam::Vec3;
 
+use crate::generators::{Detail, PartDetail};
+
 /// The points other parts connect to on a large piece (pins, lugs,
 /// mounts), in the frame of the part the piece is in: the piece's own
 /// anchors turned and moved by its rotation_deg and position.
-pub fn anchors(d: &crate::generators::PartDetail) -> Option<Vec<(&'static str, [f64; 3])>> {
-    let own =
-        crate::pieces_body::anchors(&d.kind).or_else(|| crate::pieces_arm::anchors(&d.kind))?;
+pub fn anchors(d: &PartDetail) -> Option<Vec<(&'static str, [f64; 3])>> {
+    let own = match &d.kind {
+        Detail::TrackFrame(p) => p.anchors(),
+        Detail::Carbody(p) => p.anchors(),
+        k => crate::pieces_body::anchors(k).or_else(|| crate::pieces_arm::anchors(k))?,
+    };
     let rot = crate::custom::euler_quat(d.rotation_deg);
     let at = Vec3::new(
         d.position[0] as f32,
@@ -27,5 +32,10 @@ pub fn anchors(d: &crate::generators::PartDetail) -> Option<Vec<(&'static str, [
 
 /// The large pieces' settings, in words.
 pub fn pieces_doc() -> String {
-    [crate::pieces_arm::DOC, crate::pieces_body::DOC].join("\n\n")
+    [
+        crate::pieces_under::DOC,
+        crate::pieces_body::DOC,
+        crate::pieces_arm::DOC,
+    ]
+    .join("\n\n")
 }

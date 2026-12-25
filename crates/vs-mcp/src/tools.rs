@@ -234,7 +234,7 @@ pub fn list() -> Vec<Value> {
         ),
         tool(
             "export_pack",
-            "Export the machine as a Dirt Digger machine pack. Default: flat colours with clean material names and no pictures (the game puts grime, dust and scuffs on by rule, so baked dirt would show twice). textured: true bakes the app's own patterns into one shared set for the whole machine in the game's layers (base colour/roughness/metal/normal, wear, dirt; takes minutes); only for what flat colour can't do. The pack: one .zip (manifest, spec sheet, model, 512 px preview) in the project's exports folder, with a side folder `<id>_source/` beside it (report.json, track_shoe.glb for tracked machines). Runs check_game_pack first and refuses with the list of problems if anything fails. The model: the game's axes, one object per moving body (fixed parts merged into the body they hang on, at most 24 with wheels and cylinder barrels and rods), named places at every pin, cylinder end, wheel, track end, seat, camera, exit and lamp, convex collision, clean flat-colour materials named for their finish. Returns the paths and the report.",
+            "Export the machine as a Dirt Digger machine pack. Default: flat colours with clean material names and no pictures (the game puts grime, dust and scuffs on by rule, so baked dirt would show twice). textured: true bakes the app's own patterns into one shared set for the whole machine in the game's layers (base colour/roughness/metal/normal, wear, dirt; takes minutes); only for what flat colour can't do. The pack: one .zip (manifest, spec sheet, model, 512 px preview) in the project's exports folder, with a side folder `<id>_source/` beside it (report.json, track_shoe.glb for tracked machines). Runs check_game_pack first and refuses with the list of problems if anything fails. The model: the game's axes, one object per moving body (fixed parts merged into the body they hang on, at most 24 with wheels, cylinder barrels and rods, and a tracked machine's shoe, sprocket, idler and roller, which the game lays round its moving tracks), named places at every pin, cylinder end, wheel, track end, seat, camera, exit and lamp, convex collision, clean flat-colour materials named for their finish. Returns the paths and the report.",
             json!({ "project": p, "textured": { "type": "boolean", "description": "Bake one shared set of pictures in the game's layers (default false: flat colours)." } }),
             &["project"],
         ),
@@ -2372,8 +2372,8 @@ system_pressure (Pa, at most 35e6), pump_flow (m3/s); seat {point, camera, exit,
 (true | \"4wd\"), frame, radius, width, duals, oscillate_deg}]; places {\"HITCH_Ball\": {point, body}, \"JACK_Side\", \
 \"BED_Floor\", \"TOW_Ball\", \"COUPLER_Plate\", \"EDGE_L\"...}; sheet {further spec-sheet sections as the reference \
 writes them, naming places and bodies: hitch, bed, tow, coupler, levers, actions, stations, tiedowns, ramps, winch, \
-fifth_wheel, steering_wheel, deck}; static_tracks (default true: belts drawn as fixed mesh until the game draws pack \
-tracks); estimated [fields worked out rather than read off a spec sheet]. Never invent spec-sheet fields: anything with no \
+fifth_wheel, steering_wheel, deck}; static_tracks (default false: the game draws moving tracks from one shoe, sprocket, idler and roller that the export \
+gives it; true: the belts as fixed mesh, which don't move); estimated [fields worked out rather than read off a spec sheet]. Never invent spec-sheet fields: anything with no \
 field goes in the export's report. No dozers or dozer blades as machines.";
 
 #[cfg(test)]

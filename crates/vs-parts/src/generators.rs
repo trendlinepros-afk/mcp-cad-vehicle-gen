@@ -80,6 +80,8 @@ pub enum Detail {
     SwingBracket(crate::pieces_arm::SwingBracket),
     DozerBlade(crate::pieces_arm::DozerBlade),
     HoseRun(crate::pieces_arm::HoseRun),
+    TrackFrame(crate::pieces_under::TrackFrame),
+    Carbody(crate::pieces_under::Carbody),
 }
 
 #[derive(
@@ -214,6 +216,8 @@ pub struct Tyre {
     pub rim_diameter: Option<f64>,
     pub tread: Tread,
     pub nuts: usize,
+    /// Hand holes in the rim's disc (0: a plain disc).
+    pub holes: usize,
 }
 
 impl Default for Tyre {
@@ -224,6 +228,7 @@ impl Default for Tyre {
             rim_diameter: None,
             tread: Tread::Lug,
             nuts: 8,
+            holes: 8,
         }
     }
 }
@@ -233,6 +238,9 @@ impl Default for Tyre {
 pub struct TrackRoller {
     pub diameter: f64,
     pub width: f64,
+    /// Width of a centre groove for a rubber belt's guide lugs (0: a steel
+    /// chain's flanged roller).
+    pub groove: f64,
 }
 
 impl Default for TrackRoller {
@@ -240,6 +248,7 @@ impl Default for TrackRoller {
         Self {
             diameter: 0.16,
             width: 0.2,
+            groove: 0.0,
         }
     }
 }
@@ -249,6 +258,11 @@ impl Default for TrackRoller {
 pub struct Idler {
     pub diameter: f64,
     pub width: f64,
+    /// Lightening holes in the web (0: a solid dished web).
+    pub holes: usize,
+    /// Width of the band a rubber belt's guide lugs need (0: a steel
+    /// chain's idler with a centre flange).
+    pub groove: f64,
 }
 
 impl Default for Idler {
@@ -256,6 +270,8 @@ impl Default for Idler {
         Self {
             diameter: 0.4,
             width: 0.22,
+            holes: 6,
+            groove: 0.0,
         }
     }
 }
@@ -269,6 +285,9 @@ pub struct Sprocket {
     /// Toothed plate thickness.
     pub width: f64,
     pub hub_width: f64,
+    /// Tooth tip above the pitch circle; default 0.13 x radius. Lower it
+    /// for a rubber belt (the teeth stay inside the belt).
+    pub tooth_height: Option<f64>,
 }
 
 impl Default for Sprocket {
@@ -278,6 +297,7 @@ impl Default for Sprocket {
             teeth: 21,
             width: 0.05,
             hub_width: 0.16,
+            tooth_height: None,
         }
     }
 }
@@ -704,6 +724,8 @@ impl Detail {
             Detail::SwingBracket(_) => "swing_bracket",
             Detail::DozerBlade(_) => "dozer_blade",
             Detail::HoseRun(_) => "hose_run",
+            Detail::TrackFrame(_) => "track_frame",
+            Detail::Carbody(_) => "carbody",
         }
     }
 
@@ -764,6 +786,8 @@ impl Detail {
             Detail::SwingBracket(_) => &["body", "pin", "fitting"],
             Detail::DozerBlade(_) => &["body", "edge", "bolt", "pin"],
             Detail::HoseRun(_) => &["hose", "clamp", "metal"],
+            Detail::TrackFrame(_) => crate::pieces_under::TRACK_FRAME_ROLES,
+            Detail::Carbody(_) => crate::pieces_under::CARBODY_ROLES,
         }
     }
 
@@ -835,7 +859,8 @@ impl Detail {
                 if let Some(r) = t.rim_diameter {
                     within("rim_diameter", r, t.diameter * 0.3, t.diameter * 0.75)?;
                 }
-                count("nuts", t.nuts, 0, 16)
+                count("nuts", t.nuts, 0, 16)?;
+                count("holes", t.holes, 0, 12)
             }
             Detail::TrackRoller(r) => {
                 within("diameter", r.diameter, 0.05, 0.6)?;
@@ -843,7 +868,8 @@ impl Detail {
             }
             Detail::Idler(r) => {
                 within("diameter", r.diameter, 0.1, 1.5)?;
-                within("width", r.width, 0.05, 1.0)
+                within("width", r.width, 0.05, 1.0)?;
+                count("holes", r.holes, 0, 12)
             }
             Detail::Sprocket(s) => {
                 within("diameter", s.diameter, 0.1, 2.0)?;
@@ -963,6 +989,8 @@ impl Detail {
             Detail::SwingBracket(b) => b.check(),
             Detail::DozerBlade(b) => b.check(),
             Detail::HoseRun(b) => b.check(),
+            Detail::TrackFrame(t) => t.check(),
+            Detail::Carbody(c) => c.check(),
         }
     }
 }
@@ -990,10 +1018,12 @@ pub fn expand(d: &Detail) -> Result<Vec<(String, MeshData)>, String> {
         Detail::Bolts(b) => bolts(b, &mut o),
         Detail::Hose(h) => hose(h, &mut o)?,
         Detail::Pin(p) => pin(p, &mut o),
-        Detail::Tyre(t) => tyre(t, &mut o),
-        Detail::TrackRoller(r) => track_roller(r, &mut o),
-        Detail::Idler(r) => idler(r, &mut o),
-        Detail::Sprocket(s) => sprocket(s, &mut o),
+        Detail::Tyre(t) => crate::pieces_under::tyre(t, &mut o),
+        Detail::TrackRoller(r) => crate::pieces_under::track_roller(r, &mut o),
+        Detail::Idler(r) => crate::pieces_under::idler(r, &mut o),
+        Detail::Sprocket(s) => crate::pieces_under::sprocket(s, &mut o),
+        Detail::TrackFrame(t) => crate::pieces_under::track_frame(t, &mut o),
+        Detail::Carbody(c) => crate::pieces_under::carbody(c, &mut o),
         Detail::GrabRail(g) => grab_rail(g, &mut o)?,
         Detail::Step(s) => step(s, &mut o),
         Detail::Grating(g) => grating(g, &mut o),
@@ -1899,7 +1929,7 @@ fn pin(p: &Pin, o: &mut Out) {
 
 /// Bend a block built flat (x along the circumference, y across, z out)
 /// onto a cylinder of radius `rc` about Z, starting at angle `phi0`.
-fn wrap(mut m: MeshData, rc: f32, phi0: f32) -> MeshData {
+pub(crate) fn wrap(mut m: MeshData, rc: f32, phi0: f32) -> MeshData {
     for (p, n) in m.positions.iter_mut().zip(m.normals.iter_mut()) {
         let phi = phi0 + p[0] / rc;
         let (s, c) = phi.sin_cos();
@@ -1913,247 +1943,14 @@ fn wrap(mut m: MeshData, rc: f32, phi0: f32) -> MeshData {
     m
 }
 
-fn tyre(t: &Tyre, o: &mut Out) {
-    let dd = t.diameter as f32;
-    let w = t.width as f32;
-    let r_out = dd * 0.5;
-    let rr = t
-        .rim_diameter
-        .map(|v| v as f32 * 0.5)
-        .unwrap_or(0.55 * r_out);
-    let lug = t.tread == Tread::Lug;
-    let hl = if lug { 0.045 * dd } else { 0.0 };
-    let rc = r_out - hl;
-    let wb = 0.72 * w;
-    let rho = 0.18 * w;
-    let s = 0.01 * dd;
-    let segs = 40;
-    // Carcass section: bead, bulging sidewall, shoulder, crown.
-    let r_bead = rr + 0.03 * dd;
-    let r_sh = rc - rho;
-    let mut half = vec![Vec2::new(rr - s, wb * 0.5), Vec2::new(r_bead, wb * 0.5)];
-    for k in 1..=5 {
-        let u = k as f32 / 5.0;
-        let r = r_bead + (r_sh - r_bead) * u;
-        let z =
-            wb * 0.5 + (w * 0.5 - wb * 0.5) * (1.0 - (1.0 - u).powi(2)) + 0.03 * w * (PI * u).sin();
-        half.push(Vec2::new(r, z));
-    }
-    for k in 1..=3 {
-        let a = FRAC_PI_2 * (1.0 - k as f32 / 3.0);
-        half.push(Vec2::new(
-            r_sh + rho * a.cos(),
-            w * 0.5 - rho + rho * a.sin(),
-        ));
-    }
-    if !lug {
-        let (gw, g) = (0.035 * w, 0.012 * dd);
-        for zc in [0.24 * w, 0.1 * w] {
-            half.extend([
-                Vec2::new(rc, zc + gw * 0.5),
-                Vec2::new(rc - g, zc + gw * 0.25),
-                Vec2::new(rc - g, zc - gw * 0.25),
-                Vec2::new(rc, zc - gw * 0.5),
-            ]);
-        }
-    }
-    let mut section = half.clone();
-    section.extend(half.iter().rev().map(|p| Vec2::new(p.x, -p.y)));
-    let mut tyre = revolve_loop(&section, segs);
-    if lug {
-        // Chevron lugs, seated into the crown deeper than the shoulder drops.
-        let pitches = ((TAU * rc / (0.17 * dd)).round() as usize).max(8);
-        let pl = TAU * rc / pitches as f32;
-        let lw = 0.38 * pl;
-        let (v0, v1) = (0.04 * w, w * 0.5 - 0.45 * rho);
-        let dv = (v1 - (w * 0.5 - rho)).max(0.0);
-        let drop = rho - (rho * rho - dv * dv).max(0.0).sqrt();
-        let seat = (0.3 * hl).max(drop + 0.004);
-        let slant = (v1 - v0) * 22f32.to_radians().tan();
-        for side in [1.0f32, -1.0] {
-            let outline: Vec<Vec2> = [
-                Vec2::new(0.0, v0),
-                Vec2::new(lw, v0),
-                Vec2::new(lw + slant, v1),
-                Vec2::new(slant, v1),
-            ]
-            .iter()
-            .map(|p| Vec2::new(p.x, p.y * side))
-            .collect();
-            let block = bevel_prism(&outline, -seat, hl, 0.0, 0.3 * hl);
-            for k in 0..pitches {
-                let phi0 = (k as f32 + if side > 0.0 { 0.0 } else { 0.5 }) * pl / rc;
-                merge(&mut tyre, wrap(block.clone(), rc, phi0));
-            }
-        }
-    }
-    let q = q_y();
-    o.add("tyre", place(tyre, q, Vec3::ZERO));
-    // Rim: barrel under the beads, flanges beside them.
-    let tb = (0.012 * dd).max(0.005);
-    let ri = rr - tb;
-    let fh = 0.025 * dd;
-    let zf = wb * 0.5 + 0.003 + tb;
-    let rim_poly = [
-        Vec2::new(ri, -zf),
-        Vec2::new(ri, zf),
-        Vec2::new(rr + fh, zf),
-        Vec2::new(rr + fh, zf - tb),
-        Vec2::new(rr, zf - tb),
-        Vec2::new(rr, -(zf - tb)),
-        Vec2::new(rr + fh, -(zf - tb)),
-        Vec2::new(rr + fh, -zf),
-    ];
-    let mut rim = revolve_loop(&round_poly(&rim_poly, 0.4 * tb, 1), segs);
-    let zd = 0.12 * w;
-    let td = (0.018 * dd).max(0.008);
-    let r_disc = ri + 0.004;
-    merge(
-        &mut rim,
-        lathe(
-            &[
-                (0.0, zd - td * 0.5),
-                (r_disc, zd - td * 0.5),
-                (r_disc, zd + td * 0.5),
-                (0.0, zd + td * 0.5),
-            ],
-            segs,
-        ),
-    );
-    o.add("rim", place(rim, q, Vec3::ZERO));
-    // Hub cap and wheel nuts on the outer face.
-    let face = zd + td * 0.5;
-    let rh = 0.32 * rr;
-    let hub = lathe(
-        &[
-            (0.0, face - 0.003),
-            (rh, face - 0.003),
-            (rh, face + 0.05 * dd),
-            (0.8 * rh, face + 0.075 * dd),
-            (0.0, face + 0.085 * dd),
-        ],
-        24,
-    );
-    let mut hubm = hub;
-    let rbc = rh + (ri - rh) * 0.3;
-    let dn = (0.022 * dd).min((ri - rh) * 0.2);
-    let nut = fastener(dn, BoltStyle::Nut, false);
-    for k in 0..t.nuts {
-        let p = (Vec2::from_angle(TAU * k as f32 / t.nuts as f32) * rbc).extend(face);
-        for (_, m) in &nut {
-            merge(&mut hubm, at(m.clone(), p));
-        }
-    }
-    o.add("hub", place(hubm, q, Vec3::ZERO));
-}
-
 /// Mirror a right-half (r, z >= 0) lathe profile into a full one.
-fn mirrored(half: &[(f32, f32)]) -> Vec<(f32, f32)> {
+pub(crate) fn mirrored(half: &[(f32, f32)]) -> Vec<(f32, f32)> {
     let mut p: Vec<(f32, f32)> = half.iter().rev().map(|&(r, z)| (r, -z)).collect();
     if half[0].1.abs() < 1e-6 {
         p.pop();
     }
     p.extend_from_slice(half);
     p
-}
-
-fn track_roller(t: &TrackRoller, o: &mut Out) {
-    let r = t.diameter as f32 * 0.5;
-    let w = t.width as f32;
-    let half = [
-        (0.84 * r, 0.0),
-        (0.84 * r, 0.24 * w),
-        (r, 0.3 * w),
-        (r, 0.36 * w),
-        (0.62 * r, 0.4 * w),
-        (0.5 * r, 0.42 * w),
-        (0.5 * r, 0.5 * w),
-        (0.0, 0.5 * w),
-    ];
-    let q = q_y();
-    o.add("roller", place(lathe(&mirrored(&half), 28), q, Vec3::ZERO));
-    // Shaft end caps.
-    let mut caps = rcyl(0.3 * r, 0.5 * w - 0.01, 0.54 * w, 0.01 * w, 16);
-    merge(
-        &mut caps,
-        rcyl(0.3 * r, -0.54 * w, -0.5 * w + 0.01, 0.01 * w, 16),
-    );
-    o.add("metal", place(caps, q, Vec3::ZERO));
-}
-
-fn idler(t: &Idler, o: &mut Out) {
-    let r = t.diameter as f32 * 0.5;
-    let w = t.width as f32;
-    let half = [
-        (r, 0.0),
-        (r, 0.1 * w),
-        (0.92 * r, 0.14 * w),
-        (0.92 * r, 0.4 * w),
-        (0.86 * r, 0.46 * w),
-        (0.7 * r, 0.3 * w),
-        (0.42 * r, 0.3 * w),
-        (0.36 * r, 0.5 * w),
-        (0.0, 0.5 * w),
-    ];
-    let q = q_y();
-    let mut m = lathe(&mirrored(&half), 40);
-    smooth::smooth_normals(&mut m);
-    o.add("idler", place(m, q, Vec3::ZERO));
-    let mut metal = MeshData::default();
-    let bd = (0.05 * r).max(0.006);
-    for s in [1.0f32, -1.0] {
-        let flip = if s > 0.0 {
-            Quat::IDENTITY
-        } else {
-            Quat::from_rotation_x(PI)
-        };
-        let mut side = rcyl(0.15 * r, 0.5 * w - 0.01, 0.5 * w + 0.03 * w, 0.01 * w, 16);
-        for k in 0..6 {
-            let p = (Vec2::from_angle(TAU * k as f32 / 6.0) * 0.26 * r).extend(0.5 * w);
-            for (_, b) in fastener(bd, BoltStyle::Hex, false) {
-                merge(&mut side, at(b, p));
-            }
-        }
-        merge(&mut metal, place(side, flip, Vec3::ZERO));
-    }
-    o.add("metal", place(metal, q, Vec3::ZERO));
-}
-
-fn sprocket(t: &Sprocket, o: &mut Out) {
-    let rp = t.diameter as f32 * 0.5;
-    let w = t.width as f32;
-    let n = t.teeth;
-    let (root, tip) = (0.86 * rp, 1.13 * rp);
-    let per = 6;
-    let outline: Vec<Vec2> = (0..n * per)
-        .map(|k| {
-            let th = TAU * k as f32 / (n * per) as f32;
-            let phase = k as f32 / per as f32;
-            let g = (0.5 + 0.5 * (TAU * phase).cos()).powf(0.8);
-            Vec2::from_angle(th) * (root + (tip - root) * g)
-        })
-        .collect();
-    let q = q_y();
-    let plate = profile::prism(&outline, &[], w, (0.2 * w).min(0.01));
-    o.add("sprocket", place(plate, q, Vec3::ZERO));
-    let hw = t.hub_width as f32;
-    let rh = 0.42 * rp;
-    let mut hub = rcyl(rh, w * 0.5 - 0.004, hw * 0.5, 0.15 * rh, 32);
-    merge(
-        &mut hub,
-        rcyl(rh, -hw * 0.5, -w * 0.5 + 0.004, 0.15 * rh, 32),
-    );
-    o.add("hub", place(hub, q, Vec3::ZERO));
-    let mut metal = MeshData::default();
-    let bd = (0.05 * rp).max(0.006);
-    for k in 0..10 {
-        let p = (Vec2::from_angle(TAU * (k as f32 + 0.5) / 10.0) * (rh + (root - rh) * 0.45))
-            .extend(w * 0.5);
-        for (_, b) in fastener(bd, BoltStyle::Hex, false) {
-            merge(&mut metal, at(b, p));
-        }
-    }
-    o.add("metal", place(metal, q, Vec3::ZERO));
 }
 
 fn grab_rail(g: &GrabRail, o: &mut Out) -> Result<(), String> {

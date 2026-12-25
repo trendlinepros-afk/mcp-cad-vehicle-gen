@@ -182,17 +182,14 @@ pub struct GameSpec {
     /// and bodies by their game names.
     #[serde(default)]
     pub sheet: serde_json::Map<String, Value>,
-    /// Draw a tracked machine's belts as fixed mesh on the main body (the
-    /// game doesn't draw pack tracks yet). Default on.
-    #[serde(default = "yes")]
+    /// Draw a tracked machine's belts as fixed mesh on the main body: they
+    /// won't move. Default off: the game draws moving tracks from one shoe,
+    /// the sprocket, the idler and a roller, which the export gives it.
+    #[serde(default)]
     pub static_tracks: bool,
     /// Values worked out rather than read off a spec sheet.
     #[serde(default)]
     pub estimated: Vec<String>,
-}
-
-fn yes() -> bool {
-    true
 }
 
 impl GameSpec {
@@ -218,7 +215,7 @@ impl GameSpec {
             wheels: vec![],
             places: BTreeMap::new(),
             sheet: Default::default(),
-            static_tracks: true,
+            static_tracks: false,
             estimated: vec![],
         }
     }
@@ -277,7 +274,7 @@ mod tests {
                  "estimated": ["com"] }"#,
         )
         .unwrap();
-        assert!(s.static_tracks);
+        assert!(!s.static_tracks);
         assert_eq!(s.kind, Kind::Tracked);
     }
 }
