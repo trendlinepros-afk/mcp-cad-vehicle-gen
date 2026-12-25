@@ -118,6 +118,12 @@ pub fn list() -> Vec<Value> {
             &["project"],
         ),
         tool(
+            "piece_anchors",
+            "Where other parts connect to a ready-made piece with the settings you chose: every pin centre, lug, mount and port, in the frame of the part the piece is in (its position and rotation_deg applied). Use these numbers for the positions of child parts, hinges and cylinder ends instead of estimating. Also gives the piece's triangle count.",
+            json!({ "piece": { "type": "object", "description": "The piece exactly as it goes in a part's details: {kind, ...settings, position, rotation_deg}." } }),
+            &["piece"],
+        ),
+        tool(
             "get_class_guide",
             "Typical sizes, proportions and numbers (weight, engine, hydraulics, tyres) for a kind of machine, what makes it look real, and the order to build it in. Free of charge; use it before designing and for the game block instead of guessing.",
             json!({ "class": { "type": "string", "description": "In plain words with the size, e.g. \"3.5 tonne mini excavator\", \"single-axle dump truck\", \"tandem dump trailer\"." } }),
@@ -1121,6 +1127,22 @@ impl Server {
             }
             "render_view" => self.render(args),
             "picture_set" => self.picture_set(args),
+            "piece_anchors" => {
+                let d: vs_parts::generators::PartDetail = parse_at(&args["piece"], "piece")?;
+                let meshes = vs_parts::generators::expand(&d.kind)?;
+                let tris: usize = meshes.iter().map(|(_, m)| m.indices.len() / 3).sum();
+                let anchors = vs_parts::generators::anchors(&d)
+                    .ok_or_else(|| format!("`{}` is a small detail with no anchors: it sits where its position puts it.", d.kind.name()))?;
+                let r = |v: f64| (v * 10000.0).round() / 10000.0;
+                let list: serde_json::Map<String, Value> = anchors
+                    .into_iter()
+                    .map(|(n, p)| (n.to_string(), json!([r(p[0]), r(p[1]), r(p[2])])))
+                    .collect();
+                Ok(text(
+                    serde_json::to_string(&json!({ "kind": d.kind.name(), "triangles": tris, "anchors_in_the_part": list }))
+                        .unwrap_or_default(),
+                ))
+            }
             "get_class_guide" => Ok(text(vs_knowledge::guide::class_guide(s(args, "class")?))),
             "review_machine" => {
                 let p = self.project(args)?;
@@ -2254,7 +2276,13 @@ pub fn schema_of(of: &str) -> Result<(Value, Value), String> {
         "custom_machine" => (to(schemars::schema_for!(CustomMachine)), machine),
         // Ready-made pieces and details are described in words (their
         // schema is `detail`'s).
-        "pieces" => (json!(PIECES_DOC), Value::Null),
+        "pieces" => (
+            json!(format!(
+                "{PIECES_DOC}\n\n{}",
+                vs_parts::generators::pieces_doc()
+            )),
+            Value::Null,
+        ),
         "details" => (json!(vs_parts::generators::DOC), Value::Null),
         "part" => (to(schemars::schema_for!(CustomPart)), part),
         "shape" => (to(schemars::schema_for!(Shape)), shape),
