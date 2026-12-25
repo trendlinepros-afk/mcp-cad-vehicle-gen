@@ -64,6 +64,15 @@ pub enum Detail {
     Pedal(Pedal),
     Display(Display),
     SteeringWheel(SteeringWheel),
+    HouseShell(crate::pieces_body::HouseShell),
+    Counterweight(crate::pieces_body::Counterweight),
+    Canopy(crate::pieces_body::Canopy),
+    CabShell(crate::pieces_body::CabShell),
+    OperatorStation(crate::pieces_body::OperatorStation),
+    Hood(crate::pieces_body::Hood),
+    Fender(crate::pieces_body::Fender),
+    DumpBody(crate::pieces_body::DumpBody),
+    Tailgate(crate::pieces_body::Tailgate),
 }
 
 #[derive(
@@ -672,6 +681,15 @@ impl Detail {
             Detail::Pedal(_) => "pedal",
             Detail::Display(_) => "display",
             Detail::SteeringWheel(_) => "steering_wheel",
+            Detail::HouseShell(_) => "house_shell",
+            Detail::Counterweight(_) => "counterweight",
+            Detail::Canopy(_) => "canopy",
+            Detail::CabShell(_) => "cab_shell",
+            Detail::OperatorStation(_) => "operator_station",
+            Detail::Hood(_) => "hood",
+            Detail::Fender(_) => "fender",
+            Detail::DumpBody(_) => "dump_body",
+            Detail::Tailgate(_) => "tailgate",
         }
     }
 
@@ -705,6 +723,27 @@ impl Detail {
             Detail::Pedal(_) => &["metal", "rubber"],
             Detail::Display(_) => &["body", "screen"],
             Detail::SteeringWheel(_) => &["rim", "column"],
+            Detail::HouseShell(_) => &[
+                "paint",
+                "counterweight",
+                "grille",
+                "dark",
+                "floor",
+                "gap",
+                "trim",
+                "metal",
+            ],
+            Detail::Counterweight(_) => &["counterweight", "metal", "dark"],
+            Detail::Canopy(_) => &["tube", "roof", "foot", "bolt"],
+            Detail::CabShell(_) => &["paint", "glass", "seal", "trim", "floor"],
+            Detail::OperatorStation(_) => &[
+                "cushion", "frame", "console", "grip", "boot", "lever", "rubber", "metal",
+                "screen", "mat",
+            ],
+            Detail::Hood(_) => &["paint", "grille", "dark", "lens", "trim", "gap"],
+            Detail::Fender(_) => &["paint", "stay", "rubber"],
+            Detail::DumpBody(_) => &["paint", "metal"],
+            Detail::Tailgate(_) => &["paint", "metal"],
         }
     }
 
@@ -888,6 +927,15 @@ impl Detail {
                 within("column", s.column, 0.2, 1.2)?;
                 within("tilt_deg", s.tilt_deg, 0.0, 60.0)
             }
+            Detail::HouseShell(p) => p.check(),
+            Detail::Counterweight(p) => p.check(),
+            Detail::Canopy(p) => p.check(),
+            Detail::CabShell(p) => p.check(),
+            Detail::OperatorStation(p) => p.check(),
+            Detail::Hood(p) => p.check(),
+            Detail::Fender(p) => p.check(),
+            Detail::DumpBody(p) => p.check(),
+            Detail::Tailgate(p) => p.check(),
         }
     }
 }
@@ -939,6 +987,15 @@ pub fn expand(d: &Detail) -> Result<Vec<(String, MeshData)>, String> {
         Detail::Pedal(p) => pedal(p, &mut o),
         Detail::Display(d) => display(d, &mut o),
         Detail::SteeringWheel(s) => steering_wheel(s, &mut o),
+        Detail::HouseShell(p) => return Ok(crate::pieces_body::house_shell(p)),
+        Detail::Counterweight(p) => return Ok(crate::pieces_body::counterweight(p)),
+        Detail::Canopy(p) => return Ok(crate::pieces_body::canopy(p)),
+        Detail::CabShell(p) => return Ok(crate::pieces_body::cab_shell(p)),
+        Detail::OperatorStation(p) => return Ok(crate::pieces_body::operator_station(p)),
+        Detail::Hood(p) => return Ok(crate::pieces_body::hood(p)),
+        Detail::Fender(p) => return Ok(crate::pieces_body::fender(p)),
+        Detail::DumpBody(p) => return Ok(crate::pieces_body::dump_body(p)),
+        Detail::Tailgate(p) => return Ok(crate::pieces_body::tailgate(p)),
     }
     Ok(o.0)
 }
@@ -963,32 +1020,32 @@ fn v3(p: [f64; 3]) -> Vec3 {
 }
 
 /// Turns +Z onto +Y.
-fn q_y() -> Quat {
+pub(crate) fn q_y() -> Quat {
     Quat::from_rotation_x(-FRAC_PI_2)
 }
 
 /// Turns +Z onto +X.
-fn q_x() -> Quat {
+pub(crate) fn q_x() -> Quat {
     Quat::from_rotation_y(FRAC_PI_2)
 }
 
 /// Profile frame (u, v, w) onto (y, z, x): outlines in the Y-Z plane,
 /// thickness along X.
-fn q_prof_x() -> Quat {
+pub(crate) fn q_prof_x() -> Quat {
     Quat::from_axis_angle(Vec3::ONE.normalize(), TAU / 3.0)
 }
 
-fn at(m: MeshData, p: Vec3) -> MeshData {
+pub(crate) fn at(m: MeshData, p: Vec3) -> MeshData {
     place(m, Quat::IDENTITY, p)
 }
 
 /// Turn `m` by `q` about `pivot`.
-fn turn_about(m: MeshData, q: Quat, pivot: Vec3) -> MeshData {
+pub(crate) fn turn_about(m: MeshData, q: Quat, pivot: Vec3) -> MeshData {
     place(place(m, Quat::IDENTITY, -pivot), q, pivot)
 }
 
 /// A frame whose X is `x` and Z is (close to) `z`.
-fn frame(x: Vec3, z: Vec3) -> Quat {
+pub(crate) fn frame(x: Vec3, z: Vec3) -> Quat {
     let x = x.normalize_or(Vec3::X);
     let mut z = (z - x * z.dot(x)).normalize_or_zero();
     if z == Vec3::ZERO {
@@ -998,13 +1055,13 @@ fn frame(x: Vec3, z: Vec3) -> Quat {
     Quat::from_mat3(&Mat3::from_cols(x, y, z))
 }
 
-fn signed_area(p: &[Vec2]) -> f32 {
+pub(crate) fn signed_area(p: &[Vec2]) -> f32 {
     let n = p.len();
     (0..n).map(|i| p[i].perp_dot(p[(i + 1) % n])).sum::<f32>() * 0.5
 }
 
 /// A convex outline moved inward by `b` (counter-clockwise outline).
-fn inset(o: &[Vec2], b: f32) -> Vec<Vec2> {
+pub(crate) fn inset(o: &[Vec2], b: f32) -> Vec<Vec2> {
     let n = o.len();
     (0..n)
         .map(|i| {
@@ -1021,7 +1078,7 @@ fn inset(o: &[Vec2], b: f32) -> Vec<Vec2> {
 
 /// A convex outline extruded from z0 to z1 with chamfered bottom (`b0`)
 /// and top (`b1`) edges; flat-shaded facets.
-fn bevel_prism(outline: &[Vec2], z0: f32, z1: f32, b0: f32, b1: f32) -> MeshData {
+pub(crate) fn bevel_prism(outline: &[Vec2], z0: f32, z1: f32, b0: f32, b1: f32) -> MeshData {
     let mut o = outline.to_vec();
     if signed_area(&o) < 0.0 {
         o.reverse();
@@ -1087,7 +1144,7 @@ fn bevel_prism(outline: &[Vec2], z0: f32, z1: f32, b0: f32, b1: f32) -> MeshData
 }
 
 /// A rectangle (half sizes) with corners cut by `c`, counter-clockwise.
-fn crect(hx: f32, hy: f32, c: f32) -> Vec<Vec2> {
+pub(crate) fn crect(hx: f32, hy: f32, c: f32) -> Vec<Vec2> {
     if c <= 0.0 {
         return vec![
             Vec2::new(-hx, -hy),
@@ -1110,7 +1167,7 @@ fn crect(hx: f32, hy: f32, c: f32) -> Vec<Vec2> {
 }
 
 /// A box centred on the origin with every edge bevelled by `b`.
-fn brick(size: Vec3, b: f32) -> MeshData {
+pub(crate) fn brick(size: Vec3, b: f32) -> MeshData {
     let b = b.min(size.min_element() * 0.3);
     bevel_prism(
         &crect(size.x * 0.5, size.y * 0.5, b),
@@ -1123,7 +1180,7 @@ fn brick(size: Vec3, b: f32) -> MeshData {
 
 /// A box centred on the origin with only its top and bottom edges
 /// bevelled (bars, slats: cheap).
-fn bar(size: Vec3, b: f32) -> MeshData {
+pub(crate) fn bar(size: Vec3, b: f32) -> MeshData {
     let b = b.min(size.min_element() * 0.3);
     bevel_prism(
         &crect(size.x * 0.5, size.y * 0.5, 0.0),
@@ -1135,25 +1192,25 @@ fn bar(size: Vec3, b: f32) -> MeshData {
 }
 
 /// A regular polygon of circumradius `r`.
-fn ngon(r: f32, n: usize, phase: f32) -> Vec<Vec2> {
+pub(crate) fn ngon(r: f32, n: usize, phase: f32) -> Vec<Vec2> {
     (0..n)
         .map(|k| Vec2::from_angle(phase + TAU * k as f32 / n as f32) * r)
         .collect()
 }
 
 /// A hexagon (across flats `af`) from z0 to z1, chamfered.
-fn hex(af: f32, z0: f32, z1: f32, b0: f32, b1: f32) -> MeshData {
+pub(crate) fn hex(af: f32, z0: f32, z1: f32, b0: f32, b1: f32) -> MeshData {
     bevel_prism(&ngon(af / 3f32.sqrt(), 6, PI / 6.0), z0, z1, b0, b1)
 }
 
 /// A lathe-turned solid (see [`smooth::lathe`]) without the zero-area
 /// triangles at the axis (they would read as loose slivers).
-fn lathe(profile: &[(f32, f32)], segs: usize) -> MeshData {
+pub(crate) fn lathe(profile: &[(f32, f32)], segs: usize) -> MeshData {
     clean(smooth::lathe(profile, segs))
 }
 
 /// Drop triangles with two corners in the same place.
-fn clean(mut m: MeshData) -> MeshData {
+pub(crate) fn clean(mut m: MeshData) -> MeshData {
     let key = |p: [f32; 3]| p.map(|v| (v as f64 * 1e6).round() as i64);
     let pos = &m.positions;
     let idx: Vec<u32> = m
@@ -1171,7 +1228,7 @@ fn clean(mut m: MeshData) -> MeshData {
 }
 
 /// Rubber bellows from radius `r0` at z = 0 to `r1` at `h`, smooth-shaded.
-fn boot(r0: f32, r1: f32, h: f32, folds: usize, depth: f32) -> MeshData {
+pub(crate) fn boot(r0: f32, r1: f32, h: f32, folds: usize, depth: f32) -> MeshData {
     let steps = folds * 4;
     let profile: Vec<(f32, f32)> = (0..=steps)
         .map(|i| {
@@ -1186,7 +1243,7 @@ fn boot(r0: f32, r1: f32, h: f32, folds: usize, depth: f32) -> MeshData {
 }
 
 /// A cylinder about Z from z0 to z1 with ends rounded by `f`.
-fn rcyl(r: f32, z0: f32, z1: f32, f: f32, segs: usize) -> MeshData {
+pub(crate) fn rcyl(r: f32, z0: f32, z1: f32, f: f32, segs: usize) -> MeshData {
     let f = f.min(r * 0.45).min((z1 - z0) * 0.45).max(1e-4);
     let mut p = vec![(0.0, z0)];
     for k in 0..=2 {
@@ -1202,7 +1259,7 @@ fn rcyl(r: f32, z0: f32, z1: f32, f: f32, segs: usize) -> MeshData {
 }
 
 /// Revolve a closed (r, z) loop about Z (rings, hollow parts): no caps.
-fn revolve_loop(pts: &[Vec2], segs: usize) -> MeshData {
+pub(crate) fn revolve_loop(pts: &[Vec2], segs: usize) -> MeshData {
     let mut p = pts.to_vec();
     if signed_area(&p) < 0.0 {
         p.reverse();
@@ -1236,7 +1293,7 @@ fn revolve_loop(pts: &[Vec2], segs: usize) -> MeshData {
 
 /// Round every corner of a closed polygon with radius `r` (less where
 /// the edges are short), `steps` segments per corner.
-fn round_poly(p: &[Vec2], r: f32, steps: usize) -> Vec<Vec2> {
+pub(crate) fn round_poly(p: &[Vec2], r: f32, steps: usize) -> Vec<Vec2> {
     let n = p.len();
     let mut out = Vec::new();
     for i in 0..n {
@@ -1264,7 +1321,7 @@ fn round_poly(p: &[Vec2], r: f32, steps: usize) -> Vec<Vec2> {
 }
 
 /// A ring about Z (inner and outer radius, z range) with rounded edges.
-fn ring(r0: f32, r1: f32, z0: f32, z1: f32, segs: usize) -> MeshData {
+pub(crate) fn ring(r0: f32, r1: f32, z0: f32, z1: f32, segs: usize) -> MeshData {
     let f = ((r1 - r0).min(z1 - z0) * 0.3).max(1e-4);
     let rect = [
         Vec2::new(r0, z0),
@@ -1291,7 +1348,7 @@ fn frames(path: &[Vec3]) -> Vec<(Vec3, Vec3, Vec3)> {
 }
 
 /// A round section of per-point radius swept along `path`, ends capped.
-fn sweep_r(path: &[Vec3], radii: &[f32], segs: usize) -> MeshData {
+pub(crate) fn sweep_r(path: &[Vec3], radii: &[f32], segs: usize) -> MeshData {
     let n = path.len();
     let fr = frames(path);
     let mut m = MeshData::default();
@@ -1339,7 +1396,7 @@ fn sweep_r(path: &[Vec3], radii: &[f32], segs: usize) -> MeshData {
 
 /// A hollow pipe (outer and inner radius) along `path`, both ends open with
 /// rounded lips so the bore shows.
-fn hollow_sweep(path: &[Vec3], ro: f32, ri: f32, segs: usize) -> MeshData {
+pub(crate) fn hollow_sweep(path: &[Vec3], ro: f32, ri: f32, segs: usize) -> MeshData {
     let n = path.len();
     let fr = frames(path);
     let wall = ro - ri;
@@ -1572,7 +1629,7 @@ pub(crate) fn cylinder_rod_extras(rr: f32) -> (MeshData, MeshData) {
 }
 
 /// A grease nipple standing on +Z from `z0`: hex body and ball tip.
-fn grease_nipple(af: f32, z0: f32) -> MeshData {
+pub(crate) fn grease_nipple(af: f32, z0: f32) -> MeshData {
     let mut m = hex(af, z0, z0 + 0.45 * af, 0.0, 0.06 * af);
     merge(
         &mut m,
@@ -1594,7 +1651,7 @@ fn grease_nipple(af: f32, z0: f32) -> MeshData {
 // Generators
 
 /// One fastener at the origin, protruding along +Z: (role, mesh).
-fn fastener(d: f32, style: BoltStyle, washer: bool) -> Vec<(&'static str, MeshData)> {
+pub(crate) fn fastener(d: f32, style: BoltStyle, washer: bool) -> Vec<(&'static str, MeshData)> {
     let seat = (0.15 * d).clamp(0.002, 0.006);
     let mut out = Vec::new();
     let mut base = -seat;
