@@ -3,50 +3,32 @@
 //! Claude Code) or over the Claude API (in-app chat).
 
 pub mod agent;
+pub mod review;
 pub mod tools;
 
 use serde_json::{json, Value};
 
 pub const SUPPORTED: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
-pub const INSTRUCTIONS: &str = "Vehicle Studio builds game-ready, photo-accurate 3D replicas of machines and equipment \
-(excavators, dozers, loaders, trucks, generator sets, pump systems, compressors, and anything motorised), with all branding removed. \
-The replica must be near-identical to the photos; only branding is removed. No visible part may pass through another.\n\
-Workflow (model first, then texture):\n\
-1. Reference: create_project (choose the class; make/model are optional). list_photos and get_photo to study the user's photos. \
-If the make and model are known, research the real specifications with your web tools (manufacturer spec sheets first), record \
-them with set_spec (each value with its source URL and verbatim quote), and add 5 to 10 clear photos of the real machine at varied \
-angles with add_photo_url. Without a make and model, work from the photos and typical proportions (knowledge_* tools).\n\
-2. Model: design every machine from scratch, part by part, from the photos and spec: set_custom_machine to lay it out, then \
-edit_custom_machine to add and refine parts. There are no templates or stock models for any machine type, excavators included; \
-nothing is imported. Take dimensions from the spec and proportions from the photos; build each real part with its real \
-details (plates, gussets, lugs, pins, bosses, seams, hoses, lights, glass, interior), crawler tracks and hydraulic cylinders \
-as components, and give every moving part its hinge. render_view at the photos' angles, compare, and iterate until they match.\n\
-3. Texture: once the shape is right, get_texture and set_texture: sample each material's colour from the photos, set its finish, \
-keep textures \"own\" (the default: the app's own patterns for fabric, leather, tread plate, cast iron, floor mat; nothing \
-downloaded, which game packs require), and weather it (chips, rust, dust, mud, fade, streaks, overall condition) to match what the photos show. Then bake_textures \
-and render to check. compare_photo puts each photo beside the model from the same angle: use it to match shape and finish.\n\
-5. Export: export_model writes a .glb (hierarchy, joints, baked maps) for Unreal.\n\
-6. Dirt Digger: to put the machine in the game, get_game_spec (a draft from the model and spec when there's none: check \
-every estimate against the real machine), correct and save it with set_game_spec, run check_game_pack until it passes \
-with no warnings, then export_pack. The game ages paint itself, so keep paint clean; never put dozers or dozer blades \
-in a pack as the machine; no make, model, downloaded texture or web address may reach the files.\n\
-4. Pins and chat: the user marks issues by dropping numbered pins and talks to you in the app's chat box. get_chat shows waiting \
-messages and the pins they mention; get_pin shows a close-up of a pin. Write your plan with update_pin (status planned), make the \
-change, render to check, mark it fixed, and reply with post_chat. You can drop pins yourself (add_pin) to point things out.\n\
-HARD BUILD RULES (enforced on every save, bake and export; a model that breaks them is refused): \
-(1) no clipping: no part may pass through another, at rest or anywhere in its range of motion; joint ranges stop where parts \
-would meet, as real end stops and cylinder strokes do; the only allowed overlaps are real ones: a child's hinge pin through \
-its parent, and declared contacts (pin through a lug or bearing, rod sliding in its barrel, meshing links or gears). \
-This holds inside a single part too: no piece of a part may go in one side of another piece and out the other (a shaft out \
-the top of its grip, a bracket through a panel, a rail through a post); pieces may only sink into what they are fixed to, \
-short round pins may cross plates and lugs, and faces of different materials may not lie in the same plane (they flicker). \
-(2) everything attaches: every piece must touch the machine, directly or through other pieces, the way the real part is \
-fastened: lights on brackets, glass in its frame, steps on brackets, doors on hinge pins that reach the frame. check_rules \
-shows where a model stands. Read knowledge_article \"components/designing-from-scratch\" and \
-\"components/assembly-and-attachment-rules\" before building.\n\
-Rules: never put brand names, logos or model numbers in part or material names; read knowledge_class / knowledge_search for how \
-the machine really works (hinges, hydraulics, engines) and model every moving part so it can move.";
+pub const INSTRUCTIONS: &str = "Vehicle Studio builds realistic, game-ready 3D machines (excavators, trucks, trailers, loaders and other equipment) \
+and exports them as Dirt Digger machine packs. You design; the app builds, checks, pictures and exports.\n\
+HOW TO WORK: create_project, then call next_step. Do what it says, then call next_step again, until it says FINISHED. \
+In a new chat on an existing project, list_projects and next_step pick up where the last chat stopped; everything is saved as you go.\n\
+The order next_step leads through:\n\
+1. get_class_guide: typical sizes and numbers for the kind of machine, and the stages to build it in. Free; no research needed. \
+If the user has photos of the real machine (list_photos), match them.\n\
+2. Model in stages: set_custom_machine for the first stage, edit_custom_machine to add each next one (a small call each; \
+one bad part never loses the rest). Use the ready-made pieces (get_schema of `pieces`) for booms, cabs, bodies, tyres, tracks, \
+seats, hoses and the like: choose sizes, don't draw boxes. get_schema has every format with an example. render_view after each stage.\n\
+3. review_machine: the pictures with a list of what to judge; answer with the ten worst differences from the real machine, \
+fix them, and repeat. At least two passes; a machine is not finished while faults are open.\n\
+4. Texture (set_texture, bake_textures), the game block (get_game_spec, set_game_spec), check_game_pack, export_pack.\n\
+RULES the app enforces on every save: no part passes through another in any pose; every part is attached the way the real one is \
+(pins, bolts, welds, seated a few mm in); hoses bend no tighter than six diameters. A refused save says what and where: fix that and save again.\n\
+NEVER put a maker's name, logo, badge or model number in a name, material or text: packs are brand-free. \
+Everything in a pack is made by the app: no downloaded textures or models. No dozers or dozer blades as machines (a small blade on an excavator is fine).\n\
+Shape before detail: get the proportions right against the guide first; curved panels, layered depth (slats before a dark core, glass in a seal, \
+doors with a gap), bevelled edges and glossy paint are what make it look real.";
 
 pub fn handle(server: &mut tools::Server, msg: &Value) -> Option<Result<Value, (i64, String)>> {
     let method = msg["method"].as_str().unwrap_or("");

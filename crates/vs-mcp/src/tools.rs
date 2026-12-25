@@ -89,7 +89,7 @@ pub fn list() -> Vec<Value> {
         ),
         tool(
             "next_step",
-            "What to do next on this project, from where it stands: photos, spec, model, build rules, rounding, texture, game block, pack check, export, pictures. Call it when unsure; it names the tool to use.",
+            "What to do next on this project, from where it stands, and whether it is finished. Call it FIRST, after every stage, and when starting a new chat on an existing project; it names the tool to use. A machine is finished only when this says FINISHED.",
             json!({ "project": p }),
             &["project"],
         ),
@@ -115,6 +115,22 @@ pub fn list() -> Vec<Value> {
             "picture_set",
             "The standard pictures of the machine in the studio (soft sky, one sun, plain ground, reflections), 1920x1080 each: front three-quarter, rear three-quarter, side, a working pose, cab close-up, the operator's view from the seat camera, and the busiest joint (where parts, pins and cylinders meet: the area most likely to look wrong). Written to the pack's side folder `exports/<id>_source/pictures/`; small copies come back here to look at.",
             json!({ "project": p }),
+            &["project"],
+        ),
+        tool(
+            "get_class_guide",
+            "Typical sizes, proportions and numbers (weight, engine, hydraulics, tyres) for a kind of machine, what makes it look real, and the order to build it in. Free of charge; use it before designing and for the game block instead of guessing.",
+            json!({ "class": { "type": "string", "description": "In plain words with the size, e.g. \"3.5 tonne mini excavator\", \"single-axle dump truck\", \"tandem dump trailer\"." } }),
+            &["class"],
+        ),
+        tool(
+            "review_machine",
+            "The review loop; a machine isn't finished without it. Without `faults`: returns the pictures (studio and low sun) with the list of areas to judge and what the last pass found. With `faults`: records this pass's ten worst differences from the real machine. Fix them, then call again; repeat until a pass finds nothing (at least two passes).",
+            json!({ "project": p, "faults": { "type": "array", "maxItems": 10, "items": { "type": "object", "properties": {
+                "area": { "type": "string", "enum": ["silhouette", "cab", "front", "wheels_tracks", "arm", "hoses", "handles_steps", "underside", "paint", "wear"] },
+                "part": { "type": "string", "description": "The part's name in the model." },
+                "fault": { "type": "string", "description": "What differs from the real machine and what it should be." } },
+                "required": ["area", "part", "fault"] } } }),
             &["project"],
         ),
         tool(
@@ -524,6 +540,8 @@ impl Server {
         report["version"] = json!(latest.as_ref().map(|v| v.n));
         report["version_saved"] = json!(latest.as_ref().map(|v| v.time.to_rfc3339()));
         report["exported_at"] = json!(chrono::Utc::now().to_rfc3339());
+        report["review"] =
+            crate::review::Reviews::load(&p.path).summary(latest.as_ref().map(|v| v.n as u64));
         report["triangles"] = report["export"]["triangles"].clone();
         if let Some(r) = vs_project::versions::last_refused(&p.path) {
             report["warning"] = json!(format!(
@@ -1137,6 +1155,58 @@ impl Server {
             }
             "render_view" => self.render(args),
             "picture_set" => self.picture_set(args),
+            "get_class_guide" => Ok(text(vs_knowledge::guide::class_guide(s(args, "class")?))),
+            "review_machine" => {
+                let p = self.project(args)?;
+                let version = vs_project::versions::latest(&p.path).map(|v| v.n as u64);
+                let mut r = crate::review::Reviews::load(&p.path);
+                if args.get("faults").is_none_or(|f| f.is_null()) {
+                    let mut out = self.pictures(args, true)?;
+                    out.push(
+                        json!({ "type": "text", "text": crate::review::questions(&r, version) }),
+                    );
+                    return Ok(out);
+                }
+                let faults: Vec<crate::review::Fault> = parse_at(&args["faults"], "faults")?;
+                if faults.len() > 10 {
+                    return Err("At most ten faults a pass: the ten worst.".into());
+                }
+                if faults.is_empty() && r.passes.is_empty() {
+                    return Err("A first pass with nothing to fix isn't believed: look again at each area in the list, beside the real machine, and name the worst differences.".into());
+                }
+                if r.passes
+                    .last()
+                    .is_some_and(|l| l.version == version && !l.faults.is_empty())
+                {
+                    return Err(format!(
+                        "The model hasn't changed since pass {} (still version {}). Fix that pass's faults first, then look at fresh pictures (review_machine without `faults`).",
+                        r.passes.len(),
+                        version.map(|v| v.to_string()).unwrap_or("?".into())
+                    ));
+                }
+                let back = r.record(version, faults);
+                r.save(&p.path)?;
+                let open = r.open();
+                let mut s = format!(
+                    "Pass {} recorded with {} fault(s).",
+                    r.passes.len(),
+                    open.len()
+                );
+                if !back.is_empty() {
+                    s.push_str(&format!(
+                        "\nCAME BACK (named before, gone in a later pass, here again; fix the cause this time): {}",
+                        back.iter().map(|f| format!("[{}] {}", f.area, f.part)).collect::<Vec<_>>().join(", ")
+                    ));
+                }
+                if r.done(version) {
+                    s.push_str("\nThe review is complete. next_step says what remains.");
+                } else if open.is_empty() {
+                    s.push_str(&format!("\nNothing open, but a machine needs {} passes: look once more (review_machine without `faults`).", crate::review::MIN_PASSES));
+                } else {
+                    s.push_str("\nFix them (edit_custom_machine; worst first), then call review_machine again without `faults` for fresh pictures.");
+                }
+                Ok(text(s))
+            }
             "get_schema" => {
                 let of = s(args, "of")?;
                 let (schema, example) = schema_of(of)?;
@@ -1467,18 +1537,20 @@ impl Server {
 
     /// The first thing still to do, in the order the work goes.
     fn next_step(&mut self, p: &Project) -> String {
-        let done = |s: &str| format!("Next: {s}");
-        if vs_project::photos::list(&p.path).is_empty() {
-            return done("reference photos. Ask the user to paste or add photos of the real machine (front, side, rear, three-quarter, cab inside), or find them with the research step.");
-        }
-        let spec: Option<MachineSpec> = vs_project::read_json(&p.path.join(SPEC_FILE)).ok();
-        if spec.as_ref().is_none_or(|s| s.values.is_empty()) {
-            return done("the spec. Research the real machine's dimensions (get_spec shows what is known; the research step fills it with sourced values).");
-        }
+        let done = |s: &str| format!("NOT FINISHED. Next: {s}");
         let m = match self.machine(p) {
             Ok(Machine::Custom { params }) => params,
             Ok(_) => return done("this project uses the retired generator; design the machine from scratch with set_custom_machine."),
-            Err(_) => return done("the model. Design it part by part with set_custom_machine from the photos and spec, then render_view to compare."),
+            Err(_) => {
+                let photos = if vs_project::photos::list(&p.path).is_empty() {
+                    " If the user has photos of the real machine, ask them to add them; without photos, work from get_class_guide and what you know of the real machine."
+                } else {
+                    " list_photos shows the user's reference photos: match them."
+                };
+                return done(&format!(
+                    "the model, in stages. 1) get_class_guide for typical sizes and the order to build in. 2) get_schema of `pieces` for the ready-made pieces (boom, cab, tyres...): use them instead of drawing boxes. 3) set_custom_machine with the first stage only (undercarriage or chassis), then add one stage at a time with edit_custom_machine (body, cab, arm, tool, hoses and details); each save is checked and kept. render_view after each stage.{photos}"
+                ));
+            }
         };
         if let Some(r) = vs_project::versions::last_refused(&p.path) {
             return done(&format!(
@@ -1495,11 +1567,34 @@ impl Server {
                 sharp.iter().take(5).cloned().collect::<Vec<_>>().join("; ")
             ));
         }
+        let version = vs_project::versions::latest(&p.path).map(|v| v.n as u64);
+        let reviews = crate::review::Reviews::load(&p.path);
+        if !reviews.done(version) {
+            let open = reviews.open();
+            let latest_on_this = reviews.passes.last().is_some_and(|l| l.version == version);
+            return done(&if reviews.passes.is_empty() {
+                "the first review pass: review_machine shows the pictures and what to judge. A machine takes about three passes.".to_string()
+            } else if !open.is_empty() && latest_on_this {
+                format!(
+                    "fix the {} fault(s) of review pass {} (edit_custom_machine), worst first: {}. Then review_machine again.",
+                    open.len(),
+                    reviews.passes.len(),
+                    open.iter().take(4).map(|f| format!("[{}] {}: {}", f.area, f.part, f.fault)).collect::<Vec<_>>().join("; ")
+                )
+            } else {
+                format!(
+                    "review pass {}: review_machine for fresh pictures of the changed model ({} pass(es) so far; at least {} and one that finds nothing).",
+                    reviews.passes.len() + 1,
+                    reviews.passes.len(),
+                    crate::review::MIN_PASSES
+                )
+            });
+        }
         if !p.path.join(TEXTURE_FILE).is_file() {
-            return done("the texture step. get_texture, then set_texture: each material's colour and finish from the photos (own textures), then bake_textures and render_view.");
+            return done("the texture step. get_texture, then set_texture: each material's colour and finish (own textures), then bake_textures and render_view.");
         }
         if !p.path.join(vs_pack::GAME_FILE).is_file() {
-            return done("the game block. get_game_spec drafts it; check every estimate against the real machine and save it with set_game_spec.");
+            return done("the game block. get_game_spec drafts it; check every estimate against get_class_guide and the real machine, and save it with set_game_spec.");
         }
         match self.pack(p, None, false) {
             Ok((r, _)) if r["pass"] != json!(true) => {
@@ -1522,17 +1617,17 @@ impl Server {
             Err(e) => return done(&format!("fix the model so it builds: {e}")),
         };
         let (spec, _) = self.game_spec(p, &built_m, &built);
-        let side = p.path.join("exports").join(format!("{}_source", spec.id));
         let zip = p.path.join("exports").join(format!("{}_pack.zip", spec.id));
         let modified = |f: &Path| f.metadata().and_then(|m| m.modified()).ok();
         let machine_time = modified(&p.path.join(MACHINE_FILE));
         if modified(&zip).is_none_or(|z| machine_time.is_some_and(|m| m > z)) {
             return done("export_pack (the model changed since the last pack, or there is none).");
         }
-        if !side.join("pictures").is_dir() {
-            return done("picture_set: the standard pictures, then look at each for anything that looks wrong.");
-        }
-        "Everything is done: the pack is exported and checked, with its pictures. Look over the pictures against the photos; any change means saving and exporting again.".into()
+        format!(
+            "FINISHED: reviewed in {} passes, exported and checked. The pack is {}. Tell the user to put it in Documents\\Dirt Digger\\Mods, press RELOAD under MODS & MAPS > Installed, switch it on and spawn it from EQUIPMENT CATALOG > MODDED MACHINES. Any change to the model means reviewing and exporting again.",
+            reviews.passes.len(),
+            zip.display()
+        )
     }
 
     /// The game's collision shapes as the pack would export them, a colour
@@ -1570,6 +1665,11 @@ impl Server {
 
     /// The standard picture set (see the tool's description).
     fn picture_set(&mut self, args: &Value) -> Result<Vec<Value>, String> {
+        self.pictures(args, false)
+    }
+
+    /// The standard pictures; for a review also two under a low sun.
+    fn pictures(&mut self, args: &Value, review: bool) -> Result<Vec<Value>, String> {
         let p = self.project(args)?;
         let (m, built) = self.custom_scene(&p)?;
         let (spec, _) = self.game_spec(&p, &m, &built);
@@ -1663,6 +1763,16 @@ impl Server {
                 json!({ "target": o.to_array(), "distance": 1.6, "yaw_deg": 60, "pitch_deg": 20, "joint": name }),
             ));
         }
+        if review || args["low_sun"] == json!(true) {
+            views.push((
+                "low_sun_front",
+                json!({ "yaw_deg": 35, "pitch_deg": 14, "zoom": 1.5, "light": "low_sun" }),
+            ));
+            views.push((
+                "low_sun_rear",
+                json!({ "yaw_deg": 215, "pitch_deg": 16, "zoom": 1.5, "light": "low_sun" }),
+            ));
+        }
         let dir = p
             .path
             .join("exports")
@@ -1678,14 +1788,21 @@ impl Server {
             let img = image::RgbaImage::from_raw(w, h, rgba).ok_or("render size")?;
             let file = dir.join(format!("{name}.png"));
             img.save(&file).map_err(|e| e.to_string())?;
-            let small =
-                image::imageops::resize(&img, 640, 360, image::imageops::FilterType::Triangle);
-            let mut png = Vec::new();
-            small
-                .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            // Small JPEGs in the answer: an AI must see them, and a tool
+            // result has to stay small.
+            let small = image::DynamicImage::ImageRgba8(image::imageops::resize(
+                &img,
+                768,
+                432,
+                image::imageops::FilterType::Triangle,
+            ))
+            .to_rgb8();
+            let mut jpg = Vec::new();
+            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpg, 82)
+                .encode_image(&small)
                 .map_err(|e| e.to_string())?;
             out.push(json!({ "type": "text", "text": name }));
-            out.push(json!({ "type": "image", "data": base64::engine::general_purpose::STANDARD.encode(&png), "mimeType": "image/png" }));
+            out.push(json!({ "type": "image", "data": base64::engine::general_purpose::STANDARD.encode(&jpg), "mimeType": "image/jpeg" }));
             names.push(name);
         }
         out.push(json!({ "type": "text", "text": format!("{} pictures at 1920x1080 in {}", names.len(), dir.display()) }));
@@ -1869,9 +1986,28 @@ impl Server {
                 r.assign_texture(e.node, e.surface, key);
             }
         }
-        let rgba = r
-            .render_rgba(w, h, &camera, &pose)
+        r.set_lighting(match args["light"].as_str() {
+            Some("low_sun") => vs_render::Lighting::LowSun,
+            _ => vs_render::Lighting::Studio,
+        });
+        // Twice the size, then halved: smooth edges without a multisampled
+        // target.
+        let big = r
+            .render_rgba(w * 2, h * 2, &camera, &pose)
             .map_err(|e| e.to_string())?;
+        r.set_lighting(vs_render::Lighting::Studio);
+        let mut rgba = vec![0u8; (w * h * 4) as usize];
+        for y in 0..h as usize {
+            for x in 0..w as usize {
+                for c in 0..4 {
+                    let at = |dx: usize, dy: usize| {
+                        big[((y * 2 + dy) * (w as usize * 2) + x * 2 + dx) * 4 + c] as u32
+                    };
+                    rgba[(y * w as usize + x) * 4 + c] =
+                        ((at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1) + 2) / 4) as u8;
+                }
+            }
+        }
         let mut names = part_names;
         names.sort();
         names.dedup();

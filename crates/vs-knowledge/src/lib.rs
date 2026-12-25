@@ -11,3 +11,4 @@
 pub mod articles;
 pub mod calc;
 pub mod classes;
+pub mod guide;
