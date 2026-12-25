@@ -729,7 +729,7 @@ fn profile_quat(axis: Axis) -> glam::Quat {
     }
 }
 
-fn euler_quat(deg: [f64; 3]) -> glam::Quat {
+pub fn euler_quat(deg: [f64; 3]) -> glam::Quat {
     let r = deg.map(|d| (d as f32).to_radians());
     glam::Quat::from_rotation_z(r[2])
         * glam::Quat::from_rotation_y(r[1])
