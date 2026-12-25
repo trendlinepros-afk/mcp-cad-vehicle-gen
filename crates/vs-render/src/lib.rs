@@ -185,6 +185,19 @@ struct Object {
 
 /// Direction toward the key light (front-left, high), as in the catalog photos.
 pub const KEY_DIR: Vec3 = Vec3::new(0.55, 0.62, 0.9);
+/// A low evening sun: grazing light that shows facets, bad normals and flat
+/// paint a soft studio hides.
+pub const LOW_SUN_DIR: Vec3 = Vec3::new(0.62, 0.75, 0.24);
+
+/// How the scene is lit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Lighting {
+    /// Soft studio: high key light, fill and rim.
+    #[default]
+    Studio,
+    /// A low warm sun with a blue sky.
+    LowSun,
+}
 const SHADOW_SIZE: u32 = 2048;
 
 /// A pin marker drawn as a bright ball.
@@ -251,6 +264,7 @@ pub struct Renderer {
     /// Uploaded baked maps by texture key, and which surface uses which.
     textures: HashMap<u64, wgpu::BindGroup>,
     assigned: HashMap<(usize, usize), u64>,
+    lighting: Lighting,
 }
 
 /// Mip chain of an RGBA8 square image (box filter; colour averaged in
@@ -684,6 +698,7 @@ impl Renderer {
             ground,
             marker_mesh,
             markers: Vec::new(),
+            lighting: Lighting::default(),
             surfaces: Vec::new(),
             scene: None,
             targets: None,
@@ -852,6 +867,10 @@ impl Renderer {
     }
 
     /// Markers (pins) drawn on top of the machine from the next frame.
+    pub fn set_lighting(&mut self, lighting: Lighting) {
+        self.lighting = lighting;
+    }
+
     pub fn set_markers(&mut self, markers: Vec<Marker>) {
         self.markers = markers;
     }
@@ -968,7 +987,11 @@ impl Renderer {
         // Key-light shadow camera: orthographic, fitted round the machine.
         let center = (bounds.0 + bounds.1) * 0.5;
         let radius = ((bounds.1 - bounds.0).length() * 0.5).max(1.0) * 1.15;
-        let key = KEY_DIR.normalize();
+        let key = match self.lighting {
+            Lighting::Studio => KEY_DIR,
+            Lighting::LowSun => LOW_SUN_DIR,
+        }
+        .normalize();
         let light_view_proj = ortho_rh(radius, radius, 0.1, radius * 4.0)
             * look_at_rh(center + key * radius * 2.0, center, Vec3::Z);
 
@@ -977,7 +1000,13 @@ impl Renderer {
             view_proj: camera.view_proj(aspect).to_cols_array_2d(),
             light_view_proj: light_view_proj.to_cols_array_2d(),
             camera_pos: camera.eye().extend(1.0).to_array(),
-            key_dir: key.extend(0.0).to_array(),
+            key_dir: key
+                .extend(if self.lighting == Lighting::LowSun {
+                    1.0
+                } else {
+                    0.0
+                })
+                .to_array(),
             options: [
                 if srgb_target { 0.0 } else { 1.0 },
                 1.0,

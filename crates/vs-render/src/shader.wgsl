@@ -5,7 +5,7 @@ struct Globals {
     view_proj: mat4x4<f32>,
     light_view_proj: mat4x4<f32>,
     camera_pos: vec4<f32>,
-    // xyz: direction toward the key light.
+    // xyz: direction toward the key light. w: 0 studio, 1 low sun.
     key_dir: vec4<f32>,
     // x: 1 if the target is non-sRGB (encode gamma here). y: exposure.
     // z: ground radius. w: machine scale (for grime frequency and height).
@@ -140,8 +140,17 @@ fn cotangent_frame(n: vec3<f32>, p: vec3<f32>, uv: vec2<f32>) -> mat3x3<f32> {
 /// What a reflected ray sees: the floor (with the machine's shadow) below
 /// the horizon, sky above. Gives mirrors, chrome and glass real content.
 fn environment(p: vec3<f32>, r: vec3<f32>) -> vec3<f32> {
-    let sky = mix(vec3<f32>(0.2, 0.19, 0.18), vec3<f32>(0.55, 0.62, 0.72), smoothstep(-0.05, 0.6, r.z));
-    let horizon = vec3<f32>(0.42, 0.42, 0.42);
+    let sun = globals.key_dir.w;
+    var sky = mix(vec3<f32>(0.2, 0.19, 0.18), vec3<f32>(0.55, 0.62, 0.72), smoothstep(-0.05, 0.6, r.z));
+    var horizon = vec3<f32>(0.42, 0.42, 0.42);
+    if (sun > 0.5) {
+        // Evening: deep blue overhead, a warm band at the horizon and the
+        // sun's own glow, so paint shows a real highlight.
+        let toward = max(dot(normalize(r), normalize(globals.key_dir.xyz)), 0.0);
+        sky = mix(vec3<f32>(0.75, 0.6, 0.45), vec3<f32>(0.28, 0.42, 0.7), smoothstep(0.0, 0.5, r.z));
+        sky += vec3<f32>(6.0, 4.4, 2.6) * pow(toward, 180.0) + vec3<f32>(0.9, 0.6, 0.3) * pow(toward, 12.0);
+        horizon = vec3<f32>(0.7, 0.58, 0.46);
+    }
     if (r.z < -0.002) {
         let q = p + r * (-p.z / r.z);
         let fade = smoothstep(1.0, 0.3, length(q.xy) / globals.options.z);
@@ -276,22 +285,36 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
 
     let f0 = mix(vec3<f32>(0.04), base, metal);
     let diffuse = base * (1.0 - metal);
+    let sun = globals.key_dir.w;
+    // Paint carries a clear coat: a second, sharp reflection over the
+    // colour, which is what makes it read as paint and not plastic.
+    let coat = select(0.0, 1.0, finish < 0.5 && metal < 0.5) * (1.0 - smoothstep(0.25, 0.7, rough));
+    let coat_f = 0.04 + 0.96 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
+    let coat_rough = 0.07;
 
+    let key_col = mix(vec3<f32>(3.4), vec3<f32>(5.2, 3.9, 2.5), sun);
     let lit = shadow(in.world_pos, n) * mix(1.0, baked_ao, 0.5);
-    var color = (diffuse / PI + ggx(n, v, key, rough, f0)) * max(dot(n, key), 0.0) * 3.4 * lit;
+    let nk = max(dot(n, key), 0.0);
+    var color = (diffuse / PI + ggx(n, v, key, rough, f0)) * nk * key_col * lit;
+    color += ggx(n, v, key, coat_rough, vec3<f32>(0.04)) * nk * key_col * lit * coat;
     // Fill (front-right, low) and rim (behind), unshadowed.
     let fill = normalize(vec3<f32>(0.5, -0.8, 0.35));
     let rim = normalize(vec3<f32>(-0.8, 0.1, 0.6));
-    color += (diffuse / PI + ggx(n, v, fill, rough, f0)) * max(dot(n, fill), 0.0) * 0.9;
-    color += (diffuse / PI + ggx(n, v, rim, rough, f0)) * max(dot(n, rim), 0.0) * 1.3;
+    let fill_k = mix(0.9, 0.25, sun);
+    let rim_k = mix(1.3, 0.35, sun);
+    color += (diffuse / PI + ggx(n, v, fill, rough, f0)) * max(dot(n, fill), 0.0) * fill_k;
+    color += (diffuse / PI + ggx(n, v, rim, rough, f0)) * max(dot(n, rim), 0.0) * rim_k;
     // Sky/ground ambient with a cheap occlusion term toward the ground.
-    let sky = mix(vec3<f32>(0.16, 0.15, 0.14), vec3<f32>(0.4, 0.44, 0.5), n.z * 0.5 + 0.5);
+    let sky_up = mix(vec3<f32>(0.4, 0.44, 0.5), vec3<f32>(0.3, 0.4, 0.58), sun);
+    let sky_dn = mix(vec3<f32>(0.16, 0.15, 0.14), vec3<f32>(0.2, 0.16, 0.12), sun);
+    let sky = mix(sky_dn, sky_up, n.z * 0.5 + 0.5);
     let ao = mix(0.45, 1.0, clamp(in.world_pos.z / (0.9 * scale) + 0.15, 0.0, 1.0)) * baked_ao;
     // Reflected sky for metals and glass.
     let r = reflect(-v, n);
     let env = environment(in.world_pos, r);
     let fres = f0 + (1.0 - f0) * pow(1.0 - max(dot(n, v), 0.0), 5.0);
     color += diffuse * sky * ao + env * fres * (1.0 - rough) * ao;
+    color += env * coat_f * coat * ao;
 
     // Screens and lit gauges.
     color += base * object.layers2.z * glow * 2.5;
