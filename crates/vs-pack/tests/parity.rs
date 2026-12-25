@@ -170,7 +170,7 @@ fn a_heavy_shoe_is_refused_as_in_python() {
             nodes.push(json!({ "name": "Pad", "mesh": big }));
             nodes.push(json!({ "name": "UCX_Lug_01", "mesh": big }));
             let mut j = serde_json::to_vec(&g).unwrap();
-            while j.len() % 4 != 0 {
+            while !j.len().is_multiple_of(4) {
                 j.push(b' ');
             }
             let rest = data[20 + jl..].to_vec();

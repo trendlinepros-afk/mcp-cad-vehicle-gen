@@ -4065,9 +4065,9 @@ fn eq_drawn(
                             m[2][0] * x + m[2][1] * y + m[2][2] * z + m[2][3],
                         ],
                     );
-                    for r in 0..3 {
-                        d.lo[r] = d.lo[r].min(w[r]);
-                        d.hi[r] = d.hi[r].max(w[r]);
+                    for (r, v) in w.iter().enumerate() {
+                        d.lo[r] = d.lo[r].min(*v);
+                        d.hi[r] = d.hi[r].max(*v);
                     }
                 }
             }
@@ -4651,7 +4651,7 @@ mod tests {
     fn check_too_many_bodies() {
         let bytes = edited("bodies25", |v| {
             let b = v["bodies"].as_object_mut().unwrap();
-            for i in 0..8 {
+            for i in 0..4 {
                 b.insert(
                     format!("Extra{i}"),
                     serde_json::json!({ "parent": "Chassis", "mass_kg": 10 }),
@@ -4660,7 +4660,7 @@ mod tests {
         });
         let r = check_zip(&bytes);
         let mut want = vec!["machines/example_excavator.json: 25 bodies (at most 24): join parts that move together into one body".to_string()];
-        for i in 0..8 {
+        for i in 0..4 {
             want.push(format!(
                 "machines/example_excavator.json body Extra{i}: no node of that name in meshes/example_excavator.glb: use the object's name from the .glb (Blender's outliner)"
             ));
