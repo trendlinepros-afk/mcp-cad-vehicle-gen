@@ -585,6 +585,38 @@ pub fn fit_joint_limits(scene: &mut Scene, opts: &Options) -> Vec<String> {
     changes
 }
 
+/// What a joint meets just past its fitted limit, on the way to the angle
+/// `wanted` (radians) that was asked for: "boom meets canopy".
+pub fn what_stops(scene: &Scene, node: usize, wanted: f32, opts: &Options) -> Option<String> {
+    let Joint::Revolute { min, max, .. } = scene.nodes[node].joint else {
+        return None;
+    };
+    let from = if (wanted - min).abs() < (wanted - max).abs() {
+        min
+    } else {
+        max
+    };
+    if (wanted - from).abs() < 0.5f32.to_radians() {
+        return None;
+    }
+    // Open the joint's own range so the probe pose isn't clamped back.
+    let mut open = scene.clone();
+    if let Joint::Revolute { min, max, .. } = &mut open.nodes[node].joint {
+        *min = min.min(wanted);
+        *max = max.max(wanted);
+    }
+    let solids = Solids::new(&open);
+    let step = (wanted - from).signum() * 3f32.to_radians().min((wanted - from).abs());
+    let mut p = open.default_pose();
+    p[node] = from + step;
+    clipping_with(&open, &[(p, Some((node, "probe")))], opts, &solids)
+        .first()
+        .map(|v| match &v.other {
+            Some(o) => format!("{} meets {}", v.part, o),
+            None => v.part.clone(),
+        })
+}
+
 /// How far `p` (inside node `node`) is from that node's surface (m).
 fn depth_below_surface(scene: &Scene, world: &[Mat4], node: usize, p: Vec3) -> f32 {
     let q = world[node].inverse().transform_point3(p);
