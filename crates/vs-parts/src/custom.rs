@@ -366,6 +366,28 @@ pub struct Hinge {
     pub default_deg: f32,
 }
 
+/// A part that follows others, turning about Y at its position (its
+/// parent's Y): the bars of a linkage. The target is listed before it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Follow {
+    /// Its +X points at `point` of part `target` (a bar pinned at both
+    /// ends: the bucket's H-link aiming at the side links' far pin).
+    Aim { target: String, point: [f64; 3] },
+    /// Closes a four-bar linkage: the point [length, 0, 0] stays `reach`
+    /// away from `point` of part `target` (bucket side links: target the
+    /// bucket, point its link pin, reach the H-link's length). `flip`
+    /// picks the other of the two solutions.
+    Reach {
+        target: String,
+        point: [f64; 3],
+        length: f64,
+        reach: f64,
+        #[serde(default)]
+        flip: bool,
+    },
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CustomPart {
     pub name: String,
@@ -394,6 +416,9 @@ pub struct CustomPart {
     /// chain).
     #[serde(default)]
     pub spins_with: Option<SpinWith>,
+    /// Makes this part follow other parts instead (linkage bars).
+    #[serde(default)]
+    pub follow: Option<Follow>,
     /// Real-life overlaps with other parts: the only overlaps the
     /// no-clipping rule allows besides this part's own hinge. `pin`: a pin or
     /// shaft through both at `point` (this part's frame) within `radius`;
@@ -517,6 +542,35 @@ impl CustomMachine {
                     "part `{}`: give either a hinge or spins_with, not both",
                     p.name
                 )));
+            }
+            if let Some(f) = &p.follow {
+                let (target, sizes) = match f {
+                    Follow::Aim { target, .. } => (target, [1.0, 1.0]),
+                    Follow::Reach {
+                        target,
+                        length,
+                        reach,
+                        ..
+                    } => (target, [*length, *reach]),
+                };
+                if p.hinge.is_some() || p.spins_with.is_some() {
+                    return Err(BuildError::Param(format!(
+                        "part `{}`: give either follow, a hinge or spins_with",
+                        p.name
+                    )));
+                }
+                if !names.contains_key(target.as_str()) || target == &p.name {
+                    return Err(BuildError::Param(format!(
+                        "part `{}`: follow: list its target `{target}` before it",
+                        p.name
+                    )));
+                }
+                if sizes.iter().any(|v| !v.is_finite() || *v <= 0.0) {
+                    return Err(BuildError::Param(format!(
+                        "part `{}`: follow: length and reach must be positive",
+                        p.name
+                    )));
+                }
             }
             if let Some(sw) = &p.spins_with {
                 if !self.tracks.iter().any(|t| t.name == sw.track) {
@@ -1150,7 +1204,26 @@ pub fn build<K: Kernel>(k: &mut K, m: &CustomMachine) -> BuildResult<Scene> {
                 axis: sw.axis,
                 ratio: (1.0 / sw.radius) as f32,
             },
-            (None, None) => Joint::Fixed,
+            (None, None) => match &p.follow {
+                Some(Follow::Aim { target, point }) => Joint::AimY {
+                    target: node_of[target.as_str()],
+                    point: point.map(|v| v as f32),
+                },
+                Some(Follow::Reach {
+                    target,
+                    point,
+                    length,
+                    reach,
+                    flip,
+                }) => Joint::Reach {
+                    target: node_of[target.as_str()],
+                    point: point.map(|v| v as f32),
+                    length: *length as f32,
+                    reach: *reach as f32,
+                    flip: *flip,
+                },
+                None => Joint::Fixed,
+            },
         };
         // Spinning parts hang off the base when no parent is given.
         let parent = parent.or(if pi > 0 && p.spins_with.is_some() {
@@ -1315,7 +1388,9 @@ pub fn build<K: Kernel>(k: &mut K, m: &CustomMachine) -> BuildResult<Scene> {
     Ok(scene)
 }
 
-/// Revolute joints on the tree path between nodes `a` and `b`.
+/// Revolute joints that change the distance between nodes `a` and `b`:
+/// those on the tree path between them, and those a follower on that path
+/// (a linkage bar) moves with.
 fn joints_between<K: Kernel>(ctx: &Ctx<K>, a: usize, b: usize) -> Vec<usize> {
     let chain = |mut n: usize| {
         let mut v = vec![n];
@@ -1325,14 +1400,31 @@ fn joints_between<K: Kernel>(ctx: &Ctx<K>, a: usize, b: usize) -> Vec<usize> {
         }
         v
     };
-    let (ca, cb) = (chain(a), chain(b));
-    let common = ca.iter().find(|n| cb.contains(n)).copied();
-    ca.iter()
-        .take_while(|n| Some(**n) != common)
-        .chain(cb.iter().take_while(|n| Some(**n) != common))
-        .copied()
-        .filter(|&n| matches!(ctx.nodes[n].joint, Joint::Revolute { .. }))
-        .collect()
+    let mut out: Vec<usize> = Vec::new();
+    let mut todo = vec![(a, b)];
+    let mut done: Vec<(usize, usize)> = Vec::new();
+    while let Some((a, b)) = todo.pop() {
+        if done.contains(&(a, b)) || done.len() > 32 {
+            continue;
+        }
+        done.push((a, b));
+        let (ca, cb) = (chain(a), chain(b));
+        let common = ca.iter().find(|n| cb.contains(n)).copied();
+        for &n in ca
+            .iter()
+            .take_while(|n| Some(**n) != common)
+            .chain(cb.iter().take_while(|n| Some(**n) != common))
+        {
+            match ctx.nodes[n].joint {
+                Joint::Revolute { .. } if !out.contains(&n) => out.push(n),
+                Joint::AimY { target, .. } | Joint::Reach { target, .. } => {
+                    todo.push((ctx.nodes[n].parent.unwrap_or(0), target));
+                }
+                _ => {}
+            }
+        }
+    }
+    out
 }
 
 /// Shapes whose edges have no rounding at all (real parts are never
@@ -1432,6 +1524,7 @@ fn extent2(pts: &[[f64; 2]]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glam::Vec3;
     use vs_kernel::preview::PreviewKernel;
 
     /// A small generator set: skid, enclosure, door on a hinge, exhaust.
@@ -1552,6 +1645,64 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(e.contains("Y axis"), "{e}");
+    }
+
+    #[test]
+    fn followers_close_a_linkage_and_a_cylinder_drives_through_them() {
+        let m: CustomMachine = serde_json::from_value(serde_json::json!({
+            "materials": [{"name": "paint", "color": [1, 0.7, 0]}, {"name": "chrome", "color": [0.9, 0.9, 0.9]}],
+            "parts": [
+                {"name": "stick", "position": [0.7, 0, 1.0], "material": "paint",
+                 "shapes": [{"shape": {"type": "box", "size": [0.4, 0.1, 0.12]}, "position": [-0.5, 0, 0]}]},
+                {"name": "bucket", "parent": "stick", "position": [0.7, 0, 0], "material": "paint",
+                 "shapes": [{"shape": {"type": "box", "size": [0.2, 0.3, 0.2]}, "position": [0.2, 0, -0.3]}],
+                 "hinge": {"axis": "y", "min_deg": -20, "max_deg": 100}},
+                {"name": "side_links", "parent": "stick", "position": [0.54, 0, 0.04], "material": "paint",
+                 "shapes": [{"shape": {"type": "box", "size": [0.25, 0.02, 0.04]}, "position": [0.125, 0.05, 0]}],
+                 "follow": {"kind": "reach", "target": "bucket", "point": [-0.02, 0, 0.185], "length": 0.25, "reach": 0.27, "flip": true}},
+                {"name": "h_link", "parent": "bucket", "position": [-0.02, 0, 0.185], "material": "paint",
+                 "shapes": [{"shape": {"type": "box", "size": [0.27, 0.02, 0.04]}, "position": [0.135, -0.05, 0]}],
+                 "follow": {"kind": "aim", "target": "side_links", "point": [0.25, 0, 0]}}
+            ],
+            "cylinders": [{"name": "bucket_cylinder", "from": "stick", "from_point": [-0.4, 0, 0.24],
+                           "to": "side_links", "to_point": [0.25, 0, 0], "radius": 0.03,
+                           "barrel_material": "paint", "rod_material": "chrome"}]
+        }))
+        .unwrap();
+        let s = build(&mut PreviewKernel::new(), &m).unwrap();
+        s.validate().unwrap();
+        let node = |n: &str| s.nodes.iter().position(|x| x.name == n).unwrap();
+        let (bucket, side, h) = (node("bucket"), node("side_links"), node("h_link"));
+        let mut lengths = Vec::new();
+        for deg in [-20.0f32, 30.0, 100.0] {
+            let mut pose = s.default_pose();
+            pose[bucket] = deg.to_radians();
+            let w = s.world_transforms(&pose);
+            let tip = w[side].transform_point3(Vec3::new(0.25, 0.0, 0.0));
+            let q = w[bucket].transform_point3(Vec3::new(-0.02, 0.0, 0.185));
+            assert!(
+                (tip.distance(q) - 0.27).abs() < 1e-3,
+                "{deg}: {}",
+                tip.distance(q)
+            );
+            let h_tip = w[h].transform_point3(Vec3::new(0.27, 0.0, 0.0));
+            assert!(h_tip.distance(tip) < 1e-3, "{deg}: {}", h_tip.distance(tip));
+            let base = w[node("stick")].transform_point3(Vec3::new(-0.4, 0.0, 0.24));
+            lengths.push(base.distance(tip));
+        }
+        // Curling the bucket in pushes the cylinder out.
+        assert!(
+            lengths[0] < lengths[1] && lengths[1] < lengths[2],
+            "{lengths:?}"
+        );
+
+        // A follower's target has to come first, and it takes no hinge.
+        let mut bad = m.clone();
+        bad.parts.swap(1, 2);
+        let e = build(&mut PreviewKernel::new(), &bad)
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("follow"), "{e}");
     }
 
     #[test]
