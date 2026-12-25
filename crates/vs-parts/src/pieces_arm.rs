@@ -20,14 +20,14 @@ use crate::profile;
 use crate::smooth::{merge, place};
 
 /// A compact reference of the excavator-front pieces, for Claude.
-pub const DOC: &str = r#"EXCAVATOR FRONT PIECES: large ready-made details. Use one per part at position [0,0,0] with no rotation: the piece's frame is then the part's frame, its pins lie along Y, and its anchors (metres, in that frame) are where child parts, hinges (axis "y") and cylinder points go. Sizes left out follow the piece's length (L below). `cylinder_radius` settings: give the `radius` of the machine cylinder that pins there, so the lug fits its eye. A child hangs at an angle with its hinge's default_deg (positive turns +X down).
-- boom: welded box boom with a gooseneck. Foot pin at the origin, tip pin at [length,0,0], knee above. length (2.4 pin to pin), rise (0.5 knee of the centre line above the pin line), knee_at (0.42 of length), knee_radius, depth_foot, depth_knee, depth_tip, width (0.075 L), plate (plate thickness: the step between plates), side_plates inset|proud, style under_slung (one cylinder lug under the belly: minis) | twin (pin stubs on both sides for two cylinders: large machines), pin_diameter, fork_depth, cylinder_lug_at (0.36 of the length), cylinder_lug_drop, cylinder_radius (0.018 L), stick_cylinder_lug_at (0.5), stick_cylinder_radius (0.016 L), hose_points (5). Roles body, pin, fitting. Anchors (defaults): foot_pin [0,0,0], tip_pin [2.4,0,0] (the stick's position), boom_cylinder_lug [0.911,0,0.159] (twin: boom_cylinder_lug_l/_r [0.845,+-0.132,0.365]), stick_cylinder_lug [1.231,0,0.653] (barrel end of the stick cylinder), hose_1..5 (on the +Y side face under the top edge: the points of a hose_run with normal [0,1,0]). With length, rise and the rest scaled together the anchors scale too. The foot boss is width + 0.0075 L wide; the tip fork is open by width - 0.0126 L.
-- stick: tapered box dipper arm. Boom pin at the origin, bucket pin at [length,0,0], cylinders on +Z. length (1.4), depth (at the boom pin), depth_tip, width (0.1 L), plate, side_plates, ear [x,z] ([-0.2 L, 0.08 L]: rod pin of the stick cylinder, behind and above the boom pin), stick_cylinder_radius, bucket_cylinder_lug [x,z] ([0.2 L, 0.17 L]), bucket_cylinder_radius, link_pin [x,z] ([0.885 L, 0.03 L]: side links' pivot), pin_diameter, boss_width (width + 0.0043 L: boom pin boss, must fit the boom's fork), tip_width (width + 0.0143 L: bucket pin and link bosses; the bucket's ear_gap and the side links' gap go round it), hose_points (4). Roles body, pin, fitting. Anchors: boom_pin, cylinder_ear (= ear), bucket_cylinder_lug, link_pin, bucket_pin [length,0,0], hose_1.. (on the +Z back).
-- bucket: digging bucket, hollow. Bucket pin at the origin; at hinge angle 0 the floor runs on from the stick (+X), the mouth opens to -Z and the link pin is above at +Z; positive angles curl it in. width (0.45), tip_radius (R: 0.62 pin to cutting edge), depth (0.62 R: mouth to back), teeth (4; 0 = plain edge), tooth_style chisel|tiger|wide, ear_gap (0.265 R: inner distance of the ears = the stick's tip_width + 4 mm), pin_spacing (0.3 R bucket pin to link pin), pin_diameter, side_cutters (true), wear_strips (3), plate. Roles body, edge (cutting edge, adapters, side cutters, wear strips), teeth, pin, bolt. Anchors (defaults): bucket_pin [0,0,0], link_pin [-0.019,0,0.185] (pin_spacing x [-0.1,0,0.995]), cutting_edge [0.592,0,-0.217], lifting_eye.
-- bucket_link: part h_link (tipping link from the bucket's link_pin to the cylinder's rod pin: boss between the bucket ears, fork round the rod eye) | side_links (two bars from the stick's link_pin to the rod pin, with both pins). First pin at the origin, the other at [length,0,0]. length (0.3), width (h_link: boss width = bucket ear_gap less 4 mm; side_links: inner gap = stick tip_width + 4 mm), cylinder_radius (bucket cylinder), pin_diameter, depth. Roles body, pin. Anchors: pin_a [0,0,0], pin_b [length,0,0]. Make them move with part `follow` (in place of a hinge): side_links: parent the stick, position its link_pin, "follow":{"kind":"reach","target":"bucket","point":<bucket link_pin>,"length":<side link length>,"reach":<h_link length>,"flip":true}; h_link: parent the bucket, position its link_pin, "follow":{"kind":"aim","target":"side_links","point":[<side link length>,0,0]} and "contacts":[{"with":"side_links","kind":"pin","point":[<h_link length>,0,0],"radius":0.07}]. List the bucket before both. The bucket cylinder then goes from the stick's bucket_cylinder_lug to side_links [length,0,0]. Lengths near 0.4 x and 0.44 x the bucket's tip_radius work.
-- swing_bracket: a mini excavator's cast boom swing post. Vertical swing pin on the Z axis through the origin (hinge axis "z"), boom foot fork in front above, boom cylinder base below it. height (0.34 between the house's hinge plates; keep those narrower than foot_gap), boom_foot [x,z] (0.2,0.27), foot_gap (0.594 height: the boom's foot boss width + 4 mm), cylinder_base [x,z] (0.19,-0.07), cylinder_radius, pin_diameter, swing_pin_diameter, swing_lug [x,y,z] (0.03,-0.17,-0.08: ear for the swing cylinder, out of one side), plate. Roles body, pin, fitting. Anchors: swing_pin_top, swing_pin_bottom [0,0,+-height/2], boom_foot_pin, boom_cylinder_base, swing_cylinder_lug (as set).
-- dozer_blade: curved moldboard on two push arms. Arm pins on the Y axis through the origin, blade toward +X. width (1.55), height (0.32), reach (0.62 pins to the moldboard), drop (0.2 cutting edge below the pins), curve (0.045 hollow of the moldboard), arm_spacing (0.56), arm_depth, ribs (4), edge_segments (2), bolts (5 per segment), cylinder_lug [x,z] (rod pin behind the top of the moldboard), cylinder_radius, pin_diameter, plate. Roles body, edge, bolt, pin. Anchors (defaults): arm_pin_l/_r [0,+-0.28,0], cylinder_lug [0.458,0,0.082], cutting_edge [0.652,0,-0.2].
-- hose_run: parallel hoses or steel lines along a path, in clamp blocks, ending in fittings. points [[x,y,z],...] (2+: the middle of the bundle ON the surface it is clamped to), normal ([0,0,1] the way that surface faces), count (4), diameter (0.012), pitch (1.7 x diameter between hoses), clamp_spacing (0.3), ends fitting|block|plain. Every bend at least 6 diameters or an error. Roles hose, clamp, metal. Anchors: start, end. {"kind":"hose_run","points":[[0.3,0.09,0.2],[1.0,0.09,0.5],[1.8,0.09,0.3]],"normal":[0,1,0],"count":4}"#;
+pub const DOC: &str = r#"EXCAVATOR FRONT PIECES: large ready-made details. Use one per part at position [0,0,0] with no rotation: the piece's frame is then the part's frame, its pins lie along Y, and its anchors (metres, in that frame) are where child parts, hinges (axis "y") and cylinder points go. Sizes left out follow the piece's length (L below). `cylinder_radius` settings: give the `radius` of the machine cylinder that pins there, so the lug fits its eye. A child hangs at an angle with its hinge's default_deg (positive turns +X down). Every pin has a flanged head each end with a keeper bar bolted across it: role `keeper` (map it to a black material, or it takes the part's paint).
+- boom: welded box boom with a gooseneck. Foot pin at the origin, tip pin at [length,0,0], knee above. length (2.4 pin to pin), rise (0.5 knee of the centre line above the pin line), knee_at (0.42 of length), knee_radius, depth_foot, depth_knee, depth_tip, width (0.075 L), plate (plate thickness: the step between plates), side_plates inset|proud, style under_slung (one cylinder lug under the belly: minis) | twin (pin stubs on both sides for two cylinders: large machines), pin_diameter, fork_depth, cylinder_lug_at (0.36 of the length), cylinder_lug_drop, cylinder_radius (0.018 L), stick_cylinder_lug_at (0.5), stick_cylinder_radius (0.016 L), hose_points (5), knee_plates (true: fish plates welded on the sides over the knee), hoses (false; true draws the standard hoses itself: hose_count (4) hoses of hose_diameter (0.005 L) along the +Y side in clamps, a loop at the foot hanging under the belly toward the house and one at the tip standing over the top toward the stick, each ending in a block on a strap; rigid, clear of the stick and swing bracket in every pose). Roles body, pin, keeper, fitting, hose, clamp. Anchors (defaults): foot_pin [0,0,0], tip_pin [2.4,0,0] (the stick's position), boom_cylinder_lug [0.911,0,0.159] (twin: boom_cylinder_lug_l/_r [0.845,+-0.132,0.365]), stick_cylinder_lug [1.231,0,0.653] (barrel end of the stick cylinder), hose_1..5 (on the +Y side face under the top edge: the points of a hose_run with normal [0,1,0]), loop_foot, loop_tip (where the standard hoses' loops end). With length, rise and the rest scaled together the anchors scale too. The foot boss is width + 0.0075 L wide; the tip fork is open by width - 0.0126 L.
+- stick: tapered box dipper arm. Boom pin at the origin, bucket pin at [length,0,0], cylinders on +Z. length (1.4), depth (at the boom pin), depth_tip, width (0.1 L), plate, side_plates, ear [x,z] ([-0.2 L, 0.08 L]: rod pin of the stick cylinder, behind and above the boom pin), stick_cylinder_radius, bucket_cylinder_lug [x,z] ([0.2 L, 0.17 L]), bucket_cylinder_radius, link_pin [x,z] ([0.885 L, 0.03 L]: side links' pivot), pin_diameter, boss_width (width + 0.0043 L: boom pin boss, must fit the boom's fork), tip_width (width + 0.0143 L: bucket pin and link bosses; the bucket's ear_gap and the side links' gap go round it), hose_points (4), hoses (false; true draws the standard lines itself: hose_count (2) steel tubes of hose_diameter (0.0086 L) along the +Y side under the cylinder edge in clamps, their hoses turning down toward the boom pin into a block). Roles body, pin, keeper, fitting, hose, tube, clamp. Anchors: boom_pin, cylinder_ear (= ear), bucket_cylinder_lug, link_pin, bucket_pin [length,0,0], hose_1.. (on the +Y side face under the cylinder edge: the points of a hose_run with normal [0,1,0]), loop_top (where the standard lines' hose loop ends).
+- bucket: digging bucket, hollow. Bucket pin at the origin; at hinge angle 0 the floor runs on from the stick (+X), the mouth opens to -Z and the link pin is above at +Z; positive angles curl it in. width (0.45), tip_radius (R: 0.62 pin to cutting edge), depth (0.62 R: mouth to back), teeth (4 forged teeth on welded shanks that wrap the lip, a retaining pin through each; 0 = plain edge), tooth_style chisel|tiger|wide, tooth_length (chisel 0.36 R), ear_gap (0.265 R: inner distance of the ears = the stick's tip_width + 4 mm), pin_spacing (0.3 R bucket pin to link pin), pin_diameter, side_cutters (true: bolted plates, 3 bolts a side), wear_plate (true: under the heel), wear_strips (3), plate. Roles body, edge (bare steel: cutting edge, shanks, side cutters, wear plate and strips), teeth, pin, keeper, bolt. Anchors (defaults): bucket_pin [0,0,0], link_pin [-0.019,0,0.185] (pin_spacing x [-0.1,0,0.995]), cutting_edge [0.592,0,-0.217], lifting_eye.
+- bucket_link: part h_link (tipping link from the bucket's link_pin to the cylinder's rod pin: boss between the bucket ears, fork round the rod eye) | side_links (two bars from the stick's link_pin to the rod pin, with both pins). First pin at the origin, the other at [length,0,0]. length (0.3), width (h_link: boss width = bucket ear_gap less 4 mm; side_links: inner gap = stick tip_width + 4 mm), cylinder_radius (bucket cylinder), pin_diameter, depth. Roles body, pin, keeper. Anchors: pin_a [0,0,0], pin_b [length,0,0]. Make them move with part `follow` (in place of a hinge): side_links: parent the stick, position its link_pin, "follow":{"kind":"reach","target":"bucket","point":<bucket link_pin>,"length":<side link length>,"reach":<h_link length>,"flip":true}; h_link: parent the bucket, position its link_pin, "follow":{"kind":"aim","target":"side_links","point":[<side link length>,0,0]} and "contacts":[{"with":"side_links","kind":"pin","point":[<h_link length>,0,0],"radius":0.07}]. List the bucket before both. The bucket cylinder then goes from the stick's bucket_cylinder_lug to side_links [length,0,0]. Lengths near 0.4 x and 0.44 x the bucket's tip_radius work.
+- swing_bracket: a mini excavator's cast boom swing post (rounded casting: crowned cheeks, a rib and boss at the foot pin). Vertical swing pin on the Z axis through the origin (hinge axis "z"), boom foot fork in front above, boom cylinder base below it. height (0.34 between the house's hinge plates; keep those narrower than foot_gap), boom_foot [x,z] (0.2,0.27), foot_gap (0.594 height: the boom's foot boss width + 4 mm), cylinder_base [x,z] (0.19,-0.07), cylinder_radius, pin_diameter, swing_pin_diameter, swing_lug [x,y,z] (0.03,-0.17,-0.08: ear for the swing cylinder, out of one side), plate. Roles body, pin, keeper, fitting. Anchors: swing_pin_top, swing_pin_bottom [0,0,+-height/2], boom_foot_pin, boom_cylinder_base, swing_cylinder_lug (as set).
+- dozer_blade: curved moldboard on two push arms. Arm pins on the Y axis through the origin, blade toward +X. width (1.55), height (0.32), reach (0.62 pins to the moldboard), drop (0.2 cutting edge below the pins), curve (0.045 hollow of the moldboard), arm_spacing (0.56), arm_depth, ribs (4), edge_segments (2), bolts (5 per segment), cylinder_lug [x,z] (rod pin behind the top of the moldboard), cylinder_radius, pin_diameter, plate. Roles body, edge, bolt, pin, keeper. Anchors (defaults): arm_pin_l/_r [0,+-0.28,0], cylinder_lug [0.458,0,0.082], cutting_edge [0.652,0,-0.2].
+- hose_run: parallel hoses or steel lines along a path, in clamp blocks, ending in fittings. points [[x,y,z],...] (2+: the middle of the bundle ON the surface it is clamped to), normal ([0,0,1] the way that surface faces), count (4), diameter (0.012), pitch (1.7 x diameter between hoses), clamp_spacing (0.3), ends fitting|block|plain, steel (false; true: the clamped lines are steel tubes, role tube, and only the loops are hose), start_loop / end_loop {length (0.3), droop (0.2), toward [x,y,z] ([0,0,-1]), strap (0)}: the hoses cross a joint as a rigid open loop that belongs to this part: past the first/last point they go on `length` along the run, turn toward `toward` and end `droop` to that side in a bulkhead block; `strap` is a plate under them from the block back that far, so a block hanging past the part's edge is still fixed to it (make it reach the part). Keep the loop outside what the next part sweeps. Every bend at least 6 diameters (plus half the bundle) or an error. Roles hose, tube, clamp, metal. Anchors: start, end, start_block, end_block (with loops). {"kind":"hose_run","points":[[0.3,0.09,0.2],[1.0,0.09,0.5],[1.8,0.09,0.3]],"normal":[0,1,0],"count":4,"end_loop":{"length":0.2,"droop":0.17,"toward":[0,0,1],"strap":0.14}}"#;
 
 // ---------------------------------------------------------------------------
 // Settings
@@ -74,6 +74,10 @@ pub struct Boom {
     pub stick_cylinder_lug_at: f64,
     pub stick_cylinder_radius: Option<f64>,
     pub hose_points: usize,
+    pub hoses: bool,
+    pub hose_count: usize,
+    pub hose_diameter: Option<f64>,
+    pub knee_plates: bool,
 }
 
 impl Default for Boom {
@@ -98,6 +102,10 @@ impl Default for Boom {
             stick_cylinder_lug_at: 0.5,
             stick_cylinder_radius: None,
             hose_points: 5,
+            hoses: false,
+            hose_count: 4,
+            hose_diameter: None,
+            knee_plates: true,
         }
     }
 }
@@ -401,6 +409,45 @@ fn cast_xz(outline: &[Vec2], y0: f32, y1: f32, r: f32) -> MeshData {
     loft_rows(outline, &rows)
 }
 
+/// A casting of the outline from y0 to y1 whose face toward `out` (+1:
+/// y1, -1: y0) falls away to the edge over a width `e` and height `c` (a
+/// crowned face with a large soft edge); the other face has a small radius.
+fn cast_soft(outline: &[Vec2], y0: f32, y1: f32, out: f32, e: f32, c: f32) -> MeshData {
+    let c = c.min((y1 - y0) * 0.7).max(1e-4);
+    let r = (0.25 * c).min((y1 - y0 - c) * 0.45).max(1e-4);
+    let steps = 5;
+    let mut soft = Vec::new();
+    for k in 0..=steps {
+        let a = FRAC_PI_2 * k as f32 / steps as f32;
+        let nrm = Vec2::new(c * a.sin(), e * a.cos()).normalize_or(Vec2::Y);
+        soft.push((e * (1.0 - a.sin()), c * (1.0 - a.cos()), nrm));
+    }
+    // (inset, distance below the soft face, normal across/along Y)
+    let mut prof = soft;
+    for k in (0..=2).rev() {
+        let a = FRAC_PI_2 * k as f32 / 2.0;
+        prof.push((
+            r * (1.0 - a.sin()),
+            (y1 - y0) - r + r * a.cos(),
+            Vec2::new(a.sin(), -a.cos()),
+        ));
+    }
+    let mut rows: Vec<Row> = prof
+        .iter()
+        .map(|&(inset, down, n)| {
+            if out > 0.0 {
+                row(inset, y1 - down, n.x, n.y)
+            } else {
+                row(inset, y0 + down, n.x, -n.y)
+            }
+        })
+        .collect();
+    if out < 0.0 {
+        rows.reverse();
+    }
+    loft_rows(outline, &rows)
+}
+
 /// A welded box section of the outline, `w` wide, as one shell. Inset: the
 /// flange plates (thickness `t`) run the full width and the side plates
 /// sit back by `reveal`. Proud: the side plates (thickness `t`) carry the
@@ -524,52 +571,138 @@ fn on_side(dir: Vec2, sign: f32) -> Quat {
 }
 
 /// A hinge pin along Y through (x, z) `c`, between the outer faces y0 and
-/// y1 of what it holds: head with a keeper bar bolted to the +Y face
-/// (along `keeper`, within `boss_r`), a collar on the -Y end.
+/// y1 of what it holds, as every pin of the front is kept: a flanged head
+/// each end with a keeper bar (role `keeper`) across it on two spacers
+/// bolted into the boss face (along `keeper`, within `boss_r`).
 fn pin_y(o: &mut Out, c: Vec2, y0: f32, y1: f32, d: f32, keeper: Vec2, boss_r: f32) {
     let q = g::q_y();
     let at = Vec3::new(c.x, 0.0, c.y);
-    let n = segs(d * 0.5).max(16);
+    let n = segs(d * 0.5).clamp(16, 24);
+    // A plain rod (the rules know it for a pin), ending inside the heads.
     let shaft = g::lathe(
         &[
-            (0.0, y0 - 0.24 * d),
-            (0.47 * d, y0 - 0.24 * d),
-            (0.5 * d, y0 - 0.16 * d),
-            (0.5 * d, y1 + 0.1 * d),
-            (0.47 * d, y1 + 0.16 * d),
-            (0.0, y1 + 0.16 * d),
+            (0.0, y0 - 0.1 * d),
+            (0.47 * d, y0 - 0.1 * d),
+            (0.5 * d, y0 - 0.06 * d),
+            (0.5 * d, y1 + 0.06 * d),
+            (0.47 * d, y1 + 0.1 * d),
+            (0.0, y1 + 0.1 * d),
         ],
         n,
     );
     o.add("pin", place(shaft, q, at));
-    o.add(
-        "pin",
-        place(
-            g::ring(0.48 * d, 0.8 * d, y0 - 0.12 * d, y0 + 0.003, n),
-            q,
-            at,
-        ),
-    );
-    // Keeper bar across the head, on spacers bolted into the boss face.
-    let hl = (boss_r - 0.24 * d).min(1.2 * d).max(0.62 * d);
-    let qs = on_side(keeper, 1.0);
-    let top = y1 + 0.15 * d;
-    let bar = g::brick(Vec3::new(2.0 * hl, 0.44 * d, 0.12 * d), 0.02 * d);
-    o.add("pin", place(bar, qs, xz(c, top + 0.06 * d)));
-    for s in [-1.0f32, 1.0] {
-        let p = c + keeper.normalize_or(Vec2::X) * (s * (hl - 0.2 * d));
+    let rh = (boss_r - 0.42 * d).clamp(0.56 * d, 0.68 * d);
+    let (lo, hi) = (y0 - 0.17 * d, y1 + 0.15 * d);
+    for head in [
+        [
+            (0.0, lo),
+            (rh - 0.04 * d, lo),
+            (rh, lo + 0.04 * d),
+            (rh, y0 + 0.003),
+            (0.0, y0 + 0.003),
+        ],
+        [
+            (0.0, y1 - 0.003),
+            (rh, y1 - 0.003),
+            (rh, hi - 0.04 * d),
+            (rh - 0.04 * d, hi),
+            (0.0, hi),
+        ],
+    ] {
+        o.add("pin", place(g::lathe(&head, n), q, at));
+    }
+    // Keeper bars across both heads, on spacers bolted into the boss faces.
+    let hl = (boss_r - 0.1 * d).clamp(rh + 0.37 * d, 1.3 * d);
+    let dir = keeper.normalize_or(Vec2::X);
+    let bar = g::brick(Vec3::new(2.0 * hl, 0.42 * d, 0.12 * d), 0.025 * d);
+    for (s, face, end) in [(1.0f32, y1, hi), (-1.0, y0, lo)] {
+        let qs = on_side(dir, s);
         o.add(
-            "pin",
-            place(
-                g::rcyl(0.13 * d, -0.004, 0.16 * d, 0.01 * d, 10),
-                q,
-                xz(p, y1),
-            ),
+            "keeper",
+            place(bar.clone(), qs, xz(c, end + s * (0.06 * d - 0.002))),
         );
-        for (_, m) in g::fastener(0.2 * d, BoltStyle::Hex, false) {
-            o.add("pin", place(m, qs, xz(p, top + 0.12 * d)));
+        for e in [-1.0f32, 1.0] {
+            let p = c + dir * (e * (hl - 0.2 * d));
+            let post = g::rcyl(0.15 * d, -0.004, 0.16 * d, 0.01 * d, 8);
+            o.add("keeper", place(post, qs, xz(p, face)));
+            for (_, m) in g::fastener(0.2 * d, BoltStyle::Hex, false) {
+                o.add("keeper", place(m, qs, xz(p, end + s * (0.12 * d - 0.002))));
+            }
         }
     }
+}
+
+/// A closed forged shape through cross-sections (`rings`: the same number
+/// of points each, in the same order): shaded smooth along its length and
+/// creased across the corners of the section, flat at both ends.
+fn loft_sections(rings: &[Vec<Vec3>]) -> MeshData {
+    let mut m = MeshData::default();
+    let (nr, n) = (rings.len(), rings.first().map_or(0, |r| r.len()));
+    if nr < 2 || n < 3 {
+        return m;
+    }
+    let mid = |r: &[Vec3]| r.iter().copied().sum::<Vec3>() / r.len() as f32;
+    let axis: Vec<Vec3> = rings.iter().map(|r| mid(r)).collect();
+    let quad_n = |j: usize, i: usize| {
+        let k = (i + 1) % n;
+        let (a, b, c, d) = (rings[j][i], rings[j][k], rings[j + 1][k], rings[j + 1][i]);
+        let nrm = ((c - a).cross(d - b)).normalize_or(Vec3::Y);
+        let out = (a + b + c + d) * 0.25 - (axis[j] + axis[j + 1]) * 0.5;
+        if nrm.dot(out) < 0.0 {
+            -nrm
+        } else {
+            nrm
+        }
+    };
+    for j in 0..nr - 1 {
+        for i in 0..n {
+            let k = (i + 1) % n;
+            let here = quad_n(j, i);
+            let blend = |jj: Option<usize>| match jj {
+                Some(jj) if quad_n(jj, i).dot(here) > 0.75 => {
+                    (quad_n(jj, i) + here).normalize_or(here)
+                }
+                _ => here,
+            };
+            let (n0, n1) = (
+                blend(j.checked_sub(1)),
+                blend((j + 2 < nr).then_some(j + 1)),
+            );
+            let q = [rings[j][i], rings[j][k], rings[j + 1][k], rings[j + 1][i]];
+            let base = m.positions.len() as u32;
+            for (p, nn) in q.iter().zip([n0, n0, n1, n1]) {
+                m.positions.push(p.to_array());
+                m.normals.push(nn.to_array());
+            }
+            if (q[1] - q[0]).cross(q[3] - q[0]).dot(here) >= 0.0 {
+                m.indices
+                    .extend([base, base + 1, base + 2, base, base + 2, base + 3]);
+            } else {
+                m.indices
+                    .extend([base, base + 2, base + 1, base, base + 3, base + 2]);
+            }
+        }
+    }
+    for (j, other) in [(0, 1), (nr - 1, nr - 2)] {
+        let nrm = (axis[j] - axis[other]).normalize_or(Vec3::X);
+        let base = m.positions.len() as u32;
+        m.positions.push(axis[j].to_array());
+        m.normals.push(nrm.to_array());
+        for p in &rings[j] {
+            m.positions.push(p.to_array());
+            m.normals.push(nrm.to_array());
+        }
+        for i in 0..n as u32 {
+            let (a, b) = (base + 1 + i, base + 1 + (i + 1) % n as u32);
+            let (pa, pb) = (rings[j][i as usize], rings[j][(i as usize + 1) % n]);
+            if (pa - axis[j]).cross(pb - axis[j]).dot(nrm) >= 0.0 {
+                m.indices.extend([base, a, b]);
+            } else {
+                m.indices.extend([base, b, a]);
+            }
+        }
+    }
+    m
 }
 
 /// Two ear plates of one outline either side of y = 0 (inner faces `gap`
@@ -810,13 +943,30 @@ impl BoomGeom {
     }
 
     fn hose_point(&self, i: usize, n: usize, style: SidePlates) -> Vec3 {
-        let s = self.total * (0.1 + 0.72 * i as f32 / (n.max(2) - 1) as f32);
-        let (_, _, _, d) = self.at(s);
-        xz(
-            self.top(s, -(0.2 * d).max(self.t + 0.03 * self.k)),
-            self.face_y(style),
+        self.hose_at(
+            self.total * (0.1 + 0.72 * i as f32 / (n.max(2) - 1) as f32),
+            style,
         )
     }
+
+    /// How far under the top edge the hoses lie at arc length `s`.
+    fn hose_drop(&self, s: f32) -> f32 {
+        (0.2 * self.depth(s)).max(self.t + 0.03 * self.k)
+    }
+
+    fn hose_at(&self, s: f32, style: SidePlates) -> Vec3 {
+        xz(self.top(s, -self.hose_drop(s)), self.face_y(style))
+    }
+}
+
+/// A piece's own hoses: the run's `metal` is the piece's `fitting`.
+fn add_hoses(run: &HoseRun, o: &mut Out) -> Result<(), String> {
+    let mut h = Out::default();
+    hose_run(run, &mut h).map_err(|e| format!("hoses: {e}"))?;
+    for (role, m) in h.0 {
+        o.add(if role == "metal" { "fitting" } else { &role }, m);
+    }
+    Ok(())
 }
 
 impl Boom {
@@ -858,6 +1008,8 @@ impl Boom {
             0.15 * l,
         )?;
         count("hose_points", self.hose_points, 2, 8)?;
+        count("hose_count", self.hose_count, 1, 6)?;
+        opt("hose_diameter", self.hose_diameter, 0.003 * l, 0.008 * l)?;
         let g = BoomGeom::new(self);
         if g.line.th > 1e-3 && g.line.r < g.dk * 1.2 {
             return Err("the knee is too sharp for that depth: lower rise or depth_knee".into());
@@ -865,7 +1017,51 @@ impl Boom {
         if g.w < 2.3 * g.r_sc + 4.0 * g.t {
             return Err("width is too small for the stick cylinder's lug".into());
         }
+        if self.hoses {
+            self.hose_run().check().map_err(|e| format!("hoses: {e}"))?;
+        }
         Ok(())
+    }
+
+    /// The standard hoses (`hoses`): along the +Y side under the top edge
+    /// in clamps, a loop at the foot hanging under the belly toward the
+    /// house and one at the tip standing over the top toward the stick,
+    /// each ending in a block on a strap.
+    fn hose_run(&self) -> HoseRun {
+        let g = BoomGeom::new(self);
+        let l = self.length as f32;
+        let (s0, s1) = (0.15 * g.total, 0.76 * g.total);
+        let n = 7;
+        let a3 = |v: Vec3| [v.x as f64, v.y as f64, v.z as f64];
+        let points = (0..n)
+            .map(|i| a3(g.hose_at(s0 + (s1 - s0) * i as f32 / (n - 1) as f32, self.side_plates)))
+            .collect();
+        let d = self.hose_diameter.map(|v| v as f32).unwrap_or(0.005 * l);
+        let up = |s: f32, sign: f32| {
+            let (_, _, n, _) = g.at(s);
+            a3(xz(n * sign, 0.0))
+        };
+        let (out, back) = (0.028 * l, 0.016 * l);
+        HoseRun {
+            points,
+            normal: [0.0, 1.0, 0.0],
+            count: self.hose_count,
+            diameter: d as f64,
+            clamp_spacing: (0.13 * l) as f64,
+            start_loop: Some(HoseLoop {
+                length: (0.075 * l) as f64,
+                droop: (g.depth(s0) - g.hose_drop(s0) + out) as f64,
+                toward: up(s0, -1.0),
+                strap: (out + back) as f64,
+            }),
+            end_loop: Some(HoseLoop {
+                length: (0.085 * l) as f64,
+                droop: (g.hose_drop(s1) + 0.05 * l) as f64,
+                toward: up(s1, 1.0),
+                strap: (0.05 * l + back) as f64,
+            }),
+            ..Default::default()
+        }
     }
 
     /// Points other parts connect to, in the boom's frame.
@@ -891,6 +1087,13 @@ impl Boom {
         for (i, name) in HOSE_NAMES.iter().enumerate().take(self.hose_points) {
             let p = g.hose_point(i, self.hose_points, self.side_plates);
             v.push((*name, [p.x as f64, p.y as f64, p.z as f64]));
+        }
+        for (name, p) in self.hose_run().anchors() {
+            match name {
+                "start_block" => v.push(("loop_foot", p)),
+                "end_block" => v.push(("loop_tip", p)),
+                _ => {}
+            }
         }
         v
     }
@@ -923,6 +1126,30 @@ pub(crate) fn boom(b: &Boom, o: &mut Out) -> Result<(), String> {
         box_section(&outline, w, t, g.reveal, b.side_plates, bevel),
     );
     o.add("body", box_welds(&outline, w, t, g.reveal, b.side_plates));
+
+    // Fish plates welded on both sides over the knee, under the hoses.
+    if b.knee_plates {
+        let (sa, sz) = (0.24 * g.total, 0.64 * g.total);
+        let m = 28;
+        let edge = |sign: f32, reach: f32| -> Vec<Vec2> {
+            (0..=m)
+                .map(|i| {
+                    let u = i as f32 / m as f32;
+                    let (c, _, nn, d) = g.at(sa + (sz - sa) * u);
+                    let wide = (PI * u).sin().max(0.0).powf(0.6);
+                    c + nn * d * (-0.14 + sign * (0.02 + reach * wide))
+                })
+                .collect()
+        };
+        let mut fish = edge(1.0, 0.2);
+        fish.extend(edge(-1.0, 0.2).into_iter().rev());
+        let fy = g.face_y(b.side_plates);
+        let th = 0.55 * t;
+        for s in [-1.0f32, 1.0] {
+            let (a, c) = (s * (fy - 0.003), s * (fy + th));
+            o.add("body", plate_xz(&fish, a.min(c), a.max(c), 0.35 * th));
+        }
+    }
 
     // Cast foot: a collar round the heel and the pin boss across it.
     let sn = 0.62 * g.d0;
@@ -1055,6 +1282,9 @@ pub(crate) fn boom(b: &Boom, o: &mut Out) -> Result<(), String> {
         0.26 * r,
         -ts,
     );
+    if b.hoses {
+        add_hoses(&b.hose_run(), o)?;
+    }
     Ok(())
 }
 
@@ -1079,6 +1309,9 @@ pub struct Stick {
     pub boss_width: Option<f64>,
     pub tip_width: Option<f64>,
     pub hose_points: usize,
+    pub hoses: bool,
+    pub hose_count: usize,
+    pub hose_diameter: Option<f64>,
 }
 
 impl Default for Stick {
@@ -1099,6 +1332,9 @@ impl Default for Stick {
             boss_width: None,
             tip_width: None,
             hose_points: 4,
+            hoses: false,
+            hose_count: 2,
+            hose_diameter: None,
         }
     }
 }
@@ -1239,6 +1475,8 @@ impl Stick {
         opt("boss_width", self.boss_width, w + 0.5 * t, 2.0 * w)?;
         opt("tip_width", self.tip_width, w + 0.5 * t, 2.0 * w)?;
         count("hose_points", self.hose_points, 2, 8)?;
+        count("hose_count", self.hose_count, 1, 3)?;
+        opt("hose_diameter", self.hose_diameter, 0.005 * l, 0.012 * l)?;
         if let Some(e) = self.ear {
             within("ear x", e[0], -0.5 * l, -0.08 * l)?;
             within("ear z", e[1], -0.1 * l, 0.3 * l)?;
@@ -1254,7 +1492,39 @@ impl Stick {
         if g.w < 2.3 * g.r_bc + 4.0 * g.t || g.w < 1.6 * g.r_sc + 4.0 * g.t {
             return Err("width is too small for the cylinder lugs".into());
         }
+        if self.hoses {
+            self.hose_run().check().map_err(|e| format!("hoses: {e}"))?;
+        }
         Ok(())
+    }
+
+    /// The standard lines (`hoses`): steel tubes along the +Y side under
+    /// the cylinder edge in clamps, their hoses turning down toward the
+    /// boom pin into a block.
+    fn hose_run(&self) -> HoseRun {
+        let g = StickGeom::new(self);
+        let l = self.length as f32;
+        let a3 = |v: Vec3| [v.x as f64, v.y as f64, v.z as f64];
+        let d = self.hose_diameter.map(|v| v as f32).unwrap_or(0.0086 * l);
+        let (a, b) = (
+            g.hose_point(0, 2, self.side_plates),
+            g.hose_point(1, 2, self.side_plates),
+        );
+        HoseRun {
+            points: vec![a3(a), a3(b)],
+            normal: [0.0, 1.0, 0.0],
+            count: self.hose_count,
+            diameter: d as f64,
+            clamp_spacing: (0.2 * l) as f64,
+            steel: true,
+            start_loop: Some(HoseLoop {
+                length: (0.115 * l) as f64,
+                droop: (0.095 * l) as f64,
+                toward: [0.0, 0.0, -1.0],
+                strap: 0.0,
+            }),
+            ..Default::default()
+        }
     }
 
     /// Points other parts connect to, in the stick's frame.
@@ -1271,6 +1541,14 @@ impl Stick {
         for (i, name) in HOSE_NAMES.iter().enumerate().take(self.hose_points) {
             let p = g.hose_point(i, self.hose_points, self.side_plates);
             v.push((*name, [p.x as f64, p.y as f64, p.z as f64]));
+        }
+        if let Some((_, p)) = self
+            .hose_run()
+            .anchors()
+            .into_iter()
+            .find(|(n, _)| *n == "start_block")
+        {
+            v.push(("loop_top", p));
         }
         v
     }
@@ -1359,6 +1637,9 @@ pub(crate) fn stick(s: &Stick, o: &mut Out) -> Result<(), String> {
         0.26 * r,
         -Vec2::X,
     );
+    if s.hoses {
+        add_hoses(&s.hose_run(), o)?;
+    }
     Ok(())
 }
 
@@ -1384,10 +1665,12 @@ pub struct Bucket {
     pub depth: Option<f64>,
     pub teeth: usize,
     pub tooth_style: ToothStyle,
+    pub tooth_length: Option<f64>,
     pub ear_gap: Option<f64>,
     pub pin_spacing: Option<f64>,
     pub pin_diameter: Option<f64>,
     pub side_cutters: bool,
+    pub wear_plate: bool,
     pub wear_strips: usize,
     pub plate: Option<f64>,
 }
@@ -1400,10 +1683,12 @@ impl Default for Bucket {
             depth: None,
             teeth: 4,
             tooth_style: ToothStyle::Chisel,
+            tooth_length: None,
             ear_gap: None,
             pin_spacing: None,
             pin_diameter: None,
             side_cutters: true,
+            wear_plate: true,
             wear_strips: 3,
             plate: None,
         }
@@ -1594,6 +1879,7 @@ impl Bucket {
         opt("plate", self.plate, 0.006 * r, 0.04 * r)?;
         opt("pin_diameter", self.pin_diameter, 0.035 * r, 0.12 * r)?;
         opt("pin_spacing", self.pin_spacing, 0.2 * r, 0.5 * r)?;
+        opt("tooth_length", self.tooth_length, 0.12 * r, 0.5 * r)?;
         let g = BucketGeom::new(self);
         opt(
             "ear_gap",
@@ -1668,77 +1954,97 @@ pub(crate) fn bucket(b: &Bucket, out: &mut Out) -> Result<(), String> {
         o.add("body", g::sweep_r(&bead, &radii, 4));
     }
 
-    // Cutting edge: a thick bar across the lip, bevelled to the front.
-    let tb = 1.9 * t;
+    // Cutting edge: a thick bare bar across the lip, bevelled to the front.
+    let tb = 2.3 * t;
     let at = |a: f32, bz: f32| g.e + f * a + up * bz;
     let edge = [
-        at(0.065 * r, 0.3 * tb),
-        at(0.065 * r, 0.48 * tb),
-        at(0.0, tb),
-        at(-0.15 * r, tb),
-        at(-0.15 * r, -0.14 * tb),
-        at(0.03 * r, -0.14 * tb),
+        at(0.07 * r, 0.22 * tb),
+        at(0.07 * r, 0.4 * tb),
+        at(0.015 * r, tb),
+        at(-0.17 * r, tb),
+        at(-0.17 * r, -0.14 * tb),
+        at(0.04 * r, -0.14 * tb),
     ];
     o.add(
         "edge",
         plate_xz(&edge, -half + ts - 0.002, half - ts + 0.002, 0.0),
     );
 
-    // Teeth on adapters.
+    // Forged teeth on welded shanks that wrap the lip.
     if b.teeth >= 2 {
         let n = b.teeth;
         let margin = 0.055 * r;
         let pitch = (w - 2.0 * margin) / (n as f32 - 1.0);
-        let tw = (0.105 * r).min(0.5 * pitch);
-        // Tooth root thickness and the middle of the edge bar.
-        let th = 0.085 * r;
+        let tw = (0.1 * r).min(0.5 * pitch);
+        // Shank thickness at the nose and the middle of the edge bar.
+        let th = 0.08 * r;
         let hz = 0.5 * tb;
-        let adapter = [
-            at(-0.13 * r, tb + 0.12 * th),
-            at(0.0, hz + 0.56 * th),
-            at(0.09 * r, hz + 0.46 * th),
-            at(0.09 * r, hz - 0.46 * th),
-            at(0.02 * r, hz - 0.6 * th),
-            at(-0.07 * r, hz - 0.55 * th),
-            at(-0.07 * r, 0.3 * tb),
-            at(-0.13 * r, 0.3 * tb),
+        let shank = [
+            at(-0.2 * r, tb + 0.1 * th),
+            at(-0.06 * r, hz + 0.6 * th),
+            at(0.02 * r, hz + 0.62 * th),
+            at(0.11 * r, hz + 0.34 * th),
+            at(0.11 * r, hz - 0.34 * th),
+            at(0.03 * r, hz - 0.62 * th),
+            at(-0.1 * r, hz - 0.58 * th),
+            at(-0.1 * r, 0.3 * tb),
+            at(-0.2 * r, 0.3 * tb),
         ];
         let (len, taper, nose) = match b.tooth_style {
-            ToothStyle::Chisel => (0.3 * r, 0.9, 0.07),
-            ToothStyle::Tiger => (0.34 * r, 0.25, 0.045),
-            ToothStyle::Wide => (0.24 * r, 1.35, 0.07),
+            ToothStyle::Chisel => (0.36 * r, 0.82, 0.07),
+            ToothStyle::Tiger => (0.4 * r, 0.16, 0.05),
+            ToothStyle::Wide => (0.28 * r, 1.4, 0.07),
         };
-        let a0 = 0.065 * r;
-        let tooth = [
-            at(a0, hz + 0.66 * th),
-            at(a0 + 0.28 * len, hz + 0.62 * th),
-            at(a0 + len, hz + (-0.2 + nose) * th),
-            at(a0 + len, hz + (-0.2 - nose) * th),
-            at(a0 + 0.3 * len, hz - 0.62 * th),
-            at(a0, hz - 0.66 * th),
+        let len = b.tooth_length.map(|v| v as f32).unwrap_or(len);
+        let a0 = 0.045 * r;
+        // Stations along the tooth: (length, height, width, centre) in
+        // units of len, th, tw, th. A socket collar over the shank's
+        // nose, a waist, then the hollow-ground taper to the point.
+        let stations = [
+            (0.0, 1.5, 1.2, 0.0),
+            (0.2, 1.5, 1.2, 0.0),
+            (0.26, 1.34, 1.1, -0.02),
+            (0.45, 0.98, 0.5 + 0.5 * (1.1 + taper), -0.08),
+            (0.72, 0.5, 0.25 + 0.75 * taper, -0.2),
+            (0.92, 0.2, 0.05 + 0.95 * taper, -0.28),
+            (1.0, nose * 1.3, taper, -0.3),
         ];
         for i in 0..n {
             let y = -half + margin + pitch * i as f32;
             o.add(
                 "edge",
-                plate_xz(&adapter, y - tw * 0.5, y + tw * 0.5, 0.06 * tw),
+                plate_xz(&shank, y - tw * 0.5, y + tw * 0.5, 0.08 * tw),
             );
-            let tt = tw * 0.92;
-            let mut m = plate_xz(&tooth, -tt * 0.5, tt * 0.5, 0.08 * tt);
-            for p in m.positions.iter_mut() {
-                let a = (Vec2::new(p[0], p[2]) - g.e).dot(f);
-                let s = ((a - a0 - 0.3 * len) / (0.7 * len)).clamp(0.0, 1.0);
-                p[1] *= 1.0 + (taper - 1.0) * s;
-            }
-            o.add("teeth", place(m, Quat::IDENTITY, Vec3::new(0.0, y, 0.0)));
-            // Retaining pin through the adapter's nose.
+            let rings: Vec<Vec<Vec3>> = stations
+                .iter()
+                .map(|&(s, h, wd, c)| {
+                    let (hh, hw) = (0.5 * h * th, 0.5 * wd * tw);
+                    let ch = 0.3 * hh.min(hw);
+                    let ctr = at(a0 + s * len, hz + c * th);
+                    [
+                        (hw - ch, hh),
+                        (-hw + ch, hh),
+                        (-hw, hh - ch),
+                        (-hw, -hh + ch),
+                        (-hw + ch, -hh),
+                        (hw - ch, -hh),
+                        (hw, -hh + ch),
+                        (hw, hh - ch),
+                    ]
+                    .iter()
+                    .map(|&(dy, dz)| xz(ctr + up * dz, y + dy))
+                    .collect()
+                })
+                .collect();
+            o.add("teeth", loft_sections(&rings));
+            // Retaining pin through the socket and the shank's nose.
             o.add(
                 "bolt",
                 rod_y(
-                    at(0.078 * r, hz),
-                    (0.11 * th).max(tw * 0.055),
-                    y - tw * 0.58,
-                    y + tw * 0.58,
+                    at(a0 + 0.12 * len, hz),
+                    (0.17 * th).max(tw * 0.07),
+                    y - tw * 0.66,
+                    y + tw * 0.66,
                 ),
             );
         }
@@ -1749,8 +2055,8 @@ pub(crate) fn bucket(b: &Bucket, out: &mut Out) -> Result<(), String> {
         let cutter = [
             at(-0.15 * r, -0.02 * r),
             at(0.045 * r, -0.02 * r),
-            at(0.085 * r, 0.03 * r),
-            at(0.1 * r, 0.2 * r),
+            at(0.07 * r, 0.03 * r),
+            at(0.085 * r, 0.2 * r),
             at(0.015 * r, 0.35 * r),
             at(-0.13 * r, 0.27 * r),
         ];
@@ -1774,11 +2080,20 @@ pub(crate) fn bucket(b: &Bucket, out: &mut Out) -> Result<(), String> {
         }
     }
 
-    // Wear strips under the floor and round the heel.
+    // A wear plate under the heel, between the side plates, and wear
+    // strips under the floor and round the heel.
+    let total = path_length(&g.path);
+    if b.wear_plate {
+        let heel = sub_path(&g.path, 0.2 * total, 0.47 * total);
+        let hy = half - 0.4 * ts;
+        o.add(
+            "edge",
+            plate_xz(&band(&heel, -1.3 * lipw, 0.002), -hy, hy, 0.3 * lipw),
+        );
+    }
     if b.wear_strips > 0 {
-        let total = path_length(&g.path);
-        let strip = sub_path(&g.path, 0.1 * total, 0.6 * total);
-        let outline = band(&strip, -0.75 * lipw, 0.002);
+        let strip = sub_path(&g.path, 0.1 * total, 0.5 * total);
+        let outline = band(&strip, -if b.wear_plate { 1.9 } else { 0.75 } * lipw, 0.002);
         let n = b.wear_strips;
         let sw = (0.075 * r).min(0.6 * (w - 2.0 * ts) / n as f32);
         let room = w - 2.0 * ts - 0.02 * r - sw;
@@ -2157,48 +2472,67 @@ pub(crate) fn swing_bracket(b: &SwingBracket, o: &mut Out) -> Result<(), String>
     let (h, k, rs) = (g.h, g.k, g.rs);
     let hh = h * 0.5;
     let af = 0.009 * k.sqrt();
-    // The post: bosses top and bottom round the swing pin, a waist between.
-    let c = 0.012 * k;
-    let post = g::lathe(
-        &[
-            (0.0, -hh),
-            (rs - c, -hh),
-            (rs, -hh + c),
-            (rs, -hh + 0.29 * h),
-            (0.84 * rs, -hh + 0.35 * h),
-            (0.84 * rs, hh - 0.35 * h),
-            (rs, hh - 0.29 * h),
-            (rs, hh - c),
-            (rs - c, hh),
-            (0.0, hh),
-        ],
-        segs(rs),
-    );
-    o.add("body", post);
+    // The post: knuckles top and bottom round the swing pin, a waist
+    // between, every step a cast radius.
+    let c = 0.016 * k;
+    let mut prof = vec![(0.0, -hh)];
+    let arc = |prof: &mut Vec<(f32, f32)>, cx: f32, cz: f32, a0: f32, a1: f32| {
+        for i in 0..=4 {
+            let a = a0 + (a1 - a0) * i as f32 / 4.0;
+            prof.push((cx + c * a.cos(), cz + c * a.sin()));
+        }
+    };
+    let (z0, z1) = (hh - 0.3 * h, hh - 0.36 * h);
+    let rw = 0.84 * rs;
+    arc(&mut prof, rs - c, -hh + c, -FRAC_PI_2, 0.0);
+    prof.extend([(rs, -z0), (rw, -z1), (rw, z1), (rs, z0)]);
+    arc(&mut prof, rs - c, hh - c, 0.0, FRAC_PI_2);
+    prof.push((0.0, hh));
+    o.add("body", g::lathe(&prof, segs(rs)));
     for z in [-0.3 * h, 0.3 * h] {
         o.add(
             "fitting",
             nipple(Vec3::new(-rs * 0.98, 0.0, z), -Vec3::X, af),
         );
     }
-    // Cheeks: from the post up and forward to the boom foot pin.
+    // Cheeks, cast: a base round the post and out beside the web, and
+    // over it an arm up and forward to the boom foot pin. Faces crowned
+    // to large soft edges.
     let rf = 1.45 * g.pin_d;
     let rk = 0.04 * k;
     let zc = hh - rk - 0.004 * k;
-    let cheek = hull(&[
-        (g.foot, rf),
-        (Vec2::new(0.25 * rs, zc), rk),
-        (Vec2::new(0.25 * rs, -zc), rk),
-        (Vec2::new(0.9 * rs, -zc), rk),
-    ]);
     let (y0, y1) = (g.gap * 0.5, g.gap * 0.5 + g.tc);
-    o.add("body", cast_xz(&cheek, y0, y1, 0.006 * k));
-    o.add("body", cast_xz(&cheek, -y1, -y0, 0.006 * k));
     // The web between the cheeks, clear of the boom's foot and the
     // cylinder's eye.
     let xw = (g.foot.x - 0.56 * g.gap - 0.012 * k)
         .min(g.base.x - 1.3 * g.r_c)
         .max(0.5 * rs);
+    let xb = (xw - 0.5 * rk).max(0.9 * rs);
+    let base = hull(&[
+        (Vec2::new(0.25 * rs, zc), rk),
+        (Vec2::new(0.25 * rs, -zc), rk),
+        (Vec2::new(xb, -zc), rk),
+        (Vec2::new(xb, zc), rk),
+    ]);
+    let arm = hull(&[
+        (g.foot, rf),
+        (Vec2::new(0.25 * rs, zc - 0.5 * rk), 0.5 * rk),
+        (Vec2::new(0.25 * rs, -0.2 * zc), 0.5 * rk),
+        (Vec2::new(xb, -0.55 * zc), 0.5 * rk),
+    ]);
+    let step = 0.3 * g.tc;
+    for s in [-1.0f32, 1.0] {
+        let (a, b) = (s * y0, s * (y1 - step));
+        o.add(
+            "body",
+            cast_soft(&base, a.min(b), a.max(b), s, 0.55 * g.tc, 0.3 * g.tc),
+        );
+        let (a, b) = (s * (y0 + 0.002), s * y1);
+        o.add(
+            "body",
+            cast_soft(&arm, a.min(b), a.max(b), s, 0.9 * g.tc, 0.45 * g.tc),
+        );
+    }
     let web = hull(&[
         (Vec2::new(0.55 * rs, zc), rk),
         (Vec2::new(0.55 * rs, -zc), rk),
@@ -2210,10 +2544,25 @@ pub(crate) fn swing_bracket(b: &SwingBracket, o: &mut Out) -> Result<(), String>
     let rb = 1.25 * g.pin_d;
     let bl = 0.3 * g.pin_d;
     for s in [-1.0f32, 1.0] {
-        let (u, v) = (s * (y1 - 0.003), s * (y1 + bl));
+        let (u, v) = (s * (y1 - 0.45 * g.tc), s * (y1 + bl));
         o.add("body", boss(g.foot, rb, u.min(v), u.max(v)));
     }
     let back = (Vec2::new(0.25 * rs, 0.0) - g.foot).normalize_or(-Vec2::X);
+    // A raised rib down each arm from the pin boss.
+    let rib = hull(&[
+        (g.foot, 0.8 * rb),
+        (
+            g.foot + back * (g.foot.y + 0.2 * zc).max(2.0 * rb),
+            0.35 * rb,
+        ),
+    ]);
+    for s in [-1.0f32, 1.0] {
+        let (u, v) = (s * (y1 - 0.3 * g.tc), s * (y1 + 0.55 * bl));
+        o.add(
+            "body",
+            cast_soft(&rib, u.min(v), u.max(v), s, 0.3 * rb, 0.5 * bl),
+        );
+    }
     pin_y(o, g.foot, -y1 - bl, y1 + bl, g.pin_d, back, rb);
     o.add(
         "fitting",
@@ -2609,6 +2958,29 @@ pub enum HoseEnds {
     Plain,
 }
 
+/// A hose loop past the end of a run: the lines go on `length` along the
+/// run's direction, turn toward `toward` and end `droop` to that side in a
+/// bulkhead block (rigid: it belongs to the part the run is on).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(default)]
+pub struct HoseLoop {
+    pub length: f64,
+    pub droop: f64,
+    pub toward: [f64; 3],
+    pub strap: f64,
+}
+
+impl Default for HoseLoop {
+    fn default() -> Self {
+        Self {
+            length: 0.3,
+            droop: 0.2,
+            toward: [0.0, 0.0, -1.0],
+            strap: 0.0,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
 pub struct HoseRun {
@@ -2619,6 +2991,9 @@ pub struct HoseRun {
     pub pitch: Option<f64>,
     pub clamp_spacing: f64,
     pub ends: HoseEnds,
+    pub steel: bool,
+    pub start_loop: Option<HoseLoop>,
+    pub end_loop: Option<HoseLoop>,
 }
 
 impl Default for HoseRun {
@@ -2631,7 +3006,66 @@ impl Default for HoseRun {
             pitch: None,
             clamp_spacing: 0.3,
             ends: HoseEnds::Fitting,
+            steel: false,
+            start_loop: None,
+            end_loop: None,
         }
+    }
+}
+
+/// A run's centre line: the control points (loops included), the rounded
+/// path, across-the-bundle vectors along it, and the arc lengths between
+/// which it lies clamped on the surface.
+struct RunPath {
+    path: Vec<Vec3>,
+    side: Vec<Vec3>,
+    cum: Vec<f32>,
+    clamped: (f32, f32),
+}
+
+impl RunPath {
+    fn total(&self) -> f32 {
+        self.cum[self.cum.len() - 1]
+    }
+
+    /// Point, frame (X along the run, Y across the bundle, Z off the
+    /// surface) at arc length `s`.
+    fn frame_at(&self, s: f32) -> (Vec3, Quat) {
+        let i = self
+            .cum
+            .partition_point(|c| *c < s)
+            .clamp(1, self.path.len() - 1);
+        let (a, b) = (self.path[i - 1], self.path[i]);
+        let l = (self.cum[i] - self.cum[i - 1]).max(1e-9);
+        let t = (b - a) / l;
+        let u = ((s - self.cum[i - 1]) / l).clamp(0.0, 1.0);
+        let sd = self.side[i - 1].lerp(self.side[i], u);
+        let sd = (sd - t * sd.dot(t)).normalize_or(self.side[i]);
+        (
+            a.lerp(b, u),
+            Quat::from_mat3(&Mat3::from_cols(t, sd, t.cross(sd))),
+        )
+    }
+
+    /// Adds a vertex at arc length `s`; its index.
+    fn split(&mut self, s: f32) -> usize {
+        let i = self
+            .cum
+            .partition_point(|c| *c < s - 1e-5)
+            .min(self.path.len() - 1);
+        if (self.cum[i] - s).abs() <= 1e-5 || i == 0 {
+            return i;
+        }
+        let u = (s - self.cum[i - 1]) / (self.cum[i] - self.cum[i - 1]).max(1e-9);
+        self.path.insert(i, self.path[i - 1].lerp(self.path[i], u));
+        self.side.insert(
+            i,
+            self.side[i - 1]
+                .lerp(self.side[i], u)
+                .normalize_or(self.side[i]),
+        );
+        self.cum.insert(i, s);
+        i
     }
 }
 
@@ -2656,7 +3090,20 @@ impl HoseRun {
         within("diameter", d, 0.005, 0.08)?;
         count("count", self.count, 1, 8)?;
         opt("pitch", self.pitch, 1.3 * d, 6.0 * d)?;
-        within("clamp_spacing", self.clamp_spacing, 5.0 * d, 5.0)
+        within("clamp_spacing", self.clamp_spacing, 5.0 * d, 5.0)?;
+        for (what, l) in [
+            ("start_loop", &self.start_loop),
+            ("end_loop", &self.end_loop),
+        ] {
+            let Some(l) = l else { continue };
+            within(&format!("{what} length"), l.length, 6.0 * d, 5.0)?;
+            within(&format!("{what} droop"), l.droop, 6.0 * d, 5.0)?;
+            within(&format!("{what} strap"), l.strap, 0.0, 2.0)?;
+            if l.toward.iter().any(|v| !v.is_finite()) || g::v3(l.toward).length() < 1e-3 {
+                return Err(format!("{what} toward must be a direction"));
+            }
+        }
+        self.path().map(|_| ())
     }
 
     fn sizes(&self) -> (f32, f32, f32, Vec3) {
@@ -2670,18 +3117,160 @@ impl HoseRun {
         )
     }
 
-    /// The middle of the bundle at its two ends, at hose height.
+    /// The centre line at hose height, loops included, corners rounded.
+    fn path(&self) -> Result<RunPath, String> {
+        let (d, _, half_w, n) = self.sizes();
+        let h0 = 0.8 * d;
+        let mut ctrl: Vec<Vec3> = self.points.iter().map(|p| g::v3(*p) + n * h0).collect();
+        let r_min = 6.0 * d + half_w;
+        let hook = |p: Vec3, from: Vec3, l: &HoseLoop, what: &str| {
+            let t = (p - from).normalize_or(Vec3::X);
+            let to = g::v3(l.toward).normalize();
+            let side = to - t * to.dot(t);
+            if side.length() < 0.2 {
+                return Err(format!(
+                    "{what}: `toward` points along the run; give the way the loop turns"
+                ));
+            }
+            let c = p + t * l.length as f32;
+            Ok([c, c + side.normalize() * l.droop as f32])
+        };
+        let np = ctrl.len();
+        let (first, last) = (ctrl[0], ctrl[np - 1]);
+        let mut lead = 0;
+        // A loop's first leg carries the end segment straight on, so the
+        // end point moves out to the corner (and is found again below).
+        if let Some(l) = &self.start_loop {
+            let [c, e] = hook(first, ctrl[1], l, "start_loop")?;
+            ctrl[0] = c;
+            ctrl.insert(0, e);
+            lead = 1;
+        }
+        if let Some(l) = &self.end_loop {
+            let [c, e] = hook(last, ctrl[np - 2 + lead], l, "end_loop")?;
+            ctrl[np - 1 + lead] = c;
+            ctrl.push(e);
+        }
+        let keep = 2.6 * d;
+        let path = g::fillet(&ctrl, r_min, [keep, keep]).map_err(|e| match e {
+            g::FilletErr::EndTooShort(end) => format!(
+                "the {} segment is shorter than its end fittings need straight ({keep:.3} m)",
+                if end { "last" } else { "first" }
+            ),
+            g::FilletErr::TooTight(i, r)
+                if (lead == 1 && i <= 1) || (self.end_loop.is_some() && i + 1 >= lead + np) =>
+            {
+                format!(
+                    "the {} bends tighter than 6x the hose diameter ({r_min:.3} m radius for the bundle; only {r:.3} m fits): make its length and droop larger",
+                    if lead == 1 && i <= 1 {
+                        "start_loop"
+                    } else {
+                        "end_loop"
+                    }
+                )
+            }
+            g::FilletErr::TooTight(i, r) => format!(
+                "bends tighter than 6x the hose diameter ({r_min:.3} m radius for the bundle) at point {}: only {r:.3} m fits; move the points apart or soften the corner",
+                i - lead
+            ),
+        })?;
+        // Across the bundle: along the surface and square to the run at
+        // the start, then carried along without twisting (a loop that
+        // lifts off the surface keeps its hoses side by side).
+        let np = path.len();
+        let mut cum = vec![0.0f32];
+        for w in path.windows(2) {
+            cum.push(cum[cum.len() - 1] + w[0].distance(w[1]));
+        }
+        // Where the run's own end points lie along the path: a vertex is
+        // put there.
+        let mut rp = RunPath {
+            side: vec![Vec3::ZERO; np],
+            clamped: (0.0, cum[np - 1]),
+            path,
+            cum,
+        };
+        let along = |rp: &RunPath, p: Vec3| {
+            let mut best = (f32::MAX, 0.0);
+            for (i, w) in rp.path.windows(2).enumerate() {
+                let l = w[0].distance(w[1]).max(1e-9);
+                let u = ((p - w[0]).dot(w[1] - w[0]) / (l * l)).clamp(0.0, 1.0);
+                let gap = p.distance(w[0].lerp(w[1], u));
+                if gap < best.0 {
+                    best = (gap, rp.cum[i] + u * l);
+                }
+            }
+            best.1
+        };
+        let (sa, sb) = (along(&rp, first), along(&rp, last));
+        let ia = if self.start_loop.is_some() {
+            rp.split(sa)
+        } else {
+            0
+        };
+        let ib = if self.end_loop.is_some() {
+            rp.split(sb)
+        } else {
+            rp.path.len() - 1
+        };
+        let RunPath { path, cum, .. } = rp;
+        let np = path.len();
+        let tan = |i: usize| {
+            (path[(i + 1).min(np - 1)] - path[i.saturating_sub(1)]).normalize_or(Vec3::X)
+        };
+        let on_surface = |i: usize| {
+            let s = n.cross(tan(i));
+            (s.length() >= 0.2).then(|| s.normalize())
+        };
+        let mut side = vec![Vec3::ZERO; np];
+        side[ia] = on_surface(ia).ok_or(
+            "the run goes straight along its normal: give the normal of the surface it lies on",
+        )?;
+        for i in ia + 1..np {
+            side[i] = match on_surface(i) {
+                Some(s) if i <= ib => s,
+                _ => {
+                    let q = Quat::from_rotation_arc(tan(i - 1), tan(i));
+                    (q * side[i - 1]).normalize_or(side[i - 1])
+                }
+            };
+        }
+        for i in (0..ia).rev() {
+            let q = Quat::from_rotation_arc(tan(i + 1), tan(i));
+            side[i] = (q * side[i + 1]).normalize_or(side[i + 1]);
+        }
+        Ok(RunPath {
+            clamped: (cum[ia], cum[ib]),
+            path,
+            side,
+            cum,
+        })
+    }
+
+    /// The middle of the bundle at the two ends of the clamped run, at
+    /// hose height, and the middle of each loop's end block.
     pub fn anchors(&self) -> Vec<(&'static str, [f64; 3])> {
         let (d, _, _, n) = self.sizes();
         let lift = n * 0.8 * d;
-        let p = |q: [f64; 3]| {
-            let v = g::v3(q) + lift;
-            [v.x as f64, v.y as f64, v.z as f64]
+        let a3 = |v: Vec3| [v.x as f64, v.y as f64, v.z as f64];
+        let mut v = match (self.points.first(), self.points.last()) {
+            (Some(a), Some(b)) => vec![
+                ("start", a3(g::v3(*a) + lift)),
+                ("end", a3(g::v3(*b) + lift)),
+            ],
+            _ => return Vec::new(),
         };
-        match (self.points.first(), self.points.last()) {
-            (Some(a), Some(b)) => vec![("start", p(*a)), ("end", p(*b))],
-            _ => Vec::new(),
+        if self.points.len() >= 2 && (self.start_loop.is_some() || self.end_loop.is_some()) {
+            if let Ok(p) = self.path() {
+                if self.start_loop.is_some() {
+                    v.push(("start_block", a3(p.path[0])));
+                }
+                if self.end_loop.is_some() {
+                    v.push(("end_block", a3(p.path[p.path.len() - 1])));
+                }
+            }
         }
+        v
     }
 }
 
@@ -2705,69 +3294,70 @@ fn light_fitting(d: f32) -> MeshData {
 }
 
 pub(crate) fn hose_run(h: &HoseRun, o: &mut Out) -> Result<(), String> {
-    let (d, pitch, half_w, n) = h.sizes();
+    let (d, pitch, half_w, _) = h.sizes();
     let h0 = 0.8 * d;
-    let ctrl: Vec<Vec3> = h.points.iter().map(|p| g::v3(*p) + n * h0).collect();
-    let keep = 2.6 * d;
-    let r_min = 6.0 * d + half_w;
-    let path = g::fillet(&ctrl, r_min, [keep, keep]).map_err(|e| match e {
-        g::FilletErr::EndTooShort(end) => format!(
-            "the {} segment is shorter than its end fittings need straight ({keep:.3} m)",
-            if end { "last" } else { "first" }
-        ),
-        g::FilletErr::TooTight(i, r) => format!(
-            "bends tighter than 6x the hose diameter ({r_min:.3} m radius for the bundle) at point {i}: only {r:.3} m fits; move the points apart or soften the corner"
-        ),
-    })?;
-    let np = path.len();
-    // Across the bundle at each point: along the surface, square to the run.
-    let mut side = Vec::with_capacity(np);
-    for i in 0..np {
-        let t = (path[(i + 1).min(np - 1)] - path[i.saturating_sub(1)]).normalize_or(Vec3::X);
-        let s = n.cross(t);
-        if s.length() < 0.2 {
-            return Err(
-                "the run goes straight along its normal: give the normal of the surface it lies on"
-                    .into(),
-            );
-        }
-        side.push(s.normalize());
+    let mut rp = h.path()?;
+    let (sa, sb) = rp.clamped;
+    let ia = rp.split(sa);
+    let ib = rp.split(sb);
+    let np = rp.path.len();
+    if ia >= ib || np < 2 {
+        return Err("the points lie on top of each other".into());
     }
-    let total = g::path_len(&path);
-    let frame_at = |s: f32| {
-        let (p, t) = g::at_length(&path, s);
-        let sd = n.cross(t).normalize_or(Vec3::Y);
-        let up = t.cross(sd);
-        (p, Quat::from_mat3(&Mat3::from_cols(t, sd, up)), t, sd)
-    };
-    let (_, _, t0, _) = frame_at(0.0);
-    let (_, _, t1, _) = frame_at(total);
+    let total = rp.total();
+    let loops = [h.start_loop.is_some(), h.end_loop.is_some()];
+    let dir = |i: usize, j: usize| (rp.path[j] - rp.path[i]).normalize_or(Vec3::X);
+    let (t0, t1) = (dir(0, 1), dir(np - 2, np - 1));
+    let segs = if d < 0.02 { 6 } else { 8 };
+    let lay = if h.steel { "tube" } else { "hose" };
     for j in 0..h.count {
         let off = (j as f32 - (h.count as f32 - 1.0) * 0.5) * pitch;
-        let mut line: Vec<Vec3> = (0..np).map(|i| path[i] + side[i] * off).collect();
+        let mut line: Vec<Vec3> = (0..np).map(|i| rp.path[i] + rp.side[i] * off).collect();
         let (a, b) = (line[0], line[np - 1]);
-        if h.ends != HoseEnds::Plain {
-            line[0] = a + t0 * 1.3 * d;
-            line[np - 1] = b - t1 * 1.3 * d;
+        for (end, p, t) in [(0, a, t0), (1, b, -t1)] {
+            if h.ends == HoseEnds::Plain && !loops[end] {
+                continue;
+            }
+            line[if end == 0 { 0 } else { np - 1 }] = p + t * 1.3 * d;
             o.add(
                 "metal",
-                place(light_fitting(d), Quat::from_rotation_arc(Vec3::Z, t0), a),
-            );
-            o.add(
-                "metal",
-                place(light_fitting(d), Quat::from_rotation_arc(Vec3::Z, -t1), b),
+                place(light_fitting(d), Quat::from_rotation_arc(Vec3::Z, t), p),
             );
         }
-        let radii = vec![d * 0.5; np];
-        o.add(
-            "hose",
-            g::sweep_r(&line, &radii, if d < 0.02 { 6 } else { 8 }),
-        );
+        // The clamped run, and the hose of each loop from a ferrule on it.
+        let sweep = |pts: &[Vec3]| g::sweep_r(pts, &vec![d * 0.5; pts.len()], segs);
+        o.add(lay, sweep(&line[ia..=ib]));
+        for (on, pts, at, t) in [
+            (loops[0], &line[..=ia], ia, -dir(ia, ia + 1)),
+            (loops[1], &line[ib..], ib, dir(ib.saturating_sub(1), ib)),
+        ] {
+            if !on || pts.len() < 2 {
+                continue;
+            }
+            o.add("hose", sweep(pts));
+            if h.steel {
+                let ferrule = g::lathe(
+                    &[
+                        (0.0, -0.9 * d),
+                        (0.62 * d, -0.9 * d),
+                        (0.68 * d, -0.8 * d),
+                        (0.68 * d, 0.8 * d),
+                        (0.62 * d, 0.9 * d),
+                        (0.0, 0.9 * d),
+                    ],
+                    segs,
+                );
+                o.add(
+                    "metal",
+                    place(ferrule, Quat::from_rotation_arc(Vec3::Z, t), line[at]),
+                );
+            }
+        }
     }
     // Clamp blocks: a saddle seated on the surface, a cap, two bolts.
     let across = 2.0 * half_w + 3.6 * d;
     let clamp = |o: &mut Out, s: f32| {
-        let (p, q, _, _) = frame_at(s);
+        let (p, q) = rp.frame_at(s);
         let lenx = 2.2 * d;
         let saddle = g::brick(Vec3::new(lenx, across, h0 + 0.004), 0.12 * d);
         o.add(
@@ -2792,25 +3382,49 @@ pub(crate) fn hose_run(h: &HoseRun, o: &mut Out) -> Result<(), String> {
             }
         }
     };
-    let e0 = (4.2 * d).min(total * 0.25);
-    let span = total - 2.0 * e0;
+    let run = sb - sa;
+    let inset = |looped: bool| if looped { 2.0 * d } else { 4.2 * d }.min(run * 0.25);
+    let (e0, e1) = (inset(loops[0]), inset(loops[1]));
+    let span = run - e0 - e1;
     let m = ((span / h.clamp_spacing as f32).ceil() as usize).max(1);
     for i in 0..=m {
-        clamp(o, e0 + span * i as f32 / m as f32);
+        clamp(o, sa + e0 + span * i as f32 / m as f32);
     }
-    // Bulkhead blocks the fittings screw into.
-    if h.ends == HoseEnds::Block {
-        for (s, sign) in [(0.0, -1.0f32), (total, 1.0)] {
-            let (p, q, _, _) = frame_at(s);
-            let lenx = 2.4 * d;
-            let hz = h0 + 0.9 * d + 0.004;
-            let block = g::brick(Vec3::new(lenx, across * 0.9, hz), 0.15 * d);
+    // Bulkhead blocks the fittings screw into: on the surface, or at the
+    // end of a loop on a strap that reaches back along the hoses.
+    for (end, s, sign) in [(0, 0.0, -1.0f32), (1, total, 1.0)] {
+        if h.ends != HoseEnds::Block && !loops[end] {
+            continue;
+        }
+        let (p, q) = rp.frame_at(s);
+        let lenx = 2.4 * d;
+        let hz = h0 + 0.9 * d + 0.004;
+        let block = g::brick(Vec3::new(lenx, across * 0.9, hz), 0.15 * d);
+        o.add(
+            "clamp",
+            place(
+                block,
+                q,
+                p + q * Vec3::new(sign * (lenx * 0.5 - 0.003), 0.0, 0.9 * d - hz * 0.5),
+            ),
+        );
+        let strap = [&h.start_loop, &h.end_loop][end]
+            .as_ref()
+            .map_or(0.0, |l| l.strap as f32);
+        if strap > 1e-4 {
+            let th = 0.25 * d + 0.004;
+            let len = strap + lenx - 0.003;
+            let plate = g::brick(Vec3::new(len, across * 0.9, th), 0.2 * th);
             o.add(
                 "clamp",
                 place(
-                    block,
+                    plate,
                     q,
-                    p + q * Vec3::new(sign * (lenx * 0.5 - 0.003), 0.0, 0.9 * d - hz * 0.5),
+                    p + q * Vec3::new(
+                        sign * (lenx - 0.003 - strap) * 0.5,
+                        0.0,
+                        -h0 - 0.004 + th * 0.5,
+                    ),
                 ),
             );
         }
@@ -2905,10 +3519,12 @@ mod tests {
         (r#"{"kind":"boom","length":1.6,"rise":0.3}"#, 14_000, 0.06),
         (
             r#"{"kind":"boom","length":9.0,"rise":1.7,"style":"twin","side_plates":"proud"}"#,
-            14_000,
+            15_000,
             0.5,
         ),
+        (r#"{"kind":"boom","hoses":true}"#, 19_000, 0.08),
         (r#"{"kind":"stick"}"#, 10_000, 0.06),
+        (r#"{"kind":"stick","hoses":true}"#, 12_000, 0.06),
         (
             r#"{"kind":"stick","length":4.2,"side_plates":"proud"}"#,
             10_000,
@@ -2926,13 +3542,13 @@ mod tests {
             0.08,
         ),
         (r#"{"kind":"bucket_link"}"#, 3_000, 0.05),
-        (r#"{"kind":"bucket_link","part":"side_links"}"#, 3_000, 0.03),
+        (r#"{"kind":"bucket_link","part":"side_links"}"#, 3_400, 0.03),
         (
             r#"{"kind":"bucket_link","part":"side_links","length":1.2}"#,
-            3_000,
+            3_400,
             0.1,
         ),
-        (r#"{"kind":"swing_bracket"}"#, 6_000, 0.06),
+        (r#"{"kind":"swing_bracket"}"#, 8_500, 0.06),
         (r#"{"kind":"dozer_blade"}"#, 9_000, 0.07),
         (
             r#"{"kind":"dozer_blade","width":2.4,"height":0.5,"reach":1.0,"drop":0.3,"arm_spacing":0.9,"edge_segments":3}"#,
@@ -2966,7 +3582,7 @@ mod tests {
             let anchors = anchors(&d).expect("an arm piece");
             assert!(anchors.len() >= 2, "{json}");
             for (name, p) in anchors {
-                if name.starts_with("hose_") {
+                if name.starts_with("hose_") || name.starts_with("loop_") {
                     continue;
                 }
                 // Material on the pin's axis through the anchor.
@@ -3030,6 +3646,161 @@ mod tests {
             run.check().unwrap();
             let mut o = Out::default();
             hose_run(&run, &mut o).unwrap_or_else(|e| panic!("{json}: {e}"));
+        }
+    }
+
+    #[test]
+    fn every_pin_has_keepers_and_teeth_follow_their_settings() {
+        for json in [
+            r#"{"kind":"boom"}"#,
+            r#"{"kind":"stick"}"#,
+            r#"{"kind":"bucket"}"#,
+            r#"{"kind":"bucket_link","part":"side_links"}"#,
+            r#"{"kind":"swing_bracket"}"#,
+            r#"{"kind":"dozer_blade"}"#,
+        ] {
+            let (_, m) = expand(json);
+            assert!(m.iter().any(|(r, _)| r == "keeper"), "{json}");
+        }
+        let teeth = |json: &str| -> (usize, f32) {
+            let (_, m) = expand(json);
+            let t: Vec<&MeshData> = m
+                .iter()
+                .filter(|(r, _)| r == "teeth")
+                .map(|(_, m)| m)
+                .collect();
+            let reach = t
+                .iter()
+                .flat_map(|m| m.positions.iter())
+                .map(|p| Vec3::from(*p).length())
+                .fold(0.0, f32::max);
+            (t.iter().map(|m| m.indices.len() / 3).sum(), reach)
+        };
+        let (four, r4) = teeth(r#"{"kind":"bucket"}"#);
+        let (six, _) = teeth(r#"{"kind":"bucket","teeth":6,"width":0.7}"#);
+        let (_, long) = teeth(r#"{"kind":"bucket","tooth_length":0.3}"#);
+        assert_eq!(four * 6, six * 4);
+        assert!(long > r4 + 0.03, "{long} {r4}");
+        assert_eq!(teeth(r#"{"kind":"bucket","teeth":0}"#).0, 0);
+    }
+
+    /// The tightest radius along a polyline (circle through each three
+    /// neighbouring points).
+    fn tightest(path: &[Vec3]) -> f32 {
+        path.windows(3)
+            .map(|w| {
+                let (a, b, c) = (w[1] - w[0], w[2] - w[1], w[2] - w[0]);
+                let area = a.cross(b).length();
+                if area < 1e-9 {
+                    f32::MAX
+                } else {
+                    a.length() * b.length() * c.length() / (2.0 * area)
+                }
+            })
+            .fold(f32::MAX, f32::min)
+    }
+
+    #[test]
+    fn hose_loops_bend_gently_and_end_on_the_piece() {
+        for json in [
+            r#"{"kind":"boom","hoses":true}"#,
+            r#"{"kind":"boom","hoses":true,"length":7.0,"rise":1.4,"style":"twin","hose_count":6}"#,
+            r#"{"kind":"boom","hoses":true,"length":1.4,"rise":0.2,"side_plates":"proud"}"#,
+            r#"{"kind":"stick","hoses":true}"#,
+            r#"{"kind":"stick","hoses":true,"length":3.6,"hose_count":3}"#,
+        ] {
+            let (d, m) = expand(json);
+            let run = match &d {
+                g::Detail::Boom(b) => b.hose_run(),
+                g::Detail::Stick(s) => s.hose_run(),
+                _ => unreachable!(),
+            };
+            let (dia, _, half_w, _) = run.sizes();
+            let p = run.path().unwrap();
+            let r = tightest(&p.path);
+            assert!(r >= 0.99 * (6.0 * dia + half_w), "{json}: bends to {r} m");
+            assert!(m.iter().any(|(r, _)| r == "hose"), "{json}");
+            // Each loop's block: its strap or seat reaches the body.
+            for (name, at) in anchors(&d).unwrap() {
+                if !name.starts_with("loop_") {
+                    continue;
+                }
+                let at = g::v3(at);
+                let body = |q: &[f32; 3]| Vec3::from(*q).distance(at);
+                let near = |role: &str| {
+                    m.iter()
+                        .filter(|(r, _)| r == role)
+                        .flat_map(|(_, mesh)| mesh.positions.iter())
+                        .map(body)
+                        .fold(f32::MAX, f32::min)
+                };
+                assert!(
+                    near("clamp") < half_w + 3.0 * dia,
+                    "{json}: no block at {name}"
+                );
+                if name == "loop_top" {
+                    // On the stick's side face: inside its outline.
+                    let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+                    for (_, mesh) in m.iter().filter(|(r, _)| r == "body") {
+                        for q in &mesh.positions {
+                            lo = lo.min(Vec3::from(*q));
+                            hi = hi.max(Vec3::from(*q));
+                        }
+                    }
+                    assert!(at.cmpgt(lo).all() && at.cmplt(hi).all(), "{json}: {at}");
+                    continue;
+                }
+                let strap = run
+                    .start_loop
+                    .iter()
+                    .chain(&run.end_loop)
+                    .map(|l| l.strap as f32)
+                    .fold(0.0, f32::max);
+                assert!(
+                    near("body") < strap + 4.0 * dia,
+                    "{json}: {name} hangs {} m from the body",
+                    near("body")
+                );
+            }
+        }
+        // Without `hoses` nothing is drawn, and the anchors stay.
+        let (d, m) = expand(r#"{"kind":"boom"}"#);
+        assert!(!m.iter().any(|(r, _)| r == "hose"));
+        assert!(anchors(&d).unwrap().iter().any(|(n, _)| *n == "loop_tip"));
+    }
+
+    #[test]
+    fn hose_run_loops_are_checked() {
+        let ok = r#"{"kind":"hose_run","points":[[0,0,0],[1.0,0,0]],"count":2,"steel":true,"end_loop":{"length":0.2,"droop":0.2,"toward":[0,1,0],"strap":0.1}}"#;
+        let (d, m) = expand(ok);
+        for role in ["tube", "hose", "clamp", "metal"] {
+            assert!(m.iter().any(|(r, _)| r == role), "{role}");
+        }
+        let a = anchors(&d).unwrap();
+        let end = a.iter().find(|(n, _)| *n == "end_block").unwrap().1;
+        assert!(
+            (end[0] - 1.2).abs() < 1e-4 && (end[1] - 0.2).abs() < 1e-4,
+            "{end:?}"
+        );
+        // The example in the DOC is a real one.
+        expand(&DOC[DOC.rfind(r#"{"kind":"hose_run""#).unwrap()..]);
+        // Lifting off the surface works too (the bundle stays side by side).
+        expand(
+            r#"{"kind":"hose_run","points":[[0,0,0],[1.0,0,0]],"start_loop":{"length":0.25,"droop":0.25,"toward":[0,0,1]}}"#,
+        );
+        for (bad, word) in [
+            (
+                r#"{"kind":"hose_run","points":[[0,0,0],[1.0,0,0]],"end_loop":{"length":0.08,"droop":0.08,"toward":[0,1,0]}}"#,
+                "end_loop",
+            ),
+            (
+                r#"{"kind":"hose_run","points":[[0,0,0],[1.0,0,0]],"start_loop":{"toward":[1,0,0]}}"#,
+                "toward",
+            ),
+        ] {
+            let d: g::Detail = serde_json::from_str(bad).unwrap();
+            let e = g::expand(&d).unwrap_err();
+            assert!(e.contains(word), "{bad}: {e}");
         }
     }
 
