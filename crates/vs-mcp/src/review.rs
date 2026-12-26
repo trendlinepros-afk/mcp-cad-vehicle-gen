@@ -250,7 +250,7 @@ pub fn questions(r: &Reviews, version: Option<u64>, class: MachineClass) -> Stri
         }
     }
     s.push_str(
-        "\nThen call review_machine again with `faults`: the TEN WORST differences from the real machine, worst first, each {area, part, fault} with the part's name in the model and what it should be instead. Fewer than ten only if you truly cannot find more; an empty list means nothing is left to fix, and is believed only from the second pass on.",
+        "\nThen call review_machine again with `faults`: the TEN WORST differences from the real machine, worst first, each {area, part, fault} with the part's name in the model and what it should be instead. Fewer than ten only if you truly cannot find more; an empty list means nothing is left to fix, and is believed only from the second pass on. Letters, a maker's name, a logo or a badge shaped or painted anywhere on the machine is always the first fault: remove it.",
     );
     s
 }

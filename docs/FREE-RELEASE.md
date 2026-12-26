@@ -1,6 +1,6 @@
 # Free public version: where it stands
 
-Checked on 26 December 2026. **Done** means built and tested here (on Linux, with the app's window in a browser and a stand-in backend). **Not tried on Windows** means exactly that. These changes reach players only with the next release.
+Checked on 26 December 2026, last after round 3. **Done** means built and tested here (on Linux, with the app's window in a browser and a stand-in backend). **Not tried on Windows** means exactly that. These changes reach players only with the next release.
 
 ## Decide first
 
@@ -17,8 +17,8 @@ Checked on 26 December 2026. **Done** means built and tested here (on Linux, wit
 | Paid research is off without the player's own key | Done | |
 | Say what it costs before it runs | Done | Research and chat say beside the button that they spend the player's money and where they stop, and ask once before the first run. |
 | Spending limit for the chat | Done | $3.00 per message to begin with, changed under the chat box. It is checked before every request, so the last request can go somewhat over. Research works the same way. Amounts are estimates from list prices. |
-| A good machine without research | Done as built, quality not judged here | The class guide gives typical sizes for each kind of machine. |
-| Search source, history and installer for keys, tokens, e-mail and private paths | Done | Source and all 84 commits: no keys or tokens. E-mail: the commit above, otherwise only no-reply addresses. Paths: six lines in old commits name a temporary folder of the build session, with no person's name. Installer v0.1.32: no keys or tokens; the programs contain only the build machine's paths and an OpenSSL author's address. |
+| A good machine without research | Done; judged in round 3 | Four new AI sessions built a dozer, a wheel loader, an articulated hauler and a wash plant from the app's texts alone, without research or photos. The last three passed the pack check. Strict reviewers still tell the finished machines from real ones (scores in the round 3 hand-back). |
+| Search source, history and installer for keys, tokens, e-mail and private paths | Done | Source and all commits up to round 3: no keys or tokens. E-mail: the commit above, otherwise only no-reply addresses. Paths: six lines in old commits name a temporary folder of the build session, with no person's name. Installer v0.1.32: no keys or tokens; the programs contain only the build machine's paths and an OpenSSL author's address. |
 | The update check carries no token | Done | It asks GitHub's public address without signing in. |
 | Updates need a public place | Works today, **needs owner** if the repository goes private | Then downloads need a public home, for example a second repository that holds only releases. |
 
@@ -62,7 +62,7 @@ ChatGPT stops waiting for a step after 60 seconds, and painting a large machine 
 | Reference photos never go into an export | Done | Exports are made from the model and the app's own baked maps. A test puts a photo in a project and looks for it in the exported model. |
 | No-branding check on export: packs | Done | |
 | No-branding check on the plain model export | Done | Refuses part and material names with a maker's name or the project's make or model. If the project's name has one, the file is called `machine.glb`. |
-| ... and pictures | **Open** | Pictures come only from the app's own patterns, or CC0 scans if a project turns them on. Nothing reads letters shaped in the model itself. |
+| ... and pictures | Partly | Pictures come only from the app's own patterns, or CC0 scans if a project turns them on. The ready-made signs have no words. Letters somebody shapes into the model by hand can't be read by a program here; since round 3 every review asks the AI to look for them and remove them. |
 
 ## A normal player's PC
 
