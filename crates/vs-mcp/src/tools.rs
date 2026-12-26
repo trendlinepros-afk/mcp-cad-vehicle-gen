@@ -145,18 +145,18 @@ pub fn list() -> Vec<Value> {
         ),
         tool(
             "set_custom_machine",
-            "Save the machine's first stage (replaces the project's machine; add the next stages with edit_custom_machine). Metres, X forward, Y left, Z up. machine: {materials: [...], parts: [...], tracks: [...], cylinders: [...]}. A part is {name, parent?, position, rotation_deg, material, hinge?, shape?/shapes?, details: [ready-made pieces and details by kind]}. Before the first call read get_schema of `custom_machine` (format, rules and an example) and of `pieces` (the ready-made pieces). Every save is checked: nothing may pass through anything in any pose, everything is attached; a refusal says what and where.",
+            "Save the machine's first stage (replaces the project's machine; add the next stages with edit_custom_machine). Metres, X forward, Y left, Z up. machine: {materials: [...], parts: [...], tracks: [...], cylinders: [...], hoses: [...]}. A part is {name, parent?, position, rotation_deg, material, hinge?, shape?/shapes?, details: [ready-made pieces and details by kind]}. Before the first call read get_schema of `custom_machine` (format, rules and an example) and of `pieces` (the ready-made pieces). Every save is checked: nothing may pass through anything in any pose, everything is attached; a refusal says what and where.",
             json!({ "project": p, "machine": { "type": "object", "properties": {
                 "materials": { "type": "array" }, "parts": { "type": "array" }, "tracks": { "type": "array" },
-                "cylinders": { "type": "array" }, "condition": { "type": "number" } }, "required": ["materials", "parts"] } }),
+                "cylinders": { "type": "array" }, "hoses": { "type": "array" }, "condition": { "type": "number" } }, "required": ["materials", "parts"] } }),
             &["project", "machine"],
         ),
         tool(
             "edit_custom_machine",
-            "Change part of the machine without resending all of it (for long builds). upsert_* replace items with the same name in place, or append new ones (a new part's parent must already exist or come earlier in the list); remove deletes parts, tracks or cylinders by name (remove a part's children too). The whole machine is rebuilt and checked against the hard rules; a change that breaks them is refused and nothing is saved. Same part format as set_custom_machine.",
+            "Change part of the machine without resending all of it (for long builds). upsert_* replace items with the same name in place, or append new ones (a new part's parent must already exist or come earlier in the list); remove deletes parts, tracks, cylinders or hoses by name (remove a part's children too). The whole machine is rebuilt and checked against the hard rules; a change that breaks them is refused and nothing is saved. Same part format as set_custom_machine.",
             json!({ "project": p,
                 "upsert_materials": { "type": "array" }, "upsert_parts": { "type": "array" },
-                "upsert_tracks": { "type": "array" }, "upsert_cylinders": { "type": "array" },
+                "upsert_tracks": { "type": "array" }, "upsert_cylinders": { "type": "array" }, "upsert_hoses": { "type": "array" },
                 "remove": { "type": "array", "items": { "type": "string" } },
                 "condition": { "type": "number" } }),
             &["project"],
@@ -310,7 +310,7 @@ fn attach_schemas(tools: &mut [Value]) {
         if t["name"] != "edit_custom_machine" {
             continue;
         }
-        for k in ["materials", "parts", "tracks", "cylinders"] {
+        for k in ["materials", "parts", "tracks", "cylinders", "hoses"] {
             t["inputSchema"]["properties"][format!("upsert_{k}")] = json!({ "type": "array",
                 "items": { "type": "object", "description": format!("one of the machine's {k} (get_schema of \"custom_machine\", or \"part\" for parts)") } });
         }
@@ -1113,13 +1113,18 @@ impl Server {
                     "cylinder",
                     |x| &x.name,
                 )?;
+                upsert(&mut m.hoses, &args["upsert_hoses"], "hose", |x| &x.name)?;
                 if let Some(names) = args["remove"].as_array() {
                     for n in names.iter().filter_map(|v| v.as_str()) {
-                        let before = m.parts.len() + m.tracks.len() + m.cylinders.len();
+                        let before =
+                            m.parts.len() + m.tracks.len() + m.cylinders.len() + m.hoses.len();
                         m.parts.retain(|x| x.name != n);
                         m.tracks.retain(|x| x.name != n);
                         m.cylinders.retain(|x| x.name != n);
-                        if m.parts.len() + m.tracks.len() + m.cylinders.len() == before {
+                        m.hoses.retain(|x| x.name != n);
+                        if m.parts.len() + m.tracks.len() + m.cylinders.len() + m.hoses.len()
+                            == before
+                        {
                             return Err(format!("nothing named `{n}` to remove"));
                         }
                     }
@@ -2776,6 +2781,10 @@ cylinders: [{name, from, from_point, to, to_point, radius, barrel_material, rod_
 rod on pins between two parts, staying on both pins as the Y-axis hinges between them move (booms, sticks, buckets, loader \
 arms, dump bodies). Model the lugs the pins pass through. A cylinder opens to less than twice its closed length; \
 trunnion: 0.1-0.7 holds the barrel by pins on its sides that far from its closed end (dozer lift cylinders). \
+hoses: [{name, from, to, diameter, material, fitting_material?}]: flexible hoses across joints, bending with the machine; an end is \
+{part, point, dir} (dir = the way the hose leaves its fitting there) or {cylinder, port: base | head}. A hose hangs as a loop from both \
+dirs and may pass through nothing at any joint angle. Game packs have no bending hoses: they are left out there; lines along one part \
+are `hose` or `hose_run` details, which are kept. \
 A part with no hinge of its own that must move with a linkage takes `follow` in place of a hinge (bucket links: see the \
 pieces' notes under bucket_link). \
 condition: 0 new .. 1 derelict. HARD RULES checked on every save: no part may pass through another at rest or at any \

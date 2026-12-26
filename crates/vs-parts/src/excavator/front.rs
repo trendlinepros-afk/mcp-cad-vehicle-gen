@@ -258,7 +258,8 @@ pub(crate) fn build<K: Kernel>(
     // ---- Stick ------------------------------------------------------------
     let tail = [-0.62 * s, -0.3 * s];
     let link_pin = [sl - 0.4 * s, 0.1 * s];
-    let bucket_cyl_base = [0.62 * s, 0.36 * s];
+    // (Far enough from the links that the cylinder can open its whole stroke.)
+    let bucket_cyl_base = [(0.62 * s).min(link_pin[0] - 1.84 * s), 0.36 * s];
     let mut stick = NodeBuilder::new(
         "stick",
         Some(boom),
@@ -589,9 +590,9 @@ pub(crate) fn build<K: Kernel>(
                 (
                     swing,
                     [
-                        foot[0] + 0.8 * s,
+                        foot[0] + 0.66 * s,
                         foot[1] + side * l.lift_offset,
-                        l.deck_h + 0.2 * s,
+                        l.deck_h + 0.13 * s,
                     ],
                 ),
                 (boom, [lift_pin[0], side * l.lift_offset, lift_pin[1]]),

@@ -570,6 +570,21 @@ fn strip(o: &mut Out, role: &str, rows: &[(Vec3, Vec3)], t: f32, inward: impl Fn
 }
 
 impl HaulBody {
+    /// Loads slide back over the floor and up the tail.
+    pub(crate) fn rub(&self) -> vs_scene::Rub {
+        let (f, t, hw) = (self.front as f32, self.tail as f32, 0.5 * self.width as f32);
+        let (z0, h) = (self.floor as f32, self.height as f32);
+        vs_scene::Rub {
+            node: 0,
+            origin: [0.5 * (f - t), 0.0, z0],
+            along: [-1.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            reach: f + t,
+            height: h,
+            bed: Some([[-t, -hw, z0], [f + 0.36, hw, z0 + h]]),
+        }
+    }
+
     pub fn check(&self) -> Result<(), String> {
         within("width", self.width, 1.8, 4.2)?;
         within("front", self.front, 2.4, 6.5)?;

@@ -189,34 +189,6 @@ pub(crate) fn beam(o: &mut Out, role: &str, a: Vec3, b: Vec3, w: f32, h: f32) {
     o.add(role, place(m, along(b - a), 0.5 * (a + b)));
 }
 
-/// A rolled channel (C section) from `a` to `b`: web `h` high, flanges `w`
-/// wide toward `open` (+1: to the left of the run), plate `t`.
-pub(crate) fn channel(
-    o: &mut Out,
-    role: &str,
-    a: Vec3,
-    b: Vec3,
-    (w, h, t): (f32, f32, f32),
-    open: f32,
-) {
-    let q = along(b - a);
-    let l = a.distance(b);
-    let ol = [
-        v2(0.0, -0.5 * h),
-        v2(w, -0.5 * h),
-        v2(w, -0.5 * h + t),
-        v2(t, -0.5 * h + t),
-        v2(t, 0.5 * h - t),
-        v2(w, 0.5 * h - t),
-        v2(w, 0.5 * h),
-        v2(0.0, 0.5 * h),
-    ];
-    // (Local X points left of the run.)
-    let ol: Vec<Vec2> = ol.iter().map(|p| v2(p.x * open, p.y)).collect();
-    let m = profile::prism(&rounded(&ol, 0.6 * t), &[], l, edge(t));
-    o.add(role, place(m, q, 0.5 * (a + b)));
-}
-
 /// A turned part: profile of (radius, distance along `axis`) from `at`.
 pub(crate) fn turned(o: &mut Out, role: &str, at: Vec3, axis: Vec3, prof: &[(f32, f32)]) {
     let r = prof.iter().fold(0.0f32, |m, p| m.max(p.0));
@@ -292,40 +264,6 @@ pub(crate) fn pipe(o: &mut Out, role: &str, path: &[Vec3], ro: f32, ri: f32, ben
         path.to_vec()
     };
     o.add(role, g::hollow_sweep(&p, ro, ri, round(ro).clamp(14, 32)));
-}
-
-/// A hose between two points with fittings, leaving along `da` and
-/// arriving against `db` with its slack in between.
-pub(crate) fn hose(o: &mut Out, a: (Vec3, Vec3), b: (Vec3, Vec3), d: f32, reach: f32) {
-    let (da, db) = (a.1.normalize_or(Vec3::X), b.1.normalize_or(Vec3::X));
-    let (c0, c1) = (a.0 + da * reach, b.0 + db * reach);
-    let n = 28;
-    let path: Vec<Vec3> = (0..=n)
-        .map(|i| {
-            let t = i as f32 / n as f32;
-            let s = 1.0 - t;
-            a.0 * (s * s * s) + c0 * (3.0 * s * s * t) + c1 * (3.0 * s * t * t) + b.0 * (t * t * t)
-        })
-        .collect();
-    o.add("hose", g::sweep_r(&path, &vec![0.5 * d; path.len()], 10));
-    for (p, dir) in [(a.0, da), (b.0, db)] {
-        turned(
-            o,
-            "fitting",
-            p - dir * 0.004,
-            dir,
-            &[
-                (0.0, 0.0),
-                (0.72 * d, 0.0),
-                (0.78 * d, 0.1 * d),
-                (0.78 * d, 0.9 * d),
-                (0.62 * d, 1.0 * d),
-                (0.62 * d, 2.2 * d),
-                (0.5 * d, 2.35 * d),
-                (0.0, 2.35 * d),
-            ],
-        );
-    }
 }
 
 /// One hex bolt with its washer on a face at `p` facing `n`.

@@ -1511,7 +1511,77 @@ pub fn check(scene: &Scene, opts: &Options) -> Vec<Violation> {
     let mut v = check_attachment(scene, opts);
     v.extend(check_clipping(scene, opts));
     v.extend(check_within_parts(scene, opts));
+    v.extend(check_hoses(scene));
     v
+}
+
+/// Hoses across joints: at every joint angle the hose passes through
+/// nothing. (Its first and last bit is inside its own fitting.) One report
+/// per hose and part.
+pub fn check_hoses(scene: &Scene) -> Vec<Violation> {
+    let mut out = Vec::new();
+    if scene.hoses.is_empty() {
+        return out;
+    }
+    let solids = Solids::new(scene);
+    let local: Vec<_> = (0..scene.nodes.len()).map(|i| aabb_of(scene, i)).collect();
+    let sweep = sweep_poses(scene);
+    let mut seen: HashMap<(usize, usize), ()> = HashMap::new();
+    for (pose, label) in &sweep.as_poses() {
+        let world = scene.world_transforms(pose);
+        let back: Vec<Mat4> = world.iter().map(|m| m.inverse()).collect();
+        for (hi, h) in scene.hoses.iter().enumerate() {
+            let pts = scene.hose_curve(h, &world, 32);
+            let ends = [pts[0], pts[32]];
+            let clear = 8.0 * h.radius;
+            for (n, bvh) in solids.bvh.iter().enumerate() {
+                let (Some(bvh), Some((lo, hi_))) = (bvh, local[n]) else {
+                    continue;
+                };
+                if seen.contains_key(&(hi, n)) {
+                    continue;
+                }
+                let hit = pts.windows(2).find(|w| {
+                    let own = |p: Vec3| {
+                        (n == h.a.node && p.distance(ends[0]) < clear)
+                            || (n == h.b.node && p.distance(ends[1]) < clear)
+                    };
+                    if own(w[0]) || own(w[1]) {
+                        return false;
+                    }
+                    let (a, b) = (
+                        back[n].transform_point3(w[0]),
+                        back[n].transform_point3(w[1]),
+                    );
+                    if a.max(b).cmplt(lo).any() || a.min(b).cmpgt(hi_).any() {
+                        return false;
+                    }
+                    let l = a.distance(b);
+                    l > 1e-6 && bvh.occluded(a, (b - a) / l, l)
+                });
+                if let Some(w) = hit {
+                    seen.insert((hi, n), ());
+                    out.push(Violation {
+                        rule: Rule::NoClipping,
+                        part: h.name.clone(),
+                        other: Some(scene.nodes[n].name.clone()),
+                        at: w[0].to_array(),
+                        pose: pose_label(scene, *label),
+                        message: format!(
+                            "hose `{}` passes through {}{}: move its ends or turn their dir so the loop swings clear",
+                            h.name,
+                            scene.nodes[n].name,
+                            match label {
+                                None => String::new(),
+                                Some(_) => format!(" when {}", pose_label(scene, *label)),
+                            }
+                        ),
+                    });
+                }
+            }
+        }
+    }
+    out
 }
 
 /// Violations as a short report for people and for Claude.

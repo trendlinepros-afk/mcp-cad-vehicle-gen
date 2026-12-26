@@ -1012,6 +1012,19 @@ pub const LOADER_BUCKET_ROLES: &[&str] = &["paint", "inside", "edge", "bolt"];
 const SHELL: f32 = 0.022;
 
 impl LoaderBucket {
+    /// The floor slides into the pile behind its edge.
+    pub(crate) fn rub(&self) -> vs_scene::Rub {
+        vs_scene::Rub {
+            node: 0,
+            origin: [self.depth as f32, 0.0, -self.drop as f32],
+            along: [1.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            reach: 0.95 * self.depth as f32,
+            height: 0.75 * self.height as f32,
+            bed: None,
+        }
+    }
+
     pub fn check(&self) -> Result<(), String> {
         within("width", self.width, 1.4, 5.0)?;
         within("depth", self.depth, 0.9, 2.2)?;
