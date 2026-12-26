@@ -4460,9 +4460,7 @@ mod tests {
 
     /// The modding kit's example packs (kit 10, game 0.5.14): `VS_MODDING_KIT` names the kit's folder.
     fn kit() -> String {
-        let kit = std::env::var("VS_MODDING_KIT").unwrap_or_else(|_| {
-            "/tmp/claude-0/-home-user-mcp-cad-vehicle-gen/56019962-3f2c-50fd-bd75-d28f811200d6/scratchpad/round2/vehicle-studio-round-2/modding-kit".into()
-        });
+        let kit = std::env::var("VS_MODDING_KIT").unwrap_or_default();
         format!("{kit}/examples/packs")
     }
     const FIXTURE: &str = concat!(

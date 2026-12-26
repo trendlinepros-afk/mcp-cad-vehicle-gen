@@ -25,8 +25,8 @@ fn excavator_on_opencascade() {
         "{tris} vs {}",
         preview.triangle_count()
     );
-    // Hero asset with a full interior; Unreal (Nanite) handles this easily.
-    assert!(tris < 260_000, "{tris} triangles is over budget");
+    // The owner's limit for a large machine: never above 300,000.
+    assert!(tris < 300_000, "{tris} triangles is over budget");
     // The hard build rules hold on the real (filleted) geometry too.
     let v = vs_scene::rules::check(&scene, &Default::default());
     assert!(v.is_empty(), "{}", vs_scene::rules::report(&v));
