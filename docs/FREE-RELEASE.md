@@ -50,14 +50,14 @@ What OpenAI's pages say: the **ChatGPT desktop app** can start a program on the 
 
 B, C and D would add only the website and the phone. Full MCP with changes, not only reading, may also need a Business or Enterprise plan there; the pages found disagree.
 
-One limit with A: ChatGPT stops waiting for a step after 60 seconds, and painting a large machine takes longer. The guide shows the setting for 15 minutes.
+ChatGPT stops waiting for a step after 60 seconds, and painting a large machine takes longer. So a slow step now answers within 20 seconds with a job number, and the AI asks for its result (`get_job`). The guide still shows ChatGPT's setting for a longer wait. Not tried with ChatGPT itself.
 
 ## Rights
 
 | Line of the brief | State | Notes |
 | --- | --- | --- |
 | Every library and its licence in the app | Done | Settings, About this beta, Licences. The installer also gets the full licence texts, collected at build time; 12 packages come without a text and are named in the file. |
-| Open CASCADE's conditions | Done, first proven by the next release build | LGPL 2.1 with its exception: used as separate DLLs that can be replaced, with both texts in the installer and in the app and the source named. The texts are in this repository, so a cached OCCT build doesn't matter. This is not legal advice. |
+| Open CASCADE's conditions | Done, in the installer since v0.1.34 | LGPL 2.1 with its exception: used as separate DLLs that can be replaced, with both texts in the installer and in the app and the source named. The texts are in this repository, so a cached OCCT build doesn't matter. This is not legal advice. |
 | Reference photos never go into an export | Done | Exports are made from the model and the app's own baked maps. A test puts a photo in a project and looks for it in the exported model. |
 | No-branding check on export: packs | Done | |
 | No-branding check on the plain model export | Done | Refuses part and material names with a maker's name or the project's make or model. If the project's name has one, the file is called `machine.glb`. |
@@ -68,10 +68,10 @@ One limit with A: ChatGPT stops waiting for a step after 60 seconds, and paintin
 | Line of the brief | State | Notes |
 | --- | --- | --- |
 | Test on clean Windows 10 and 11, and uninstall | **Needs owner** | See the list below. |
-| Starts without developer tools | Fixed, first proven by the next release build | In v0.1.32 the connector (`vehicle-studio-mcp.exe`) needed `VCRUNTIME140.dll`, which a clean PC may not have, so Claude could not have started it. It is now built in, and the workflow checks. The app itself never needed it; the CAD engine has its own copy. |
+| Starts without developer tools | Fixed, proven by the v0.1.34 build | In v0.1.32 the connector (`vehicle-studio-mcp.exe`) needed `VCRUNTIME140.dll`, which a clean PC may not have, so Claude could not have started it. It is now built in, and the workflow checks. The app itself never needed it; the CAD engine has its own copy. |
 | Signed installer | **Needs owner** | See below. |
 | Lowest memory and graphics card | Estimate only | 64-bit Windows 10 or 11, about 8 GB of memory, a graphics card with DirectX 12. Measured here: painting the default excavator took 600 MB and one minute on 4 shared cores. No other figure is measured. |
-| PC without a good graphics card | Done, with a limit | A message says why and what to do; the rest of the app works. **Open:** the older drawing method (WebGL 2) crashes in the renderer ("Tex storage 2D multisample is not supported"), so every PC without WebGPU gets the message. A fix belongs in `crates/vs-render`. |
+| PC without a good graphics card | Done, with a limit | A message says why and what to do; the rest of the app works. The crash in the older drawing method (WebGL 2) has a fix since v0.1.34 that nobody has tried in a browser without WebGPU, so such a PC may still get the message. |
 | A blank window | Done | A crash of the interface shows a page with "Reopen" and the problem report. |
 | No usage data without asking | Done | None is sent. The app asks GitHub for a newer version when it starts, which shows GitHub the PC's address like any download. Settings says so. |
 | Says it's beta | Done | Beside the name, and in Settings. |

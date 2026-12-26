@@ -8,7 +8,7 @@
 use std::io::{self, BufRead, Write};
 
 use serde_json::{json, Value};
-use vs_mcp::{handle, tools};
+use vs_mcp::{jobs::Desk, tools};
 
 fn reply(out: &mut impl Write, id: &Value, result: Value) {
     let msg = json!({ "jsonrpc": "2.0", "id": id, "result": result });
@@ -23,7 +23,7 @@ fn error(out: &mut impl Write, id: &Value, code: i64, message: &str) {
 }
 
 fn main() {
-    let mut server = tools::Server::new(tools::projects_root());
+    let mut server = Desk::new(tools::projects_root());
     let stdin = io::stdin();
     let mut out = io::stdout().lock();
     for line in stdin.lock().lines() {
@@ -39,10 +39,12 @@ fn main() {
             }
         };
         let id = msg.get("id").cloned().unwrap_or(Value::Null);
-        match handle(&mut server, &msg) {
+        match server.handle(&msg) {
             Some(Ok(result)) => reply(&mut out, &id, result),
             Some(Err((code, m))) => error(&mut out, &id, code, &m),
             None => {}
         }
     }
+    // The client has gone: a bake or export under way still gets written.
+    server.finish();
 }
