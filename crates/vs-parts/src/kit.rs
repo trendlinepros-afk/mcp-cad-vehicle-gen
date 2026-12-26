@@ -601,14 +601,14 @@ pub(crate) fn vent(
         dark,
         &rect(-hw - 0.4 * f, hw + 0.4 * f, -hh - 0.4 * f, hh + 0.4 * f, f),
         &[],
-        (-0.004, 0.0016),
+        (-0.004, 0.0013),
     );
     flat(
         &mut one,
         rim,
         &rect(-hw - f, hw + f, -hh - f, hh + f, 1.4 * f),
         &[rect(-hw, hw, -hh, hh, 0.8 * f)],
-        (0.0008, 0.013),
+        (0.0015, 0.013),
     );
     let pitch = h / slats as f32;
     let deep = (0.92 * pitch).min(0.05);
