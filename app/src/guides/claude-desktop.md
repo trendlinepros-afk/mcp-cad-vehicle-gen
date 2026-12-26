@@ -44,4 +44,4 @@ Only if the button doesn't work. In Claude, go to **Settings**, then **Developer
 {{CLAUDE_CONFIG}}
 ```
 
-*Written from Claude's own help pages on 26 December 2026. Buttons in Claude may have moved since.*
+*Written from Claude's own help pages on 26 December 2026. Not tried in the real app yet: a button may have another name.*
