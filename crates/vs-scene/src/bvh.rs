@@ -202,6 +202,34 @@ impl Bvh {
         best
     }
 
+    /// Every surface a ray from `o` along unit `d` crosses within `tmax`:
+    /// (distance, triangle normal).
+    pub fn hits(&self, o: Vec3, d: Vec3, tmax: f32) -> Vec<(f32, Vec3)> {
+        let mut out = Vec::new();
+        if self.nodes.is_empty() {
+            return out;
+        }
+        let inv = Vec3::new(1.0 / d.x, 1.0 / d.y, 1.0 / d.z);
+        let mut stack = vec![0usize];
+        while let Some(i) = stack.pop() {
+            let n = self.nodes[i];
+            if !Self::hit_box(n.min, n.max, o, inv, tmax) {
+                continue;
+            }
+            if n.count == 0 {
+                stack.extend([n.start as usize, n.start as usize + 1]);
+                continue;
+            }
+            for t in &self.tris[n.start as usize..(n.start + n.count) as usize] {
+                if Self::hit_tri(t, o, d, tmax) {
+                    let m = (t[1] - t[0]).cross(t[2] - t[0]).normalize_or_zero();
+                    out.push(((t[0] - o).dot(m) / d.dot(m), m));
+                }
+            }
+        }
+        out
+    }
+
     /// Does a ray from `o` along unit `d` hit anything closer than `tmax`?
     pub fn occluded(&self, o: Vec3, d: Vec3, tmax: f32) -> bool {
         if self.nodes.is_empty() {

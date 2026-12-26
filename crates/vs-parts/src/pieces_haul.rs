@@ -12,7 +12,7 @@ use crate::kit::*;
 
 /// Reference of the pieces in this module, for Claude.
 pub const DOC: &str = r#"RUNNING GEAR (large ready-made details; metres, defaults in (); x forward, y left, z up; ask for their anchors by kind).
-- leaf_axle: a whole axle on leaf springs: beam, brakes, spring packs with rebound clips, U-bolts, front hangers with eye bolts, rear hangers on shackles. Origin = middle of the axle line; the wheels are your own parts at hub_l/hub_r (tyre details turn about Y). style trailer (round tube beam) | steer (forged I beam dropped in the middle, with a tie rod) | drive (banjo housing with a differential and a pinion flange to the front). track (1.86, hub face to hub face), spring_spacing (1.5, spring centre to spring centre = the frame rails' centres), spring_length (0.66 eye to eye), leaves (5), leaf_width (0.05), leaf_thickness (0.008), arch (0.07, eyes above the pack), frame_z (0.31: underside of the frame rail above the axle line; hangers end there, press the rail 2 mm into them), beam (0.076 tube diameter or beam height), drum (0.3 brake drum diameter; 0 = none), shocks (false). Tandem: two of them, spacing = tyre diameter + 0.05 or more. Trucks: spring_length 1.3, leaves 9, leaf_width 0.09, leaf_thickness 0.013, arch 0.11, beam 0.13, drum 0.42, frame_z 0.46. Roles beam (cast iron or black), spring (dark steel), hanger, bolt, drum. Anchors: hub_l/r (wheel mounting faces), hanger_front_l/r, hanger_rear_l/r (their tops), pinion (drive).
+- leaf_axle: a whole axle on leaf springs: beam, brakes, spring packs with rebound clips, U-bolts, front hangers with eye bolts, rear hangers on shackles. Origin = middle of the axle line; the wheels are your own parts at hub_l/hub_r (tyre details turn about Y). style trailer (round tube beam) | steer (forged I beam dropped in the middle, with a tie rod) | drive (banjo housing with a differential and a pinion flange to the front). track (1.86, hub face to hub face), spring_spacing (1.5, spring centre to spring centre = the frame rails' centres), spring_length (0.66 eye to eye), leaves (5), leaf_width (0.05), leaf_thickness (0.008), arch (0.07, eyes above the pack), underslung (false; true: the pack hangs under the beam, on low trailers and trucks: frame_z can be about 0.2 less), frame_z (0.31: underside of the frame rail above the axle line; hangers end there, press the rail 2 mm into them), beam (0.076 tube diameter or beam height), drum (0.3 brake drum diameter; 0 = none), shocks (false). Tandem: two of them, spacing = tyre diameter + 0.05 or more. Trucks: spring_length 1.3, leaves 9, leaf_width 0.09, leaf_thickness 0.013, arch 0.11, beam 0.13, drum 0.42, frame_z 0.46. Roles beam (cast iron or black), spring (dark steel), hanger, bolt, drum. Anchors: hub_l/r (wheel mounting faces), hanger_front_l/r, hanger_rear_l/r (their tops), pinion (drive).
 - trailer_coupler: the front of a trailer. Origin = the front end of the tongue, in the middle of its height, +X forward. ball (0.0508), length (0.34 tongue end to ball centre), tongue [w,h] (0.09,0.1: outside of the tongue's tip, the coupler's channel goes over it), chains (true: two safety chains with hooks from under the tongue, hung back to the coupler), chain_length (0.75), breakaway (true: switch with its cable and pull pin), plug (true: 7-pin plug on a slack cable), jack (true), jack_x (-0.32, behind the origin), jack_drop (0.45: the foot below the origin; the ground when it stands on it), jack_height (0.48 top above the origin), jack_plate [length,width] (0.2,0.32: the A-frame plate the jack is bolted to; it must bridge the A-frame's beams, whose top is at tongue h/2). Roles body, latch (bright steel), chain, bolt, jack (galvanised), grip (black), cable. Anchors: ball_centre, jack_foot, tongue."#;
 
 #[derive(
@@ -41,6 +41,7 @@ pub struct LeafAxle {
     pub beam: f64,
     pub drum: f64,
     pub shocks: bool,
+    pub underslung: bool,
 }
 
 impl Default for LeafAxle {
@@ -58,6 +59,7 @@ impl Default for LeafAxle {
             beam: 0.076,
             drum: 0.3,
             shocks: false,
+            underslung: false,
         }
     }
 }
@@ -84,7 +86,11 @@ impl LeafAxle {
         let b = 0.5 * self.beam as f32;
         let n = self.leaves;
         let seat = b + 1.4 * t;
-        let z0 = seat + (n as f32 - 0.5) * t;
+        let z0 = if self.underslung {
+            -seat - 0.5 * t
+        } else {
+            seat + (n as f32 - 0.5) * t
+        };
         let re = 1.7 * t + 0.004;
         let h = 0.5 * self.spring_length as f32;
         let eye = z0 + self.arch as f32 + re - 0.5 * t;
@@ -288,42 +294,89 @@ pub(crate) fn leaf_axle(a: &LeafAxle, o: &mut Out) {
             }
         }
         // Axle seat, spring plate over the pack, U-bolts and their nuts.
-        let pl = (0.55 * l.w + 0.03).max(0.05);
+        // The beam's own half length and top where the U-bolts go over it.
+        let (bx, bt) = match a.style {
+            AxleStyle::Steer => (0.55 * b, 0.64 * b),
+            _ => (b, b),
+        };
+        let xu = bx + 0.48 * bpd;
+        let mut pl = (0.55 * l.w + 0.03).max(0.05);
+        if a.underslung {
+            pl = pl.max(xu + 1.3 * bpd);
+        }
         let pw = 0.5 * l.w + 3.2 * bpd;
         let bottom = l.z0 - (l.n as f32 - 0.5) * l.t;
-        o_block(
-            o,
-            "beam",
-            (-pl, pl),
-            (l.ys - pw, l.ys + pw),
-            (0.62 * b, bottom + 0.0006),
-        );
-        let z1 = l.z0 + 0.5 * l.t;
-        o_block(
-            o,
-            "hanger",
-            (-pl, pl),
-            (y.0 + 0.002, y.1 - 0.002),
-            (z1 - 0.0004, z1 + 1.1 * bpd),
-        );
-        for x in [-pl + 1.2 * bpd, pl - 1.2 * bpd] {
-            let yo = 0.5 * l.w + 0.62 * bpd;
-            let zt = z1 + 1.1 * bpd + 0.5 * bpd - 0.001;
-            let ends = 0.62 * b + 0.3 * (bottom - 0.62 * b);
-            rod(
+        if a.underslung {
+            // Pack under the beam: seat between them, plate below, the
+            // U-bolts over the beam.
+            let z1 = l.z0 + 0.5 * l.t;
+            o_block(
                 o,
-                "bolt",
-                &[
-                    v3(x, l.ys - yo, ends),
-                    v3(x, l.ys - yo, zt),
-                    v3(x, l.ys + yo, zt),
-                    v3(x, l.ys + yo, ends),
-                ],
-                0.5 * bpd,
-                1.3 * bpd,
+                "beam",
+                (-0.8 * bx, 0.8 * bx),
+                (l.ys - 0.5 * l.w - 0.002, l.ys + 0.5 * l.w + 0.002),
+                (z1 - 0.0004, -0.5 * b),
+            );
+            o_block(
+                o,
+                "hanger",
+                (-pl, pl),
+                (l.ys - pw, l.ys + pw),
+                (bottom - 1.1 * bpd, bottom + 0.0004),
             );
             for s in [-1.0f32, 1.0] {
-                bolt(o, "bolt", v3(x, l.ys + s * yo, 0.62 * b), -Vec3::Z, bpd);
+                let y = l.ys + s * (0.5 * l.w + 0.62 * bpd);
+                rod(
+                    o,
+                    "bolt",
+                    &[
+                        v3(-xu, y, bottom - 0.6 * bpd),
+                        v3(-xu, y, bt + 0.48 * bpd),
+                        v3(xu, y, bt + 0.48 * bpd),
+                        v3(xu, y, bottom - 0.6 * bpd),
+                    ],
+                    0.5 * bpd,
+                    0.95 * xu,
+                );
+                for x in [-xu, xu] {
+                    bolt(o, "bolt", v3(x, y, bottom - 1.1 * bpd), -Vec3::Z, bpd);
+                }
+            }
+        } else {
+            o_block(
+                o,
+                "beam",
+                (-pl, pl),
+                (l.ys - pw, l.ys + pw),
+                (0.62 * b, bottom + 0.0006),
+            );
+            let z1 = l.z0 + 0.5 * l.t;
+            o_block(
+                o,
+                "hanger",
+                (-pl, pl),
+                (y.0 + 0.002, y.1 - 0.002),
+                (z1 - 0.0004, z1 + 1.1 * bpd),
+            );
+            for x in [-pl + 1.2 * bpd, pl - 1.2 * bpd] {
+                let yo = 0.5 * l.w + 0.62 * bpd;
+                let zt = z1 + 1.1 * bpd + 0.5 * bpd - 0.001;
+                let ends = 0.62 * b + 0.3 * (bottom - 0.62 * b);
+                rod(
+                    o,
+                    "bolt",
+                    &[
+                        v3(x, l.ys - yo, ends),
+                        v3(x, l.ys - yo, zt),
+                        v3(x, l.ys + yo, zt),
+                        v3(x, l.ys + yo, ends),
+                    ],
+                    0.5 * bpd,
+                    1.3 * bpd,
+                );
+                for s in [-1.0f32, 1.0] {
+                    bolt(o, "bolt", v3(x, l.ys + s * yo, 0.62 * b), -Vec3::Z, bpd);
+                }
             }
         }
         // Front hanger: two cheeks from the frame down past the eye, a
@@ -388,7 +441,12 @@ pub(crate) fn leaf_axle(a: &LeafAxle, o: &mut Out) {
         );
         if a.shocks {
             // Leaning in from the axle's seat to the frame.
-            let foot = v3(-pl - 0.35 * b, l.ys - pw + 0.01, 0.45 * b);
+            let zf = if a.underslung {
+                bottom - 0.4 * bpd
+            } else {
+                0.62 * b
+            };
+            let foot = v3(-pl - 0.35 * b, l.ys - pw + 0.01, zf - 0.17 * b);
             let head = v3(-pl - 0.35 * b - 0.05, l.ys - pw - 0.02, fz - 0.03);
             let d = head - foot;
             let len = d.length();
@@ -416,7 +474,7 @@ pub(crate) fn leaf_axle(a: &LeafAxle, o: &mut Out) {
                 "hanger",
                 (foot.x - 0.03, -pl + 0.002),
                 (foot.y - 0.02, foot.y + 0.02),
-                (0.62 * b - 0.02, 0.62 * b + 0.012),
+                (zf - 0.02, zf + 0.012),
             );
             o_block(
                 o,

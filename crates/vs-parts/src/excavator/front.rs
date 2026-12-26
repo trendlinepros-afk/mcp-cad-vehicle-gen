@@ -656,15 +656,16 @@ pub(crate) fn build<K: Kernel>(
         let n = (d[0] * d[0] + d[1] * d[1]).sqrt();
         [(d[0] / n) as f32, 0.0, (d[1] / n) as f32]
     };
-    // Swing deck → start of each boom line, looping over the boom foot.
+    // Hood front, behind the boom → start of each boom line, looping over
+    // the boom foot and the plates beside it.
     for (i, &y) in line_ys.iter().enumerate() {
         hose(
             &mut ctx.hoses,
             format!("boom_foot_{i}"),
             Anchor {
                 node: swing,
-                point: f32s([foot[0] - 0.45 * s, foot[1] + y * 1.15, l.deck_h + 0.05]),
-                dir: up,
+                point: f32s([l.x_eng - 0.004, foot[1] + y, l.deck_h + 0.8 * s]),
+                dir: [0.6, 0.0, 0.8],
             },
             Anchor {
                 node: boom,
@@ -686,7 +687,7 @@ pub(crate) fn build<K: Kernel>(
                     node: swing,
                     point: f32s([
                         foot[0] + 0.25 * s + 0.15 * s * j as f64,
-                        foot[1] + side * (l.lift_offset - 0.12 * s),
+                        foot[1] + side * (l.lift_offset + 0.03 * s),
                         l.deck_h + 0.02,
                     ]),
                     dir: up,
@@ -723,12 +724,19 @@ pub(crate) fn build<K: Kernel>(
             Anchor {
                 node: boom,
                 point: f32s([line_pts[2][0], y, line_pts[2][1]]),
-                dir: fwd,
+                // (Lifting off the plate, which falls away more slowly.)
+                dir: glam::Vec3::new(fwd[0] - 0.5 * fwd[2], 0.0, fwd[2] + 0.5 * fwd[0])
+                    .normalize()
+                    .to_array(),
             },
             port.clone(),
             hr,
             HOSE,
         );
+        if let Some(h) = ctx.hoses.last_mut() {
+            // Long enough to pass round the nose with the stick curled.
+            h.length = (2.3 * s) as f32;
+        }
     }
     Ok(())
 }

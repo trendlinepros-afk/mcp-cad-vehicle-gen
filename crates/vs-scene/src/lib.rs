@@ -263,6 +263,10 @@ pub struct Hose {
     pub a: Anchor,
     pub b: Anchor,
     pub radius: f32,
+    /// Its own length (m): the slack loops out as the ends come together.
+    /// 0: grows and shrinks with the gap.
+    #[serde(default)]
+    pub length: f32,
     pub material: usize,
 }
 
@@ -729,18 +733,35 @@ impl Scene {
         let (p3, d3) = end(&hose.b);
         // Hoses leave their fittings straight, then curve: a cubic whose
         // handles grow with the gap so long runs sag smoothly.
-        let k = (p3 - p0).length() * 0.4 + 0.05;
-        let (p1, p2) = (p0 + d0 * k, p3 + d3 * k);
-        (0..=segments)
-            .map(|i| {
-                let t = i as f32 / segments as f32;
-                let u = 1.0 - t;
-                p0 * (u * u * u)
-                    + p1 * (3.0 * u * u * t)
-                    + p2 * (3.0 * u * t * t)
-                    + p3 * (t * t * t)
-            })
-            .collect()
+        let curve = |k: f32, segments: usize| -> Vec<Vec3> {
+            let (p1, p2) = (p0 + d0 * k, p3 + d3 * k);
+            (0..=segments)
+                .map(|i| {
+                    let t = i as f32 / segments as f32;
+                    let u = 1.0 - t;
+                    p0 * (u * u * u)
+                        + p1 * (3.0 * u * u * t)
+                        + p2 * (3.0 * u * t * t)
+                        + p3 * (t * t * t)
+                })
+                .collect()
+        };
+        let mut k = (p3 - p0).length() * 0.4 + 0.05;
+        if hose.length > 0.0 {
+            // The handles that give the curve the hose's length.
+            let long =
+                |k: f32| -> f32 { curve(k, 24).windows(2).map(|w| w[0].distance(w[1])).sum() };
+            let (mut lo, mut hi) = (0.03 * hose.length, 1.5 * hose.length);
+            for _ in 0..18 {
+                k = 0.5 * (lo + hi);
+                if long(k) < hose.length {
+                    lo = k;
+                } else {
+                    hi = k;
+                }
+            }
+        }
+        curve(k, segments)
     }
 
     /// Tube meshes (world space) for every hose at the given transforms.

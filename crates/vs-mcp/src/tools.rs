@@ -1063,7 +1063,22 @@ impl Server {
             }
             "set_custom_machine" => {
                 let mut p = self.project(args)?;
-                let m: CustomMachine = parse_at(&args["machine"], "machine")?;
+                // Sent as {machine: {machine: {..}}} or with the whole call
+                // inside: take the machine out.
+                let mut raw = &args["machine"];
+                while raw["parts"].is_null() && raw["machine"].is_object() {
+                    raw = &raw["machine"];
+                }
+                let m: CustomMachine = parse_at(raw, "machine")?;
+                if m.parts.is_empty() {
+                    let keys: Vec<&String> = raw
+                        .as_object()
+                        .map(|o| o.keys().collect())
+                        .unwrap_or_default();
+                    return Err(format!(
+                        "machine.parts is missing or empty, so nothing was saved. machine must be {{materials: [...], parts: [...], tracks?, cylinders?, hoses?}}; it has {keys:?}"
+                    ));
+                }
                 Self::check_branding(
                     &p,
                     m.parts
@@ -2781,9 +2796,9 @@ cylinders: [{name, from, from_point, to, to_point, radius, barrel_material, rod_
 rod on pins between two parts, staying on both pins as the Y-axis hinges between them move (booms, sticks, buckets, loader \
 arms, dump bodies). Model the lugs the pins pass through. A cylinder opens to less than twice its closed length; \
 trunnion: 0.1-0.7 holds the barrel by pins on its sides that far from its closed end (dozer lift cylinders). \
-hoses: [{name, from, to, diameter, material, fitting_material?}]: flexible hoses across joints, bending with the machine; an end is \
+hoses: [{name, from, to, diameter, material, fitting_material?, length?}]: flexible hoses across joints, bending with the machine; an end is \
 {part, point, dir} (dir = the way the hose leaves its fitting there) or {cylinder, port: base | head}. A hose hangs as a loop from both \
-dirs and may pass through nothing at any joint angle. Game packs have no bending hoses: they are left out there; lines along one part \
+dirs (length: the real hose's, a little over the longest gap between its ends; its slack loops out as they come together) and may pass through nothing at any joint angle. Game packs have no bending hoses: they are left out there; lines along one part \
 are `hose` or `hose_run` details, which are kept. \
 A part with no hinge of its own that must move with a linkage takes `follow` in place of a hinge (bucket links: see the \
 pieces' notes under bucket_link). \

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type Check, type McpInfo } from "./api";
 import { Copyable, Markdown } from "./Markdown";
+import { FirstSteps } from "./FirstSteps";
 import { ReportProblem } from "./Report";
 import { graphics, type Graphics } from "./gpu";
 import claudeGuide from "./guides/claude-desktop.md?raw";
@@ -187,6 +188,13 @@ export function Settings() {
       </section>
 
       <section className="panel">
+        <details>
+          <summary>First steps</summary>
+          <FirstSteps />
+        </details>
+      </section>
+
+      <section className="panel">
         <h3>Report a problem</h3>
         <ReportProblem />
       </section>
@@ -196,6 +204,11 @@ export function Settings() {
         <p className="muted small">
           Vehicle Studio is a beta: things can break or change. Your machines are plain folders on this PC, and the app never
           deletes one by itself. Keep a copy of any you care about.
+        </p>
+        <p className="muted small">
+          Uninstalling (Windows Settings, Apps) leaves your machines in Documents. Tick "Delete the application data" there to
+          remove the app's settings and a saved API key too. An extension added to Claude is removed in Claude: Settings,
+          Extensions.
         </p>
         <p className="muted small">
           It sends no usage data. It goes online only to ask GitHub for a newer version, and for things you ask for: pictures from
