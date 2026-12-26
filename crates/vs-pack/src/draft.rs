@@ -7,18 +7,38 @@ use std::collections::BTreeMap;
 use glam::Vec3;
 use serde_json::json;
 use vs_parts::custom::CustomMachine;
+use vs_parts::generators::Detail;
 use vs_scene::Scene;
 
-use crate::spec::{id_ok, node_name, Body, Cylinder, GameSpec, Kind, Lamp, Motor, Seat, Wheel};
+use crate::spec::{
+    id_ok, node_name, Body, Cylinder, GameSpec, Kind, Lamp, Motor, Place, Seat, Wheel,
+};
 
 /// What the research found, where it helps.
 #[derive(Debug, Clone, Default)]
 pub struct Known {
+    /// Empty, for a truck or a trailer.
     pub operating_weight_t: Option<f64>,
     pub engine_kw: Option<f64>,
     pub fuel_l: Option<f64>,
     /// The machine class ("excavator", "dump_truck", "trailer"...).
     pub class: String,
+}
+
+/// Area of a node's surfaces (m²) and their middle, in the node's frame.
+/// Vehicles are built of plate: area says more about where the weight is
+/// than the space a hollow part takes up.
+fn area(scene: &Scene, node: usize) -> (f64, Vec3) {
+    let (mut sum, mut mid) = (0.0f64, Vec3::ZERO);
+    for s in &scene.nodes[node].surfaces {
+        for t in s.mesh.indices.chunks_exact(3) {
+            let [a, b, c] = [0, 1, 2].map(|k| Vec3::from(s.mesh.positions[t[k] as usize]));
+            let w = (b - a).cross(c - a).length() * 0.5;
+            sum += w as f64;
+            mid += (a + b + c) / 3.0 * w;
+        }
+    }
+    (sum, mid / (sum as f32).max(1e-9))
 }
 
 /// Volume of a node's closed shells (m³).
@@ -144,7 +164,83 @@ pub fn draft(
         }
         body_of.push(b);
     }
-    let total: f64 = masses.values().sum();
+    let world = scene.world_transforms(&scene.default_pose());
+    let detail = |f: &dyn Fn(&Detail) -> bool| -> Option<(usize, usize)> {
+        m.parts
+            .iter()
+            .enumerate()
+            .find_map(|(i, p)| p.details.iter().position(|d| f(&d.kind)).map(|k| (i, k)))
+    };
+    // Where a point of a detail (in its own frame) is on the machine.
+    let detail_at = |i: usize, k: usize, p: Vec3| -> Option<Vec3> {
+        let d = &m.parts[i].details[k];
+        let at = Vec3::new(
+            d.position[0] as f32,
+            d.position[1] as f32,
+            d.position[2] as f32,
+        );
+        let q = vs_parts::custom::euler_quat(d.rotation_deg) * p + at;
+        Some(world[node(&m.parts[i].name)?].transform_point3(q))
+    };
+    // A dump body and its tailgate, from the ready-made pieces.
+    let bed = detail(&|d| matches!(d, Detail::DumpBody(_)));
+    let gate = detail(&|d| matches!(d, Detail::Tailgate(_)));
+    if let (Some((bi, _)), Some((gi, _))) = (bed, gate) {
+        // The game hangs a tailgate itself: a drawn body, no mass.
+        if body_of[gi] != body_of[bi] && m.parts[gi].hinge.is_some() {
+            masses.remove(&body_of[gi]);
+            spec.bodies.insert(
+                body_of[gi].clone(),
+                Body {
+                    mass_kg: None,
+                    parts: vec![m.parts[gi].name.clone()],
+                    drawn: true,
+                },
+            );
+        }
+    }
+    let mut total: f64 = masses.values().sum();
+    // A truck or a trailer is hollow: hood, cab and tanks take up far more
+    // room than they weigh. Its empty weight goes by its footprint, the
+    // tipping body's by its plates; the chassis has the rest.
+    let truck = kind == Kind::Wheeled && class.contains("truck");
+    if truck || kind == Kind::Trailer {
+        let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+        for (n, w) in world.iter().enumerate() {
+            for q in scene.nodes[n]
+                .surfaces
+                .iter()
+                .flat_map(|s| &s.mesh.positions)
+            {
+                let q = w.transform_point3(Vec3::from(*q));
+                lo = lo.min(q);
+                hi = hi.max(q);
+            }
+        }
+        let foot = ((hi.x - lo.x) * (hi.y - lo.y)).max(1.0) as f64;
+        let empty = known
+            .operating_weight_t
+            .map(|t| t * 1000.0)
+            .unwrap_or(foot * if truck { 390.0 } else { 135.0 });
+        let mut rest = empty;
+        for (i, p) in m.parts.iter().enumerate() {
+            let b = &body_of[i];
+            if b == "Chassis" || !masses.contains_key(b) || node_name(&p.name) != *b {
+                continue;
+            }
+            // Both faces of a 6 mm mean plate.
+            let plates: f64 = (0..m.parts.len())
+                .filter(|&k| body_of[k] == *b)
+                .filter_map(|k| node(&m.parts[k].name))
+                .map(|n| area(scene, n).0 * 0.5 * 0.006 * 7850.0)
+                .sum();
+            let kg = plates.min(0.45 * empty);
+            masses.insert(b.clone(), kg);
+            rest -= kg;
+        }
+        masses.insert("Chassis".into(), rest.max(0.3 * empty));
+        total = masses.values().sum();
+    }
     let scale = match known.operating_weight_t {
         Some(t) if total > 0.0 => t * 1000.0 / total,
         _ => 1.0,
@@ -164,19 +260,72 @@ pub fn draft(
         );
         est.push(format!("bodies.{b}.mass_kg"));
     }
-    // Centre of mass: the bodies' middles, by mass.
+    // Centre of mass: the middles of the bodies' plates, by mass.
     let mut com = Vec3::ZERO;
     let mut sum = 0.0;
-    let world = scene.world_transforms(&scene.default_pose());
-    for (i, p) in m.parts.iter().enumerate() {
-        if let (Some(n), Some(kg)) = (node(&p.name), masses.get(&body_of[i])) {
-            let c = world[n].transform_point3(Vec3::ZERO);
-            com += c * (*kg as f32);
+    for (b, kg) in &masses {
+        let (mut a, mut c) = (0.0f64, Vec3::ZERO);
+        for (i, p) in m
+            .parts
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| body_of[*i] == *b)
+        {
+            if let Some(n) = node(&p.name).filter(|_| !wheel_parts.iter().any(|w| w.name == p.name))
+            {
+                let (w, mid) = area(scene, n);
+                c += world[n].transform_point3(mid) * w as f32;
+                a += w;
+            }
+            let _ = i;
+        }
+        if a > 0.0 {
+            com += c / a as f32 * *kg as f32;
             sum += *kg;
         }
     }
+    let wheel_at: Vec<Vec3> = wheel_parts
+        .iter()
+        .filter_map(|p| Some(world[node(&p.name)?].transform_point3(Vec3::ZERO)))
+        .collect();
+    let axles = (
+        wheel_at.iter().map(|c| c.x).fold(f32::MAX, f32::min),
+        wheel_at.iter().map(|c| c.x).fold(f32::MIN, f32::max),
+    );
+    // The middle of the axles is where a trailer balances.
+    let axle_mid = 0.5 * (axles.0 + axles.1);
+    // A trailer's ball: at its foremost point, in the coupler there.
+    let ball = (kind == Kind::Trailer)
+        .then(|| {
+            let mut best: Option<Vec3> = None;
+            for (n, w) in world.iter().enumerate() {
+                for q in scene.nodes[n]
+                    .surfaces
+                    .iter()
+                    .flat_map(|s| &s.mesh.positions)
+                {
+                    let q = w.transform_point3(Vec3::from(*q));
+                    if best.is_none_or(|b| q.x > b.x) {
+                        best = Some(q);
+                    }
+                }
+            }
+            best.map(|b| Vec3::new(b.x - 0.06, 0.0, b.z))
+        })
+        .flatten();
     if sum > 0.0 {
-        let c = com / sum as f32;
+        let mut c = com / sum as f32;
+        if truck && axles.1 - axles.0 > 1.0 {
+            // An empty truck stands about evenly on its two ends, the
+            // engine low between the front wheels.
+            c.x = axle_mid;
+            c.y = 0.0;
+            c.z = c.z.min(wheel_at[0].z + 0.45);
+        } else if let (Some(b), false) = (ball, wheel_at.is_empty()) {
+            // About an eighth of the weight on the tongue.
+            c.x = axle_mid + 0.125 * (b.x - axle_mid);
+            c.y = 0.0;
+        }
         spec.com = Some([round(c.x), round(c.y), round(c.z)]);
         est.push("com".into());
     }
@@ -184,7 +333,17 @@ pub fn draft(
     for p in &wheel_parts {
         if let Some(n) = node(&p.name) {
             let c = world[n].transform_point3(Vec3::ZERO);
-            let front = c.x > 0.0;
+            // A trailer's axles are all its rear ones; a machine's front
+            // wheels are those of its foremost axle.
+            let front = kind == Kind::Wheeled && c.x > axles.1 - 0.4 && axles.1 - axles.0 > 0.4;
+            let tyres: Vec<_> = p
+                .details
+                .iter()
+                .filter_map(|d| match &d.kind {
+                    Detail::Tyre(t) => Some(t),
+                    _ => None,
+                })
+                .collect();
             spec.wheels.push(Wheel {
                 part: Some(p.name.clone()),
                 point: None,
@@ -197,9 +356,9 @@ pub fn draft(
                     json!(null)
                 },
                 frame: None,
-                radius: None,
-                width: None,
-                duals: false,
+                radius: tyres.first().map(|t| t.diameter * 0.5),
+                width: tyres.first().map(|t| t.width),
+                duals: tyres.len() == 2,
                 oscillate_deg: None,
             });
         }
@@ -313,6 +472,26 @@ pub fn draft(
                         });
                     }
                 }
+                "hood" => {
+                    for (name, a) in vs_parts::pieces::anchors(d).unwrap_or_default() {
+                        if !matches!(name, "lamp_l" | "lamp_r") {
+                            continue;
+                        }
+                        let at = world[n].transform_point3(Vec3::new(
+                            a[0] as f32,
+                            a[1] as f32,
+                            a[2] as f32,
+                        ));
+                        spec.lamps.push(Lamp {
+                            point: [round(at.x), round(at.y), round(at.z)],
+                            aim: Some([1.0, 0.0, -0.08]),
+                            kind: "head".into(),
+                            group: None,
+                            body: body.clone(),
+                            name: Some(if name == "lamp_l" { "HeadL" } else { "HeadR" }.into()),
+                        });
+                    }
+                }
                 k @ ("work_light" | "beacon") => {
                     lamp_no += 1;
                     spec.lamps.push(Lamp {
@@ -333,6 +512,58 @@ pub fn draft(
                     });
                 }
                 _ => {}
+            }
+        }
+    }
+    // Tail lamps: the outermost red glass each side at the very back.
+    if matches!(kind, Kind::Wheeled | Kind::Trailer) && !spec.lamps.iter().any(|l| l.kind == "tail")
+    {
+        let red = |i: usize| {
+            scene.materials.get(i).is_some_and(|mt| {
+                let c = mt.base_color;
+                mt.finish == vs_scene::Finish::Glass && c[0] > 0.2 && c[1] < 0.1 && c[2] < 0.1
+            })
+        };
+        let mut pts: Vec<(usize, Vec3)> = Vec::new();
+        let mut rear = f32::MAX;
+        for (n, w) in world.iter().enumerate() {
+            for s in &scene.nodes[n].surfaces {
+                for q in &s.mesh.positions {
+                    let q = w.transform_point3(Vec3::from(*q));
+                    rear = rear.min(q.x);
+                    if red(s.material) {
+                        pts.push((n, q));
+                    }
+                }
+            }
+        }
+        for side in [1.0f32, -1.0] {
+            let far = pts
+                .iter()
+                .filter(|(_, q)| q.x < rear + 0.6 && q.y * side > 0.1)
+                .max_by(|a, b| (a.1.y * side).total_cmp(&(b.1.y * side)));
+            if let Some((n, q)) = far {
+                spec.lamps.push(Lamp {
+                    point: [round(q.x - 0.01), round(q.y - side * 0.05), round(q.z)],
+                    aim: Some([-1.0, 0.0, 0.0]),
+                    kind: "tail".into(),
+                    group: None,
+                    body: m
+                        .parts
+                        .iter()
+                        .position(|p| node(&p.name) == Some(*n))
+                        .map(|i| body_of[i].clone())
+                        .filter(|b| b != "Chassis"),
+                    name: Some(if side > 0.0 { "TailL" } else { "TailR" }.into()),
+                });
+                est.push(format!(
+                    "lamps ({})",
+                    if side > 0.0 {
+                        "tail left"
+                    } else {
+                        "tail right"
+                    }
+                ));
             }
         }
     }
@@ -372,12 +603,16 @@ pub fn draft(
         ]
         .iter()
         .find(|w| n.contains(*w))
-        .map(|w| match *w {
+        .copied()
+        .map(|w| match w {
             "arm" => "stick",
             "thumb" => "aux1",
             w => w,
         })
         .unwrap_or("aux1");
+        // Whatever it is called, the cylinder under a dump body tips it.
+        let tips = bed.is_some_and(|(i, _)| c.from == m.parts[i].name || c.to == m.parts[i].name);
+        let lever = if tips { "tip" } else { lever };
         spec.cylinders.insert(
             c.name.clone(),
             Cylinder {
@@ -393,9 +628,18 @@ pub fn draft(
     // Hydraulics, sized by weight.
     let kg = total.max(500.0) * scale;
     if !m.cylinders.is_empty() || swing_body.is_some() {
-        spec.system_pressure = Some(25_000_000.0);
-        // About 25 L/min for each tonne (a 3.5 t excavator pumps about 90).
-        spec.pump_flow = Some(((0.0003 + kg / 1000.0 * 0.00035) * 1e5).round() / 1e5);
+        let (pressure, flow) = if kind == Kind::Trailer {
+            // A 12 V pump in the tongue box: up in about half a minute.
+            (19_000_000.0, 0.00025)
+        } else if truck {
+            // A gear pump on the gearbox.
+            (16_000_000.0, 0.0012)
+        } else {
+            // About 25 L/min for each tonne (a 3.5 t excavator pumps about 90).
+            (25_000_000.0, 0.0003 + kg / 1000.0 * 0.00035)
+        };
+        spec.system_pressure = Some(pressure);
+        spec.pump_flow = Some((flow * 1e5).round() / 1e5);
         est.extend(["system_pressure".into(), "pump_flow".into()]);
     }
     if let Some(b) = swing_body {
@@ -429,8 +673,89 @@ pub fn draft(
         );
         est.push("machine.engine".into());
     }
+    if truck {
+        spec.machine = crate::numbers::truck(kg, known.engine_kw);
+        est.push("machine".into());
+    } else if kind == Kind::Trailer {
+        spec.machine = crate::numbers::trailer(kg);
+        est.push("machine".into());
+    }
+    // The dump body as the game fills and tips it.
+    if let Some((bi, k)) = bed {
+        if let Detail::DumpBody(d) = &m.parts[bi].details[k].kind {
+            let floor = d.sill + 0.012 + d.floor_rake_deg.to_radians().tan() * d.length;
+            let tail = Vec3::new(-(d.length as f32), 0.0, floor as f32);
+            if let (Some(at), Some(h)) = (detail_at(bi, k, tail), &m.parts[bi].hinge) {
+                let body = body_of[bi].clone();
+                spec.places.insert(
+                    "BED_Floor".into(),
+                    Place {
+                        point: [round(at.x), round(at.y), round(at.z)],
+                        body: Some(body.clone()),
+                    },
+                );
+                let max = h
+                    .max_deg
+                    .abs()
+                    .max(h.min_deg.abs())
+                    .clamp(5.0, 60.0)
+                    .round();
+                let mut v = json!({
+                    "node": "BED_Floor", "body": body, "length": r3(d.length), "width": r3(d.width - 0.024),
+                    "height": r3(d.height), "tail_lip": 0.05,
+                    "tip": { "pin": format!("PIN_{body}"), "lever": "tip", "max_deg": max, "tail_open_deg": 6, "control": "hold" }
+                });
+                if let Some((gi, _)) =
+                    gate.filter(|g| spec.bodies.get(&body_of[g.0]).is_some_and(|b| b.drawn))
+                {
+                    v["tailgate"] = json!({ "body": body_of[gi], "max_deg": 100, "swing": "free", "locked": false });
+                }
+                spec.sheet.insert("bed".into(), v);
+                est.push("sheet.bed".into());
+            }
+        }
+    }
+    if let Some(b) = ball {
+        spec.places.insert(
+            "HITCH_Ball".into(),
+            Place {
+                point: [round(b.x), 0.0, round(b.z)],
+                body: None,
+            },
+        );
+        let mut hitch = json!({ "node": "HITCH_Ball", "type": "ball" });
+        // The jack: a part named for it, its leg's top 0.9 m up at most.
+        let jack = m
+            .parts
+            .iter()
+            .find(|p| has(p, &["jack"]))
+            .and_then(|p| node(&p.name));
+        if let Some(n) = jack {
+            let mut top = Vec3::splat(f32::MIN);
+            for q in scene.nodes[n]
+                .surfaces
+                .iter()
+                .flat_map(|s| &s.mesh.positions)
+            {
+                top = top.max(world[n].transform_point3(Vec3::from(*q)));
+            }
+            let c = world[n].transform_point3(area(scene, n).1);
+            let z = top.z.min(0.9);
+            spec.places.insert(
+                "JACK_Side".into(),
+                Place {
+                    point: [round(c.x), round(c.y), round(z)],
+                    body: None,
+                },
+            );
+            hitch["jack"] = json!("JACK_Side");
+            hitch["jack_m"] = json!(round(z));
+        }
+        spec.sheet.insert("hitch".into(), hitch);
+        est.push("sheet.hitch (check the ball's place in the coupler)".into());
+    }
     // Spec numbers known from the research.
-    if let Some(kw) = known.engine_kw {
+    if let Some(kw) = known.engine_kw.filter(|_| !truck) {
         let mut engine = serde_json::Map::new();
         engine.insert(
             if kind == Kind::Tracked {
@@ -479,4 +804,8 @@ pub fn draft(
 
 fn round(v: f32) -> f64 {
     ((v as f64) * 1000.0).round() / 1000.0
+}
+
+fn r3(v: f64) -> f64 {
+    (v * 1000.0).round() / 1000.0
 }

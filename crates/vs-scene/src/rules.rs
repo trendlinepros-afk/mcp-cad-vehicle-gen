@@ -15,7 +15,7 @@
 //!    nothing floats, no light without a bracket, no door without a hinge
 //!    that reaches the frame.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use glam::{Mat4, Vec3};
 use serde::{Deserialize, Serialize};
@@ -965,15 +965,21 @@ pub fn check_attachment(scene: &Scene, opts: &Options) -> Vec<Violation> {
             uf[r1] = r2;
         }
     }
-    // The machine is the biggest connected group; the rest float.
-    let mut size: HashMap<usize, usize> = HashMap::new();
-    for i in 0..np {
-        let r = find(&mut uf, i);
-        *size.entry(r).or_insert(0) += pieces[i].tris.len();
+    // The machine is the group that joins the most parts (between equals,
+    // the one with most of the first part, the frame); the rest float. Not
+    // the one with most triangles: one loose tyre can have more than a
+    // plain frame with its axles.
+    let first = pieces.iter().map(|p| p.node).min().unwrap_or(0);
+    let mut size: HashMap<usize, (HashSet<usize>, usize, usize)> = HashMap::new();
+    for (i, p) in pieces.iter().enumerate() {
+        let g = size.entry(find(&mut uf, i)).or_default();
+        g.0.insert(p.node);
+        g.1 += if p.node == first { p.tris.len() } else { 0 };
+        g.2 += p.tris.len();
     }
     let main = size
         .iter()
-        .max_by_key(|(_, s)| **s)
+        .max_by_key(|(r, g)| (g.0.len(), g.1, g.2, **r))
         .map(|(r, _)| *r)
         .unwrap_or(0);
     if std::env::var("VS_RULES_DEBUG").is_ok() {
@@ -993,7 +999,7 @@ pub fn check_attachment(scene: &Scene, opts: &Options) -> Vec<Violation> {
         for (r, g) in &groups {
             eprintln!(
                 "group {} tris: {:?} box {:.3?}..{:.3?}",
-                size[r],
+                size[r].2,
                 &g.0[..g.0.len().min(6)],
                 g.1,
                 g.2
@@ -1017,7 +1023,7 @@ pub fn check_attachment(scene: &Scene, opts: &Options) -> Vec<Violation> {
             for v in p.verts.iter().step_by(step) {
                 for tri in &q.tris {
                     let dd = point_triangle(*v, tri[0], tri[1], tri[2]);
-                    if best.is_none_or(|b| dd < b.0) {
+                    if dd.is_finite() && best.is_none_or(|b| dd < b.0) {
                         best = Some((dd, q.node));
                     }
                 }
@@ -1110,10 +1116,12 @@ pub fn check_within_parts(scene: &Scene, opts: &Options) -> Vec<Violation> {
                 })
                 .collect();
             for t in s.mesh.indices.chunks_exact(3) {
-                tri_mat.push((
-                    [ids[t[0] as usize], ids[t[1] as usize], ids[t[2] as usize]],
-                    s.material,
-                ));
+                let t = [ids[t[0] as usize], ids[t[1] as usize], ids[t[2] as usize]];
+                // A strip of no width would put four triangles on its edge
+                // and tear the shell apart there.
+                if t[0] != t[1] && t[1] != t[2] && t[2] != t[0] {
+                    tri_mat.push((t, s.material));
+                }
             }
         }
         if tri_mat.len() < 2 {
@@ -1722,6 +1730,27 @@ mod tests {
         let m = &v[0].message;
         assert!(m.contains("200x200x200 mm piece"), "{m}");
         assert!(m.contains("250.0 mm from `on_top`"), "{m}");
+    }
+
+    /// A loose wheel has far more triangles than the plain frame it belongs
+    /// to: the wheel floats, not the frame and its axles.
+    #[test]
+    fn a_loose_wheel_is_what_floats() {
+        let mut wheel = cube([2.0, 0.0, 0.0], 0.3);
+        // The same surface in many more triangles, one of them without area.
+        for _ in 0..20 {
+            wheel.indices.extend(cube([0.0; 3], 1.0).indices);
+        }
+        wheel.indices.extend([0, 0, 1]);
+        let s = scene(vec![
+            ("frame", None, Joint::Fixed, cube([0.0, 0.0, 0.0], 0.5)),
+            ("axle", Some(0), Joint::Fixed, cube([0.0, 0.0, 0.6], 0.2)),
+            ("wheel", Some(1), Joint::Fixed, wheel),
+        ]);
+        let v = check_attachment(&s, &Options::default());
+        assert_eq!(v.len(), 1, "{v:?}");
+        assert_eq!(v[0].part, "wheel");
+        assert!(!v[0].message.contains("NaN"), "{}", v[0].message);
     }
 
     #[test]
