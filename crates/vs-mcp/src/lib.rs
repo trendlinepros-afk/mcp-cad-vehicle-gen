@@ -77,6 +77,133 @@ mod tests {
         .unwrap()
     }
 
+    fn tool(server: &mut tools::Server, name: &str, args: Value) -> (bool, String) {
+        let r = call(
+            server,
+            9,
+            "tools/call",
+            json!({ "name": name, "arguments": args }),
+        );
+        (
+            r["isError"] != json!(true),
+            r["content"][0]["text"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string(),
+        )
+    }
+
+    #[test]
+    fn projects_stay_inside_the_projects_folder_and_delete_moves_aside() {
+        let base = std::env::temp_dir().join(format!("vs-mcp-paths-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("projects");
+        let outside = base.join("elsewhere");
+        std::fs::create_dir_all(&root).unwrap();
+        // A real project outside the projects folder.
+        let mut other = tools::Server::new(outside.clone());
+        assert!(
+            tool(
+                &mut other,
+                "create_project",
+                json!({ "name": "Other", "class": "truck" })
+            )
+            .0
+        );
+        let stray = std::fs::read_dir(&outside)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+
+        let mut s = tools::Server::new(root.clone());
+        assert!(
+            tool(
+                &mut s,
+                "create_project",
+                json!({ "name": "Mine", "class": "truck" })
+            )
+            .0
+        );
+        let mine = std::fs::read_dir(&root)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let folder = mine.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(tool(&mut s, "get_project", json!({ "project": folder })).0);
+        // Absolute paths and `..` to a project elsewhere are refused.
+        for bad in [
+            stray.display().to_string(),
+            format!(
+                "../elsewhere/{}",
+                stray.file_name().unwrap().to_string_lossy()
+            ),
+            "..".to_string(),
+            ".".to_string(),
+        ] {
+            let (ok, msg) = tool(&mut s, "get_project", json!({ "project": bad }));
+            assert!(!ok, "{bad}: {msg}");
+            let (ok, _) = tool(
+                &mut s,
+                "delete_project",
+                json!({ "project": bad, "confirm": "Other" }),
+            );
+            assert!(!ok, "{bad}");
+        }
+        assert!(stray.is_dir());
+        // Without the name nothing happens; with it the folder is moved,
+        // not destroyed.
+        assert!(tool(&mut s, "delete_project", json!({ "project": folder })).0);
+        assert!(mine.is_dir());
+        let (ok, msg) = tool(
+            &mut s,
+            "delete_project",
+            json!({ "project": folder, "confirm": "Mine" }),
+        );
+        assert!(ok, "{msg}");
+        assert!(!mine.exists());
+        let kept: Vec<_> = std::fs::read_dir(root.join(tools::DELETED_DIR))
+            .unwrap()
+            .collect();
+        assert_eq!(kept.len(), 1);
+        let (_, list) = tool(&mut s, "list_projects", json!({}));
+        assert!(!list.contains("Mine"), "{list}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn only_public_https_pictures_are_fetched() {
+        for bad in [
+            "127.0.0.1",
+            "10.1.2.3",
+            "192.168.1.10",
+            "172.16.0.1",
+            "169.254.169.254",
+            "100.64.0.1",
+            "0.0.0.0",
+            "::1",
+            "fc00::1",
+            "fe80::1",
+            "::ffff:10.0.0.1",
+        ] {
+            assert!(!tools::is_public(bad.parse().unwrap()), "{bad}");
+        }
+        for good in ["93.184.216.34", "2606:2800:220:1:248:1893:25c8:1946"] {
+            assert!(tools::is_public(good.parse().unwrap()), "{good}");
+        }
+        for url in [
+            "http://example.com/a.jpg",
+            "https://127.0.0.1/a.jpg",
+            "https://localhost/a.jpg",
+            "file:///etc/passwd",
+        ] {
+            assert!(tools::fetch_image(url).is_err(), "{url}");
+        }
+    }
+
     #[test]
     fn handshake_and_tool_listing() {
         let dir = std::env::temp_dir().join(format!("vs-mcp-test-{}", std::process::id()));

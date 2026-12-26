@@ -107,7 +107,7 @@ pub fn list() -> Vec<Value> {
         ),
         tool(
             "delete_project",
-            "Delete a project and everything in it (model, versions, photos, exports). Asks first: call without confirm to see what would go, then again with confirm set to the project's exact name.",
+            "Remove a project (model, versions, photos, exports) from the projects. Its folder is moved to `_deleted` inside the projects folder, not destroyed. Only when the user asked for it: call without confirm to see what would go, then again with confirm set to the project's exact name.",
             json!({ "project": p, "confirm": { "type": "string", "description": "The project's name, to confirm." } }),
             &["project"],
         ),
@@ -355,7 +355,16 @@ impl Server {
         } else {
             self.root.join(name)
         };
-        Project::open(&path).map_err(|e| format!("no project `{name}`: {e}"))
+        // Only a folder directly inside the projects folder, whatever the
+        // name says (no `..`, links or paths elsewhere on the disk).
+        let none =
+            || format!("no project `{name}` in the projects folder (list_projects shows them)");
+        let real = path.canonicalize().map_err(|_| none())?;
+        let root = self.root.canonicalize().map_err(|e| e.to_string())?;
+        if real.parent() != Some(root.as_path()) {
+            return Err(none());
+        }
+        Project::open(&real).map_err(|e| format!("no project `{name}`: {e}"))
     }
 
     /// The project's model. New projects have none: it is built from the
@@ -749,8 +758,26 @@ impl Server {
             "add_photo" => {
                 let p = self.project(args)?;
                 let src = PathBuf::from(s(args, "path")?);
+                // A picture file and nothing else: no other file on the
+                // disk is read into a project.
+                let is_picture = src.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+                    matches!(
+                        e.to_lowercase().as_str(),
+                        "jpg" | "jpeg" | "png" | "webp" | "bmp" | "gif"
+                    )
+                });
+                let meta = std::fs::metadata(&src)
+                    .map_err(|e| format!("couldn't read {}: {e}", src.display()))?;
+                if !is_picture || !meta.is_file() {
+                    return Err("path: a picture file (jpg, png, webp, bmp or gif)".into());
+                }
+                if meta.len() > vs_project::photos::MAX_BYTES as u64 {
+                    return Err("that picture is too large".into());
+                }
                 let bytes = std::fs::read(&src)
                     .map_err(|e| format!("couldn't read {}: {e}", src.display()))?;
+                image::load_from_memory(&bytes)
+                    .map_err(|_| "path: that file is not a readable picture".to_string())?;
                 let stem = src
                     .file_stem()
                     .map(|s| s.to_string_lossy().into_owned())
@@ -1323,18 +1350,29 @@ impl Server {
                 let name = p.meta.name.clone();
                 match args["confirm"].as_str() {
                     Some(c) if c == name => {
-                        if !p.path.starts_with(&self.root) || p.path == self.root {
-                            return Err(
-                                "only projects in the projects folder can be deleted here".into()
-                            );
-                        }
-                        std::fs::remove_dir_all(&p.path).map_err(|e| e.to_string())?;
-                        Ok(text(format!("Project `{name}` deleted.")))
+                        // Never destroyed from here: moved aside, so a
+                        // wrong call can be undone by moving it back.
+                        let bin = self.root.join(DELETED_DIR);
+                        std::fs::create_dir_all(&bin).map_err(|e| e.to_string())?;
+                        let folder = p
+                            .path
+                            .file_name()
+                            .map(|f| f.to_string_lossy().into_owned())
+                            .unwrap_or_default();
+                        let to = bin.join(format!(
+                            "{folder}-{}",
+                            chrono::Utc::now().format("%Y%m%d-%H%M%S")
+                        ));
+                        std::fs::rename(&p.path, &to).map_err(|e| e.to_string())?;
+                        Ok(text(format!(
+                            "Project `{name}` removed from the list. Its folder was moved to {} and can be moved back; tell the user to delete that folder themselves to free the space.",
+                            to.display()
+                        )))
                     }
                     _ => {
                         let versions = vs_project::versions::list(&p.path).len();
                         Ok(text(format!(
-                            "Not deleted yet. This would delete `{name}` at {} for good: the model, {versions} saved version(s), photos, research, textures and exports. Ask the user; if they agree, call delete_project again with confirm: \"{name}\".",
+                            "Not removed yet. This would take `{name}` at {} out of the projects (the model, {versions} saved version(s), photos, research, textures and exports), moving its folder to `_deleted`. Ask the user; only if they say yes, call delete_project again with confirm: \"{name}\".",
                             p.path.display()
                         )))
                     }
@@ -2299,27 +2337,97 @@ fn source(
     }
 }
 
-fn fetch_image(url: &str) -> Result<Vec<u8>, String> {
-    if !(url.starts_with("https://") || url.starts_with("http://")) {
-        return Err("url must be http(s)".into());
+/// An address on the public internet (not this computer, the local
+/// network or another private range).
+pub(crate) fn is_public(ip: std::net::IpAddr) -> bool {
+    use std::net::IpAddr;
+    match ip {
+        IpAddr::V4(v) => {
+            let o = v.octets();
+            !(v.is_private()
+                || v.is_loopback()
+                || v.is_link_local()
+                || v.is_unspecified()
+                || v.is_broadcast()
+                || v.is_multicast()
+                || v.is_documentation()
+                || o[0] == 0
+                || (o[0] == 100 && (o[1] & 0xc0) == 64)
+                || (o[0] == 192 && o[1] == 0 && o[2] == 0)
+                || o[0] >= 240)
+        }
+        IpAddr::V6(v) => {
+            if let Some(m) = v.to_ipv4_mapped() {
+                return is_public(IpAddr::V4(m));
+            }
+            let s = v.segments();
+            !(v.is_loopback()
+                || v.is_unspecified()
+                || v.is_multicast()
+                || (s[0] & 0xfe00) == 0xfc00
+                || (s[0] & 0xffc0) == 0xfe80)
+        }
     }
+}
+
+/// Only https links to hosts on the public internet may be fetched.
+fn public_https(url: &reqwest::Url) -> Result<(), String> {
+    use std::net::ToSocketAddrs;
+    if url.scheme() != "https" {
+        return Err("only https links can be downloaded".into());
+    }
+    let host = url.host_str().ok_or("the link has no host")?;
+    let addrs: Vec<_> = (host, url.port_or_known_default().unwrap_or(443))
+        .to_socket_addrs()
+        .map_err(|_| format!("can't find the host {host}"))?
+        .collect();
+    if addrs.is_empty() || addrs.iter().any(|a| !is_public(a.ip())) {
+        return Err(format!(
+            "{host} is not a public web address: only pictures from the public internet can be downloaded"
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn fetch_image(url: &str) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let parsed = reqwest::Url::parse(url).map_err(|_| "url: not a web link".to_string())?;
+    public_https(&parsed)?;
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(30))
         .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) VehicleStudio/0.1")
+        // Every hop of a redirect is held to the same rule.
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 5 {
+                return attempt.error("too many redirects");
+            }
+            match public_https(attempt.url()) {
+                Ok(()) => attempt.follow(),
+                Err(e) => attempt.error(e),
+            }
+        }))
         .build()
         .map_err(|e| e.to_string())?;
     let resp = client
-        .get(url)
+        .get(parsed)
         .send()
         .map_err(|e| format!("download failed: {e}"))?;
     if !resp.status().is_success() {
         return Err(format!("download failed: HTTP {}", resp.status()));
     }
-    let bytes = resp.bytes().map_err(|e| e.to_string())?;
-    if bytes.len() > vs_project::photos::MAX_BYTES {
+    let max = vs_project::photos::MAX_BYTES as u64;
+    if resp.content_length().is_some_and(|n| n > max) {
         return Err("image too large".into());
     }
-    Ok(bytes.to_vec())
+    // Never read more than a photo may be, whatever the server sends.
+    let mut bytes = Vec::new();
+    resp.take(max + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("download failed: {e}"))?;
+    if bytes.len() as u64 > max {
+        return Err("image too large".into());
+    }
+    Ok(bytes)
 }
 
 /// Shrink a photo so its long side is at most `max` px (what Claude sees
@@ -2409,6 +2517,10 @@ pub fn schema_of(of: &str) -> Result<(Value, Value), String> {
         _ => return Err(format!("of: one of {}", SCHEMAS.join(", "))),
     })
 }
+
+/// Where delete_project moves a project's folder (inside the projects
+/// folder; not a project itself).
+pub const DELETED_DIR: &str = "_deleted";
 
 /// A weight in a project's name: "3.5 t", "3.5 tonne", "20t".
 fn tonnes_in(name: &str) -> Option<f64> {
