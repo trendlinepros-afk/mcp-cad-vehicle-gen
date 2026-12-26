@@ -51,6 +51,17 @@ pub fn turns(scene: &Scene, c: &CustomCylinder) -> Vec<usize> {
     }
 }
 
+/// The pose a pack is written in: hinges at zero.
+pub fn rest_pose(scene: &Scene) -> Vec<f32> {
+    let mut pose = scene.default_pose();
+    for (v, n) in pose.iter_mut().zip(&scene.nodes) {
+        if let Joint::Revolute { .. } = n.joint {
+            *v = 0.0;
+        }
+    }
+    pose
+}
+
 /// Where a cylinder end rides in the game. Packs have no linkages: a bar
 /// that follows other parts is drawn with the body it hangs on. So an end
 /// pinned to a bar that reaches for another part (a bucket's side links)
@@ -58,7 +69,7 @@ pub fn turns(scene: &Scene, c: &CustomCylinder) -> Vec<usize> {
 pub fn game_end(scene: &Scene, node: usize, point: Vec3) -> (usize, Vec3) {
     match scene.nodes[node].joint {
         Joint::Reach { target, .. } => {
-            let w = scene.world_transforms(&scene.default_pose());
+            let w = scene.world_transforms(&rest_pose(scene));
             let world = w[node].transform_point3(point);
             (target, w[target].inverse().transform_point3(world))
         }
@@ -130,7 +141,7 @@ fn sweep(scene: &Scene, c: &CustomCylinder) -> Option<Vec<Sample>> {
 
 /// A cylinder as the game works it, when one end is pinned to a linkage
 /// bar: the end rides the bar's target body, and that body's pin turns
-/// only as far as the real cylinder's stroke reaches without the linkage.
+/// only as far as the drawn cylinder reaches without the linkage.
 pub struct GameCylinder {
     /// The scene node each end rides in the game.
     pub from: usize,
@@ -140,6 +151,23 @@ pub struct GameCylinder {
     /// The hinge node whose range the game must narrow, and to what
     /// (radians).
     pub limits: Option<(usize, f32, f32)>,
+    /// How much longer the pack draws the rod's inner end, inside the
+    /// barrel, to reach the game's stroke.
+    pub rod_longer: f64,
+}
+
+/// Where the drawn rod ends inside the barrel, from its eye (the rod's node
+/// has its eye at the origin and runs along +X).
+pub fn rod_inner_end(scene: &Scene, cylinder: &str) -> Option<f64> {
+    let rod = scene
+        .nodes
+        .iter()
+        .find(|n| n.name.strip_suffix("_rod") == Some(cylinder))?;
+    rod.surfaces
+        .iter()
+        .flat_map(|s| &s.mesh.positions)
+        .map(|p| p[0] as f64)
+        .reduce(f64::max)
 }
 
 /// The cylinder's numbers for the game. One whose ends ride ordinary
@@ -158,14 +186,12 @@ pub fn for_game(scene: &Scene, m: &CustomMachine, c: &CustomCylinder) -> Option<
             closed,
             stroke,
             limits: None,
+            rod_longer: 0.0,
         });
     }
     // The one hinge between the two bodies the ends now ride.
     let d = *drivers(scene, ga, gb).first()?;
-    let Joint::Revolute {
-        min, max, default, ..
-    } = scene.nodes[d].joint
-    else {
+    let Joint::Revolute { min, max, .. } = scene.nodes[d].joint else {
         return None;
     };
     let steps = 180usize;
@@ -180,12 +206,20 @@ pub fn for_game(scene: &Scene, m: &CustomMachine, c: &CustomCylinder) -> Option<
                 .distance(w[gb].transform_point3(pb)) as f64
         })
         .collect();
-    // From the resting angle outward, as far as the length stays inside
-    // the real stroke and keeps going the same way (no dead centre).
-    let k0 = (((default - min) / (max - min).max(1e-6)) * steps as f32).round() as usize;
+    // From the angle the pack is written at (zero) outward, as far as the
+    // rod reaches and the length keeps going the same way (no dead centre).
+    let k0 =
+        (((0f32.clamp(min, max) - min) / (max - min).max(1e-6)) * steps as f32).round() as usize;
     let k0 = k0.clamp(1, steps - 1);
     let rising = lens[k0 + 1] >= lens[k0 - 1];
-    let inside = |l: f64| l >= closed - 1e-3 && l <= closed + stroke + 1e-3;
+    // Without the linkage the cylinder has further to go for the same angle:
+    // it may, as far as a rod that just fits the closed barrel reaches. (Real
+    // rods run the barrel's length; the model draws only what its own stroke
+    // needs.)
+    let drawn = rod_inner_end(scene, &c.name).unwrap_or(closed);
+    let spare = (closed - 2.0 * c.radius - drawn).max(0.0);
+    let reach = (closed + stroke + spare).min((1.9 * closed).max(closed + stroke));
+    let inside = |l: f64| l >= closed - 1e-3 && l <= reach + 1e-3;
     let way = |x: f64, y: f64| if rising { y >= x } else { y <= x };
     let (mut lo, mut hi) = (k0, k0);
     while lo > 0 && inside(lens[lo - 1]) && way(lens[lo - 1], lens[lo]) {
@@ -201,6 +235,7 @@ pub fn for_game(scene: &Scene, m: &CustomMachine, c: &CustomCylinder) -> Option<
         closed: l0,
         stroke: l1 - l0,
         limits: Some((d, angle(lo), angle(hi))),
+        rod_longer: (l1 - closed - stroke).max(0.0),
     })
 }
 

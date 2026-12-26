@@ -136,7 +136,8 @@ pub fn list() -> Vec<Value> {
                 "area": { "type": "string", "enum": ["silhouette", "cab", "front", "wheels_tracks", "arm", "hoses", "handles_steps", "underside", "paint", "wear"] },
                 "part": { "type": "string", "description": "The part's name in the model." },
                 "fault": { "type": "string", "description": "What differs from the real machine and what it should be." },
-                "cannot_fix": { "type": "boolean", "description": "Only for a fault the app's tools can't put right; say why in `fault`." } },
+                "cannot_fix": { "type": "boolean", "description": "Only for a fault you tried to put right and couldn't; needs `tried`." },
+                "tried": { "type": "string", "description": "With cannot_fix: what you tried in the model (ready-made pieces and custom shapes) and how it failed." } },
                 "required": ["area", "part", "fault"] } },
                 "fixed": { "type": "array", "description": "For each fault of the last pass that this list leaves out: its part and how it was fixed.", "items": { "type": "object", "properties": {
                     "part": { "type": "string" }, "how": { "type": "string" } }, "required": ["part", "how"] } } }),
@@ -239,7 +240,7 @@ pub fn list() -> Vec<Value> {
         ),
         tool(
             "export_pack",
-            "Export the machine as a Dirt Digger machine pack. Default: flat colours with clean material names and no pictures (the game puts grime, dust and scuffs on by rule, so baked dirt would show twice). textured: true bakes the app's own patterns into one shared set for the whole machine in the game's layers (base colour/roughness/metal/normal, wear, dirt; takes minutes); only for what flat colour can't do. The pack: one .zip (manifest, spec sheet, model, 512 px preview) in the project's exports folder, with a side folder `<id>_source/` beside it (report.json, track_shoe.glb for tracked machines). Runs check_game_pack first and refuses with the list of problems if anything fails. The model: the game's axes, one object per moving body (fixed parts merged into the body they hang on, at most 24 with wheels, cylinder barrels and rods, and a tracked machine's shoe, sprocket, idler and roller, which the game lays round its moving tracks), named places at every pin, cylinder end, wheel, track end, seat, camera, exit and lamp, convex collision, clean flat-colour materials named for their finish. Returns the paths and the report.",
+            "Export the machine as a Dirt Digger machine pack. Default: flat colours with clean material names and no pictures (the game puts grime, dust and scuffs on by rule, so baked dirt would show twice). textured: true bakes the app's own patterns into one shared set for the whole machine in the game's layers (base colour/roughness/metal/normal, wear, dirt; takes minutes); only for what flat colour can't do. The pack: one .zip (manifest, spec sheet, model, 512 px preview) in the project's exports folder, with a side folder `<id>_source/` beside it (report.json, track_shoe.glb for tracked machines). The pictures you reviewed show the worn, textured look; the default pack is clean and flat-coloured, so tell the user which one they have. Runs check_game_pack first and refuses with the list of problems if anything fails. The model: the game's axes, one object per moving body (fixed parts merged into the body they hang on, at most 24 with wheels, cylinder barrels and rods, and a tracked machine's shoe, sprocket, idler and roller, which the game lays round its moving tracks), named places at every pin, cylinder end, wheel, track end, seat, camera, exit and lamp, convex collision, clean flat-colour materials named for their finish. Returns the paths and the report.",
             json!({ "project": p, "textured": { "type": "boolean", "description": "Bake one shared set of pictures in the game's layers (default false: flat colours)." } }),
             &["project"],
         ),
@@ -293,6 +294,7 @@ pub fn list() -> Vec<Value> {
         tool("knowledge_article", "Read one knowledge-base article in full.", json!({ "id": { "type": "string" } }), &["id"]),
         tool("knowledge_class", "A machine class: what hinges on what, which actuator drives each joint, and the assemblies a realistic model needs.",
             json!({ "id": { "type": "string", "description": "excavator, dozer, wheel_loader, motor_grader, articulated_hauler, haul_truck, backhoe_loader, scraper" } }), &["id"]),
+        tool("get_job", "The result of a call that answered with a job number because it takes long (baking, exporting, a picture set). Waits up to 20 s; call it again while it says still working.", json!({ "job": { "type": "integer" } }), &["job"]),
         tool("typical_excavator", "Typical excavator dimensions for an operating weight (approximate).", json!({ "operating_weight_t": { "type": "number" } }), &["operating_weight_t"]),
         tool("calc_cylinder", "Hydraulic cylinder push/pull force, extend/retract speed and hydraulic power.",
             json!({ "bore_mm": { "type": "number" }, "rod_mm": { "type": "number" }, "pressure_mpa": { "type": "number" }, "flow_lpm": { "type": "number" } }),
@@ -359,6 +361,12 @@ impl Server {
         // name says (no `..`, links or paths elsewhere on the disk).
         let none =
             || format!("no project `{name}` in the projects folder (list_projects shows them)");
+        // The machine's own name does as well as its folder's.
+        let path = if path.exists() || direct.is_absolute() {
+            path
+        } else {
+            self.root.join(vs_project::slugify(name))
+        };
         let real = path.canonicalize().map_err(|_| none())?;
         let root = self.root.canonicalize().map_err(|e| e.to_string())?;
         if real.parent() != Some(root.as_path()) {
@@ -715,6 +723,8 @@ impl Server {
 
     pub fn call(&mut self, name: &str, args: &Value) -> Result<Vec<Value>, String> {
         match name {
+            // (The MCP server answers this itself; see `jobs`.)
+            "get_job" => Err("nothing is running".into()),
             "list_projects" => {
                 let l = vs_project::list(&self.root).map_err(|e| e.to_string())?;
                 let rows: Vec<Value> = l
@@ -1270,6 +1280,27 @@ impl Server {
                 if faults.iter().all(|f| f.cannot_fix) && r.passes.is_empty() {
                     return Err("A first pass with nothing to fix isn't believed: look again at each area in the list, beside the real machine, and name the worst differences.".into());
                 }
+                // Nothing is beyond fixing before it has been tried (faults
+                // carried over from an earlier pass said so there).
+                let untried: Vec<String> = faults
+                    .iter()
+                    .filter(|f| {
+                        f.cannot_fix
+                            && f.tried.as_deref().is_none_or(|t| t.trim().len() < 20)
+                            && !r.passes.iter().any(|p| {
+                                p.faults
+                                    .iter()
+                                    .any(|g| g.cannot_fix && g.part == f.part && g.fault == f.fault)
+                            })
+                    })
+                    .map(|f| format!("[{}] {}: {}", f.area, f.part, f.fault))
+                    .collect();
+                if !untried.is_empty() {
+                    return Err(format!(
+                        "Marked cannot_fix without saying what was tried. Most things no ready-made piece covers can be drawn with custom shapes (extrude, loft, sweep, lathe, plate). Try it in the model; if it still can't be done, say in `tried` what you did and how it failed. If you haven't tried, leave cannot_fix out.\n- {}",
+                        untried.join("\n- ")
+                    ));
+                }
                 // Every fault of the last pass is either named again or
                 // accounted for.
                 let fixed: Vec<String> = args["fixed"]
@@ -1656,7 +1687,15 @@ impl Server {
                 let w = args["operating_weight_t"]
                     .as_f64()
                     .ok_or("operating_weight_t is required")?;
-                Ok(text(pretty(&vs_knowledge::classes::excavator_typical(w))))
+                let t = vs_knowledge::classes::excavator_typical(w);
+                let mut v = serde_json::to_value(t).map_err(|e| e.to_string())?;
+                if (t.operating_weight_t - w).abs() > 0.05 {
+                    v["note"] = json!(format!(
+                        "no figures for {w} t: these are for {} t, the nearest known. Use get_class_guide's table instead",
+                        t.operating_weight_t
+                    ));
+                }
+                Ok(text(pretty(&v)))
             }
             "calc_cylinder" => {
                 let n = |k: &str| args[k].as_f64().ok_or(format!("`{k}` is required"));
@@ -1782,9 +1821,14 @@ impl Server {
             return done("export_pack (the model changed since the last pack, or there is none).");
         }
         format!(
-            "FINISHED: reviewed in {} passes, exported and checked. The pack is {}. Tell the user to put it in Documents\\Dirt Digger\\Mods, press RELOAD under MODS & MAPS > Installed, switch it on and spawn it from EQUIPMENT CATALOG > MODDED MACHINES. Any change to the model means reviewing and exporting again.",
+            "FINISHED: reviewed in {} passes, exported and checked. The pack is {}. Tell the user to put it in Documents\\Dirt Digger\\Mods, press RELOAD under MODS & MAPS > Installed, switch it on and spawn it from EQUIPMENT CATALOG > MODDED MACHINES.{} The default pack has clean flat colours (the game adds the dirt); export_pack with textured: true gives the worn look of the pictures. Any change to the model means reviewing and exporting again.",
             reviews.passes.len(),
-            zip.display()
+            zip.display(),
+            if p.meta.machine_class == MachineClass::Trailer {
+                " Tell them too that the game loads trailers only with its console setting gp.packs.trailers 1, which is off by default."
+            } else {
+                ""
+            }
         )
     }
 
@@ -1861,11 +1905,66 @@ impl Server {
                 json!({ "yaw_deg": 90, "pitch_deg": 4, "zoom": 1.45 }),
             ),
         ];
-        // Working: every arm at the middle of its travel.
+        // Working: every arm at the middle of its travel (a tipping body
+        // nearly all the way), held back so that nothing digs into the ground.
+        let lowest = |pose: &[f32]| -> f32 {
+            let w = scene.world_transforms(pose);
+            let mut z = f32::MAX;
+            for (n, w) in scene.nodes.iter().zip(&w) {
+                for q in n.surfaces.iter().flat_map(|s| &s.mesh.positions) {
+                    z = z.min(w.transform_point3(glam::Vec3::from(*q)).z);
+                }
+            }
+            z
+        };
+        let ground = lowest(&pose).min(0.0) - 0.01;
+        let mut goal = pose.clone();
         let mut work = serde_json::Map::new();
         for j in scene.joints() {
             if j.kind == vs_scene::JointKind::Angle && j.max > j.min && j.max - j.min < 6.0 {
-                work.insert(j.name.clone(), json!(((j.min + j.max) * 0.5).to_degrees()));
+                let n = j.name.to_lowercase();
+                let tips = p.meta.machine_class != MachineClass::Excavator
+                    && ["bed", "dump", "box", "body"].iter().any(|w| n.contains(w));
+                goal[j.node] = match (tips, j.max.abs() >= j.min.abs()) {
+                    (false, _) => (j.min + j.max) * 0.5,
+                    (true, true) => j.min + 0.9 * (j.max - j.min),
+                    (true, false) => j.max - 0.9 * (j.max - j.min),
+                };
+            }
+        }
+        // (A machine that can't clear the ground on the way is shown as is.)
+        let part_way = |t: f32| -> Vec<f32> {
+            pose.iter()
+                .zip(&goal)
+                .map(|(a, b)| a + (b - a) * t)
+                .collect()
+        };
+        let share = (2..=10)
+            .rev()
+            .map(|k| k as f32 / 10.0)
+            .find(|t| lowest(&part_way(*t)) >= ground);
+        let mut shown = part_way(share.unwrap_or(1.0));
+        if share.is_none() {
+            // Lift the boom until the rest clears the ground.
+            if let Some(j) = scene
+                .joints()
+                .into_iter()
+                .find(|j| j.name.to_lowercase().contains("boom"))
+            {
+                let clear = (1..=10).find_map(|k| {
+                    let d = 0.05 * k as f32;
+                    [0.5 - d, 0.5 + d].into_iter().find_map(|t| {
+                        let mut q = shown.clone();
+                        q[j.node] = j.min + (j.max - j.min) * t;
+                        (lowest(&q) >= ground).then_some(q)
+                    })
+                });
+                shown = clear.unwrap_or(shown);
+            }
+        }
+        for j in scene.joints() {
+            if goal[j.node] != pose[j.node] {
+                work.insert(j.name.clone(), json!(shown[j.node].to_degrees()));
             }
         }
         views.push((
@@ -1901,9 +2000,14 @@ impl Server {
                 json!({ "eye": c, "yaw_deg": 0, "pitch_deg": -26, "fov_deg": 88 }),
             ));
         }
-        // The busiest hinge: most part origins close by.
+        // The busiest hinge: one a cylinder works, with most parts close by.
         let origin = |i: usize| world[i].transform_point3(glam::Vec3::ZERO);
-        let busiest = scene
+        let worked: Vec<usize> = m
+            .cylinders
+            .iter()
+            .flat_map(|c| vs_pack::cyl::turns(&built, c))
+            .collect();
+        let mut hinges: Vec<_> = scene
             .joints()
             .into_iter()
             .filter(|j| j.kind == vs_scene::JointKind::Angle)
@@ -1912,13 +2016,67 @@ impl Server {
                 let n = (0..scene.nodes.len())
                     .filter(|&k| origin(k).distance(o) < 0.6)
                     .count();
-                (n, o, j.name)
+                (worked.contains(&j.node), n, j)
             })
-            .max_by_key(|x| x.0);
-        if let Some((_, o, name)) = busiest {
+            .collect();
+        hinges.sort_by_key(|h| std::cmp::Reverse((h.0, h.1)));
+        // From where it can be seen. A joint often sits under or inside
+        // something: try each end of its pin from a ring of directions.
+        const AWAY: f32 = 1.6;
+        let clear = |o: glam::Vec3, yaw: f32, pitch: f32| -> f32 {
+            let (a, b) = (yaw.to_radians(), pitch.to_radians());
+            let dir = glam::Vec3::new(a.cos() * b.cos(), a.sin() * b.cos(), b.sin());
+            let eye = o + dir * AWAY;
+            if eye.z < 0.1 {
+                return 0.0;
+            }
+            let mut first = AWAY;
+            for (n, w) in scene.nodes.iter().zip(&world) {
+                for m in n.surfaces.iter().map(|s| &s.mesh) {
+                    let at = |i: u32| w.transform_point3(glam::Vec3::from(m.positions[i as usize]));
+                    for t in m.indices.chunks_exact(3) {
+                        if let Some(d) = ray_hit(eye, -dir, [at(t[0]), at(t[1]), at(t[2])]) {
+                            first = first.min(d);
+                        }
+                    }
+                }
+            }
+            first
+        };
+        let mut best: Option<(f32, glam::Vec3, f32, f32, String)> = None;
+        'search: for (_, _, j) in hinges.iter().take(4) {
+            let o = origin(j.node);
+            // How far the part reaches sideways close to its pin.
+            let (mut lo, mut hi) = (o.y, o.y);
+            for s in &scene.nodes[j.node].surfaces {
+                for q in &s.mesh.positions {
+                    let q = world[j.node].transform_point3(glam::Vec3::from(*q));
+                    if glam::Vec2::new(q.x - o.x, q.z - o.z).length() < 0.15 {
+                        lo = lo.min(q.y);
+                        hi = hi.max(q.y);
+                    }
+                }
+            }
+            for (y, yaws) in [(hi, [60.0, 110.0, 30.0]), (lo, [300.0, 250.0, 330.0])] {
+                let at = glam::Vec3::new(o.x, y, o.z);
+                for (yaw, pitch) in yaws
+                    .into_iter()
+                    .flat_map(|y| [(y, 15.0), (y, -8.0), (y, 40.0)])
+                {
+                    let d = clear(at, yaw, pitch);
+                    if best.as_ref().is_none_or(|b| d > b.0 + 0.05) {
+                        best = Some((d, at, yaw, pitch, j.name.clone()));
+                    }
+                    if d > AWAY - 0.12 {
+                        break 'search;
+                    }
+                }
+            }
+        }
+        if let Some((_, o, yaw, pitch, name)) = best {
             views.push((
                 "detail_busiest_joint",
-                json!({ "target": o.to_array(), "distance": 1.6, "yaw_deg": 60, "pitch_deg": 20, "joint": name }),
+                json!({ "target": o.to_array(), "distance": AWAY, "yaw_deg": yaw, "pitch_deg": pitch, "joint": name }),
             ));
         }
         if review || args["low_sun"] == json!(true) {
@@ -2042,7 +2200,12 @@ impl Server {
             }
         }
         let world = scene.world_transforms(&pose);
-        let node_of = |name: &str| scene.nodes.iter().position(|n| n.name == name);
+        // (Exported parts are named `Bucket` where the model says `bucket`.)
+        let plain = |s: &str| s.replace(['_', ' '], "").to_lowercase();
+        let node_of = |name: &str| {
+            let by = |same: &dyn Fn(&str) -> bool| scene.nodes.iter().position(|n| same(&n.name));
+            by(&|n| n == name).or_else(|| by(&|n| plain(n) == plain(name)))
+        };
         let mut camera = vs_render::Camera::default();
         match &focus {
             Some((part, local, distance, yaw, pitch)) => {
@@ -2539,6 +2702,22 @@ fn combination_note(scene: &vs_scene::Scene) -> String {
     )
 }
 
+/// Distance along a ray to a triangle (either side of it).
+fn ray_hit(o: glam::Vec3, d: glam::Vec3, [a, b, c]: [glam::Vec3; 3]) -> Option<f32> {
+    let (e1, e2) = (b - a, c - a);
+    let p = d.cross(e2);
+    let det = e1.dot(p);
+    if det.abs() < 1e-12 {
+        return None;
+    }
+    let s = o - a;
+    let u = s.dot(p) / det;
+    let q = s.cross(e1);
+    let v = d.dot(q) / det;
+    let t = e2.dot(q) / det;
+    (u >= 0.0 && v >= 0.0 && u + v <= 1.0 && t > 1e-4).then_some(t)
+}
+
 /// Read `v` as a `T`, naming where it went wrong (`machine.parts[1].hinge.axis: ...`).
 pub fn parse_at<T: serde::de::DeserializeOwned>(v: &Value, root: &str) -> Result<T, String> {
     serde_path_to_error::deserialize(v.clone()).map_err(|e| {
@@ -2548,7 +2727,23 @@ pub fn parse_at<T: serde::de::DeserializeOwned>(v: &Value, root: &str) -> Result
         } else {
             format!("{root}.{path}")
         };
-        format!("{at}: {}", e.into_inner())
+        // A detail's own fields aren't in the path: say which piece it is.
+        let ptr = format!(
+            "/{}",
+            path.replace('[', ".").replace(']', "").replace('.', "/")
+        );
+        let kind = v
+            .pointer(&ptr)
+            .and_then(|x| x["kind"].as_str())
+            .map(|k| format!(" ({k})"))
+            .unwrap_or_default();
+        let e = e.into_inner().to_string();
+        let hint = if e.contains("expected an array of length 3") {
+            "; every point is [x, y, z]"
+        } else {
+            ""
+        };
+        format!("{at}{kind}: {e}{hint}")
     })
 }
 
@@ -2560,10 +2755,10 @@ the parent's X first, then its Y, then its Z: matrix Rz*Ry*Rx; the same for shap
 turn those one by one), material, \
 fillet (edge radius), shape?, shapes?: [{shape, position (offset in the part), rotation_deg, material?, fillet}], \
 hinge?: {axis, min_deg, max_deg, default_deg}, spins_with?: {track, axis (default Y), radius}, \
-contacts?: [{with, kind: pin{point,radius} | slides | meshes}] (real-life overlaps only)}. \
+contacts?: [{with, kind: pin{point (in this part's own frame),radius} | slides | meshes}] (real-life overlaps with ANOTHER part only)}. \
 Shapes: box{size}; rounded_box{size, radius, crown, bulge} (smooth panels, hoods, roofs, cushions, counterweights); \
 cylinder{radius, length, axis}; sphere{radius}; \
-extrude{points (closed outline), thickness, axis, smooth, holes [[...]], edge_radius} (side plates, booms, brackets, ears with \
+extrude{points (closed outline; axis x: (y, z), axis y: (x, z), axis z: (x, y)), thickness, axis, smooth, holes [[...]], edge_radius} (side plates, booms, brackets, ears with \
 pin bores; smooth: true makes the outline a smooth curve through the points, give a point twice for a sharp corner); \
 plate{path (open curve), thickness, width, axis, smooth (default true), edge_radius} (bent plate: bucket wrappers, fenders, \
 hoods, curved panels, chutes); loft{sections [{at, points}], axis, smooth} (solids that taper or change shape along their \

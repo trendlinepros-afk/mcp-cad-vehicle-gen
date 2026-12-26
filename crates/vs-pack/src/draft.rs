@@ -199,6 +199,17 @@ pub fn draft(
             );
         }
     }
+    // A tracked machine's undercarriage is solid (rollers, motors, track):
+    // about a third of the whole, where its thin frames measure far less.
+    if kind == Kind::Tracked {
+        let all: f64 = masses.values().sum();
+        if let Some(chassis) = masses.get_mut("Chassis") {
+            let rest = all - *chassis;
+            if rest > 0.0 && *chassis < 0.33 * all {
+                *chassis = rest * 0.33 / 0.67;
+            }
+        }
+    }
     let mut total: f64 = masses.values().sum();
     // A truck or a trailer is hollow: hood, cab and tanks take up far more
     // room than they weigh. Its empty weight goes by its footprint, the
@@ -396,32 +407,58 @@ pub fn draft(
             est.push("seat".into());
         }
     }
-    // Lamps on parts called lamp or light.
-    for p in m
-        .parts
-        .iter()
-        .filter(|p| has(p, &["lamp", "light", "beacon"]))
-    {
-        if let Some(n) = node(&p.name) {
-            let c = world[n].transform_point3(Vec3::ZERO);
-            let i = m.parts.iter().position(|x| x.name == p.name).unwrap();
+    // Lamps on parts called lamp or light: at the middle of what is drawn; a
+    // bar right across the machine has one at each end.
+    for (i, p) in m.parts.iter().enumerate() {
+        if !has(p, &["lamp", "light", "beacon"]) || has(p, &["marker", "clearance"]) {
+            continue;
+        }
+        let Some(n) = node(&p.name) else { continue };
+        let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+        for q in scene.nodes[n]
+            .surfaces
+            .iter()
+            .flat_map(|s| &s.mesh.positions)
+        {
+            let q = world[n].transform_point3(Vec3::from(*q));
+            lo = lo.min(q);
+            hi = hi.max(q);
+        }
+        if lo.x > hi.x {
+            continue;
+        }
+        let c = (lo + hi) * 0.5;
+        let kind = if has(p, &["beacon"]) {
+            "beacon"
+        } else if has(p, &["head"]) {
+            "head"
+        } else if matches!(kind, Kind::Wheeled | Kind::Trailer)
+            && !has(p, &["work"])
+            && (c.x < 0.0 || has(p, &["tail", "rear", "stop"]))
+        {
+            // (Found by their red glass below.)
+            continue;
+        } else {
+            "work"
+        };
+        let across = kind != "beacon" && hi.y - lo.y > 0.6 && c.y.abs() < 0.2;
+        let ends = if across {
+            vec![(lo.y + 0.08, "R"), (hi.y - 0.08, "L")]
+        } else {
+            vec![(c.y, "")]
+        };
+        for (y, side) in ends {
             spec.lamps.push(Lamp {
-                point: [round(c.x), round(c.y), round(c.z)],
+                point: [round(c.x), round(y), round(c.z)],
                 aim: Some(if c.x >= 0.0 {
                     [1.0, 0.0, -0.2]
                 } else {
                     [-1.0, 0.0, -0.2]
                 }),
-                kind: if has(p, &["beacon"]) {
-                    "beacon".into()
-                } else if has(p, &["head"]) {
-                    "head".into()
-                } else {
-                    "work".into()
-                },
+                kind: kind.into(),
                 group: None,
                 body: Some(body_of[i].clone()).filter(|b| b != "Chassis"),
-                name: Some(node_name(&p.name)),
+                name: Some(format!("{}{side}", node_name(&p.name))),
             });
         }
     }
@@ -529,6 +566,55 @@ pub fn draft(
             }
         }
     }
+    // A truck's headlamps, drawn by hand: the outermost pale lens each side
+    // at the very front.
+    if class.contains("truck") && !spec.lamps.iter().any(|l| l.kind == "head") {
+        let pale = |i: usize| {
+            scene.materials.get(i).is_some_and(|mt| {
+                let (c, n) = (mt.base_color, low(&mt.name));
+                c[..3].iter().all(|v| *v > 0.3)
+                    && ["lens", "lamp", "light"].iter().any(|w| n.contains(w))
+            })
+        };
+        let mut front = f32::MIN;
+        let mut pts: Vec<(usize, Vec3)> = Vec::new();
+        for (n, w) in world.iter().enumerate() {
+            for s in &scene.nodes[n].surfaces {
+                for q in &s.mesh.positions {
+                    let q = w.transform_point3(Vec3::from(*q));
+                    front = front.max(q.x);
+                    if pale(s.material) {
+                        pts.push((n, q));
+                    }
+                }
+            }
+        }
+        for side in [1.0f32, -1.0] {
+            let far = pts
+                .iter()
+                .filter(|(_, q)| q.x > front - 0.9 && q.y * side > 0.3)
+                .max_by(|a, b| (a.1.y * side).total_cmp(&(b.1.y * side)));
+            if let Some((n, q)) = far {
+                spec.lamps.push(Lamp {
+                    point: [round(q.x + 0.01), round(q.y - side * 0.08), round(q.z)],
+                    aim: Some([1.0, 0.0, -0.08]),
+                    kind: "head".into(),
+                    group: None,
+                    body: m
+                        .parts
+                        .iter()
+                        .position(|p| node(&p.name) == Some(*n))
+                        .map(|i| body_of[i].clone())
+                        .filter(|b| b != "Chassis"),
+                    name: Some(if side > 0.0 { "HeadL" } else { "HeadR" }.into()),
+                });
+                est.push(format!(
+                    "lamps (head {})",
+                    if side > 0.0 { "left" } else { "right" }
+                ));
+            }
+        }
+    }
     // Tail lamps: the outermost red glass each side at the very back.
     if matches!(kind, Kind::Wheeled | Kind::Trailer) && !spec.lamps.iter().any(|l| l.kind == "tail")
     {
@@ -550,6 +636,11 @@ pub fn draft(
                     }
                 }
             }
+        }
+        // Tail lamps sit low; red marker lamps along a body's top rail don't
+        // count while there are any lower down.
+        if pts.iter().any(|(_, q)| q.x < rear + 0.6 && q.z < 1.6) {
+            pts.retain(|(_, q)| q.z < 1.6);
         }
         for side in [1.0f32, -1.0] {
             let far = pts
@@ -590,6 +681,9 @@ pub fn draft(
             && (h.max_deg - h.min_deg) < 359.0
             && swing_body.as_deref() != Some(b.as_str())
             && !wheel_parts.iter().any(|w| w.name == p.name)
+            // It carries something that moves; a door or gate doesn't.
+            && (m.parts.iter().any(|q| q.parent.as_deref() == Some(p.name.as_str()) && q.hinge.is_some())
+                || m.cylinders.iter().any(|c| c.from == p.name || c.to == p.name))
             && !m
                 .cylinders
                 .iter()
@@ -625,7 +719,9 @@ pub fn draft(
         })
         .unwrap_or("aux1");
         // Whatever it is called, the cylinder under a dump body tips it.
-        let tips = bed.is_some_and(|(i, _)| c.from == m.parts[i].name || c.to == m.parts[i].name);
+        let tips = bed.is_some_and(|(i, _)| c.from == m.parts[i].name || c.to == m.parts[i].name)
+            || (truck || kind == Kind::Trailer)
+                && ["hoist", "lift", "dump"].iter().any(|w| n.contains(w));
         let lever = if tips { "tip" } else { lever };
         spec.cylinders.insert(
             c.name.clone(),

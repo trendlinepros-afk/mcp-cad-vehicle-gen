@@ -73,13 +73,7 @@ struct Plan {
 /// The pose a machine is exported in: hinges at zero (their own start goes
 /// in `start_deg`).
 fn rest_world(scene: &Scene) -> Vec<Mat4> {
-    let mut pose = scene.default_pose();
-    for (i, n) in scene.nodes.iter().enumerate() {
-        if let Joint::Revolute { .. } = n.joint {
-            pose[i] = 0.0;
-        }
-    }
-    scene.world_transforms(&pose)
+    scene.world_transforms(&crate::cyl::rest_pose(scene))
 }
 
 fn part_index(m: &CustomMachine) -> HashMap<&str, usize> {
@@ -284,6 +278,25 @@ fn plan(scene: &Scene, m: &CustomMachine, spec: &GameSpec) -> Result<Plan, Missi
         problems.push(format!(
             "{count} bodies (the game takes 24: wheels, cylinder barrels and rods, and a moving track's shoe, sprocket, idler and roller included): put fixed parts in the body they hang on"
         ));
+    }
+    // A hinge worked through links that loses most of its travel (a scissor
+    // hoist under a dump body): the pack would load but not do its work.
+    for c in &m.cylinders {
+        let Some((d, lo, hi)) = crate::cyl::for_game(scene, m, c).and_then(|g| g.limits) else {
+            continue;
+        };
+        if let Joint::Revolute { min, max, .. } = scene.nodes[d].joint {
+            if hi - lo < 0.5 * (max - min) {
+                problems.push(format!(
+                    "cylinders.{}: `{}` would turn only {:.0} of its {:.0} degrees in the game. Packs have no linkages: a cylinder pushes only the hinged parts themselves and links stay still. Run the cylinder (or a pair) straight from the parent part to `{}` and leave the links out",
+                    c.name,
+                    scene.nodes[d].name,
+                    (hi - lo).to_degrees(),
+                    (max - min).to_degrees(),
+                    scene.nodes[d].name
+                ));
+            }
+        }
     }
     if problems.is_empty() {
         Ok(Plan {
@@ -835,6 +848,18 @@ pub fn export_with(
         let node = &scene.nodes[*ni];
         let mut by_mat: BTreeMap<usize, Prim> = BTreeMap::new();
         let rot = Quat::from_mat4(&world[*ni]);
+        // The rod's inner end, moved further into the barrel when the game's
+        // stroke is longer than the model's.
+        let (end, longer) = m
+            .cylinders
+            .iter()
+            .find(|c| node.name.strip_suffix("_rod") == Some(c.name.as_str()))
+            .and_then(|c| {
+                let more = crate::cyl::for_game(scene, m, c)?.rod_longer;
+                let tip = crate::cyl::rod_inner_end(scene, &c.name)?;
+                Some(((tip - 0.5 * c.radius) as f32, more as f32))
+            })
+            .unwrap_or((f32::MAX, 0.0));
         for (si, s) in node.surfaces.iter().enumerate() {
             let slot = slot_for(&mut doc, s.material);
             let prim = by_mat.entry(slot).or_insert_with(|| Prim {
@@ -846,7 +871,11 @@ pub fn export_with(
                 prim.uvs.extend(uv);
             }
             for (p, nrm) in s.mesh.positions.iter().zip(&s.mesh.normals) {
-                let w = world[*ni].transform_point3(Vec3::from(*p));
+                let mut p = Vec3::from(*p);
+                if p.x > end {
+                    p.x += longer;
+                }
+                let w = world[*ni].transform_point3(p);
                 prim.positions.push(to_file(w - pivot[*body]).to_array());
                 prim.normals.push(
                     to_file(rot * Vec3::from(*nrm))

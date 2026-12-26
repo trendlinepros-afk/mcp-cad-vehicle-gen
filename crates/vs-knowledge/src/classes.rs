@@ -636,6 +636,9 @@ pub struct ExcavatorTypical {
 
 const EXCAVATOR_REFS: &[[f64; 9]] = &[
     // weight, boom, stick, bucket, track len, gauge, shoe, tail, kW
+    [1.7, 1.8, 0.95, 0.04, 1.55, 0.76, 0.23, 0.65, 11.0],
+    [3.5, 2.45, 1.35, 0.11, 2.1, 1.25, 0.3, 0.87, 18.0],
+    [5.5, 2.9, 1.6, 0.17, 2.5, 1.55, 0.4, 1.1, 30.0],
     [8.0, 3.7, 1.9, 0.3, 2.9, 1.75, 0.45, 1.25, 45.0],
     [20.0, 5.7, 2.9, 1.0, 4.45, 2.38, 0.6, 2.75, 110.0],
     [36.0, 6.5, 3.2, 1.7, 4.95, 2.6, 0.6, 3.5, 200.0],
@@ -693,6 +696,8 @@ mod tests {
     fn excavator_reference_points_and_interpolation() {
         let t = excavator_typical(20.0);
         assert!((t.boom_m - 5.7).abs() < 1e-9 && (t.stick_m - 2.9).abs() < 1e-9);
+        let mini = excavator_typical(3.5);
+        assert!(mini.operating_weight_t == 3.5 && mini.boom_m < 2.6 && mini.track_length_m < 2.2);
         let mid = excavator_typical(28.0);
         assert!(mid.boom_m > 5.7 && mid.boom_m < 6.5);
         assert!(mid.engine_kw > 110.0 && mid.engine_kw < 200.0);

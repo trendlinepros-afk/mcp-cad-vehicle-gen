@@ -4,6 +4,7 @@
 
 pub mod agent;
 pub mod connect;
+pub mod jobs;
 pub mod review;
 pub mod tools;
 
@@ -20,12 +21,13 @@ The order next_step leads through:\n\
 If the user has photos of the real machine (list_photos), match them.\n\
 2. Model in stages: set_custom_machine for the first stage, edit_custom_machine to add each next one (a small call each; \
 one bad part never loses the rest). Use the ready-made pieces (get_schema of `pieces`) for booms, cabs, bodies, tyres, tracks, \
-seats, hoses and the like: choose sizes, don't draw boxes. get_schema has every format with an example. render_view after each stage.\n\
-3. review_machine: the pictures with a list of what to judge; answer with the ten worst differences from the real machine, \
+seats, hoses and the like: choose sizes, don't draw boxes. get_schema has every format with an example. render_view after each stage. Aim at 150 000 to 250 000 triangles (300 000 is the limit): weld beads and fine bolts add up.\n\
+3. Texture (set_texture, bake_textures).\n\
+4. review_machine: the pictures with a list of what to judge; answer with the ten worst differences from the real machine, \
 fix them, and repeat. At least two passes; a machine is not finished while faults are open.\n\
-4. Texture (set_texture, bake_textures), the game block (get_game_spec, set_game_spec), check_game_pack, export_pack.\n\
+5. The game block (get_game_spec, set_game_spec), check_game_pack, export_pack.\n\
 RULES the app enforces on every save: no part passes through another in any pose; every part is attached the way the real one is \
-(pins, bolts, welds, seated a few mm in); hoses bend no tighter than six diameters. A refused save says what and where: fix that and save again.\n\
+(pins, bolts, welds). Pieces of ONE part sink 1 to 5 mm into each other; two DIFFERENT parts touch flush (1.5 mm at most) unless declared in `contacts`; hoses bend no tighter than six diameters. A refused save says what and where: fix that and save again.\n\
 NEVER put a maker's name, logo, badge or model number in a name, material or text: packs are brand-free. \
 Everything in a pack is made by the app: no downloaded textures or models. No dozers or dozer blades as machines (a small blade on an excavator is fine).\n\
 Shape before detail: get the proportions right against the guide first; curved panels, layered depth (slats before a dark core, glass in a seal, \

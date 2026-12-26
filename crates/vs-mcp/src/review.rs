@@ -98,6 +98,9 @@ pub struct Fault {
     /// longer holds the machine back.
     #[serde(default)]
     pub cannot_fix: bool,
+    /// With `cannot_fix`: what was tried in the model and how it failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tried: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -107,6 +110,21 @@ pub struct Pass {
     /// The saved model version the pictures showed.
     pub version: Option<u64>,
     pub faults: Vec<Fault>,
+}
+
+/// Two texts speak of the same thing: a third of the shorter one's telling
+/// words are in the other (big parts have many different faults in one area).
+fn alike(a: &str, b: &str) -> bool {
+    let words = |t: &str| -> std::collections::HashSet<String> {
+        t.to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| w.len() > 3 && !["real", "should", "with", "than", "that"].contains(w))
+            .map(|w| w.trim_end_matches('s').to_string())
+            .collect()
+    };
+    let (a, b) = (words(a), words(b));
+    let least = a.len().min(b.len());
+    least == 0 || 3 * a.intersection(&b).count() >= least
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -151,7 +169,7 @@ impl Reviews {
     /// pass, left out of a later one (so counted as fixed) and are named
     /// again now.
     pub fn record(&mut self, version: Option<u64>, faults: Vec<Fault>) -> Vec<Fault> {
-        let same = |a: &Fault, b: &Fault| key(a) == key(b);
+        let same = |a: &Fault, b: &Fault| key(a) == key(b) && alike(&a.fault, &b.fault);
         let mut back = Vec::new();
         for f in &faults {
             let mut seen = false;
@@ -247,6 +265,7 @@ mod tests {
             part: part.into(),
             fault: "x".into(),
             cannot_fix: false,
+            tried: None,
         }
     }
 
@@ -266,6 +285,15 @@ mod tests {
         // A later change needs another look.
         assert!(!r.done(Some(5)));
         assert_eq!(r.summary(Some(4))["passes"], 4);
+    }
+
+    #[test]
+    fn another_fault_of_the_same_part_has_not_come_back() {
+        assert!(alike("seat is too flat", "the seat cushion is still flat"));
+        assert!(!alike(
+            "console pods are pale grey; charcoal plastic on the real one",
+            "left side of the house is one plain panel, the door is missing"
+        ));
     }
 
     #[test]

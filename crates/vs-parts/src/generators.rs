@@ -668,7 +668,7 @@ pub const DOC: &str = r#"DETAILS: ready-made parts, in a part's "details": [{"ki
 - grating: size [x,y] (0.8,0.4), depth (0.03), pitch (0.033). Role grating.
 - grille: size [x,y] (0.4,0.3), bars (8), along x|y, depth (0.03), bar_diameter (0.012), frame (0.025). Roles frame, bars. louvres: size, slats (6), angle_deg (35), depth (0.04), frame (0.025). Roles frame, slats.
 - hinge: knuckles along Y, leaves along +-X: length (0.16), diameter (0.022), knuckles (3), leaf_width (0.05). Roles leaf, knuckle. latch: length (0.12). Roles body, handle, lock. filler_cap: diameter (0.09). Roles neck, cap.
-- weld_bead: points (2+, along the joint), size (0.008). Role weld. panel_gap: points (2+, on the surface), width (0.004): a thin strip just proud of the surface; give it a dark material. Role gap.
+- weld_bead: points (2+, along the joint), size (0.008). Role weld. panel_gap: points (2+, each [x, y, z], on the surface), width (0.004): a thin strip just proud of the surface, straight between points (on a curved panel give enough points to follow it); give it a dark material. Role gap.
 - work_light: faces +X: width (0.12), round (false). Roles body, lens, bracket. beacon: diameter (0.12), height (0.14). Roles base, dome.
 - mirror: on a wall at y=0 (wall at -Y): arm out +Y by reach (0.22) then up rise (0.22); glass faces -X: size [w,h] (0.16,0.22), rod_diameter (0.02). Roles arm, housing, glass.
 - wiper: pivot at origin, arm along +X: length (0.5), blade (0.45, along Y). Roles arm, blade.

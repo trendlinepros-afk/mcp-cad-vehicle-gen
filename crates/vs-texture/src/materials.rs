@@ -597,7 +597,7 @@ pub fn shade(r: &Recipe, ctx: &Ctx) -> Texel {
             t.albedo = mix(
                 t.albedo,
                 Vec3::new(0.15, 0.12, 0.09),
-                groove * (0.3 + 0.6 * c),
+                groove * 0.55 * c * l.dust.min(1.5),
             );
         }
         Finish::Glass => {
