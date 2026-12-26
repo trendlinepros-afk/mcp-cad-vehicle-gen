@@ -119,7 +119,7 @@ pub fn list() -> Vec<Value> {
         ),
         tool(
             "piece_anchors",
-            "Where other parts connect to a ready-made piece with the settings you chose: every pin centre, lug, mount and port, in the frame of the part the piece is in (its position and rotation_deg applied). Use these numbers for the positions of child parts, hinges and cylinder ends instead of estimating. Also gives the piece's triangle count.",
+            "Where other parts connect to a ready-made piece with the settings you chose: every pin centre, lug, mount and port, in the frame of the part the piece is in (its position and rotation_deg applied). Use these numbers for the positions of child parts, hinges and cylinder ends instead of estimating. Also gives the triangle count, for small details (tyre, work_light, seat...) too: add them up before you build.",
             json!({ "piece": { "type": "object", "description": "The piece exactly as it goes in a part's details: {kind, ...settings, position, rotation_deg}." } }),
             &["piece"],
         ),
@@ -337,6 +337,15 @@ pub struct Server {
     pub author: String,
     worker: Option<vs_build::Worker>,
     renderer: Option<vs_render::Renderer>,
+}
+
+/// New paint is a change too: a review pass looks at wear and colour.
+fn painted_since_review(project: &Path) -> bool {
+    let at = |f: &str| project.join(f).metadata().and_then(|m| m.modified()).ok();
+    match (at(TEXTURE_FILE), at(crate::review::FILE)) {
+        (Some(paint), Some(review)) => paint > review,
+        _ => false,
+    }
 }
 
 impl Server {
@@ -694,6 +703,29 @@ impl Server {
                 sharp.len(),
                 sharp.iter().take(25).cloned().collect::<Vec<_>>().join("\n- "),
                 if sharp.len() > 25 { format!("\n- ...and {} more", sharp.len() - 25) } else { String::new() }
+            )
+        };
+        let total = scene.triangle_count();
+        let sharp_note = if total <= 270_000 {
+            sharp_note
+        } else {
+            let mut by: Vec<(usize, &str)> = scene
+                .nodes
+                .iter()
+                .map(|n| {
+                    let t = n.surfaces.iter().map(|s| s.mesh.indices.len() / 3).sum();
+                    (t, n.name.as_str())
+                })
+                .collect();
+            by.sort_unstable_by(|a, b| b.cmp(a));
+            format!(
+                "\nWARNING, {total} triangles: {} (a pack takes at most 300,000; aim at 250,000). Heaviest parts: {}. piece_anchors tells what each piece costs before you use it.{sharp_note}",
+                if total > 300_000 { "TOO MANY" } else { "close to the limit" },
+                by.iter()
+                    .take(6)
+                    .map(|(t, n)| format!("{n} {t}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
             )
         };
         Ok(format!(
@@ -1269,8 +1301,12 @@ impl Server {
                 let d: vs_parts::generators::PartDetail = parse_at(&args["piece"], "piece")?;
                 let meshes = vs_parts::generators::expand(&d.kind)?;
                 let tris: usize = meshes.iter().map(|(_, m)| m.indices.len() / 3).sum();
-                let anchors = vs_parts::pieces::anchors(&d)
-                    .ok_or_else(|| format!("`{}` is a small detail with no anchors: it sits where its position puts it.", d.kind.name()))?;
+                let Some(anchors) = vs_parts::pieces::anchors(&d) else {
+                    return Ok(text(format!(
+                        "`{}` costs {tris} triangles. It is a small detail with no anchors: it sits where its position puts it.",
+                        d.kind.name()
+                    )));
+                };
                 let r = |v: f64| (v * 10000.0).round() / 10000.0;
                 let list: serde_json::Map<String, Value> = anchors
                     .into_iter()
@@ -1289,7 +1325,7 @@ impl Server {
                 if args.get("faults").is_none_or(|f| f.is_null()) {
                     let mut out = self.pictures(args, true)?;
                     out.push(
-                        json!({ "type": "text", "text": crate::review::questions(&r, version, p.meta.machine_class) }),
+                        json!({ "type": "text", "text": crate::review::questions(&r, version.filter(|_| !painted_since_review(&p.path)), p.meta.machine_class) }),
                     );
                     return Ok(out);
                 }
@@ -1347,6 +1383,7 @@ impl Server {
                 if r.passes
                     .last()
                     .is_some_and(|l| l.version == version && l.faults.iter().any(|f| !f.cannot_fix))
+                    && !painted_since_review(&p.path)
                 {
                     return Err(format!(
                         "The model hasn't changed since pass {} (still version {}). Fix that pass's faults first, then look at fresh pictures (review_machine without `faults`).",
@@ -1791,7 +1828,8 @@ impl Server {
         let reviews = crate::review::Reviews::load(&p.path);
         if !reviews.done(version) {
             let open = reviews.open();
-            let latest_on_this = reviews.passes.last().is_some_and(|l| l.version == version);
+            let latest_on_this = reviews.passes.last().is_some_and(|l| l.version == version)
+                && !painted_since_review(&p.path);
             return done(&if reviews.passes.is_empty() {
                 "the first review pass: review_machine shows the pictures and what to judge. A machine takes at least two passes; it is reviewed when a pass names nothing but faults marked cannot_fix.".to_string()
             } else if open.iter().any(|f| !f.cannot_fix) && latest_on_this {
@@ -1809,6 +1847,25 @@ impl Server {
                     crate::review::MIN_PASSES
                 )
             });
+        }
+        if p.meta.machine_class == MachineClass::Dozer {
+            let modified = |f: &Path| f.metadata().and_then(|m| m.modified()).ok();
+            let made = modified(&p.path.join(MACHINE_FILE));
+            let glb = std::fs::read_dir(p.path.join("exports"))
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.path())
+                .filter(|f| f.extension().is_some_and(|x| x == "glb"))
+                .find(|f| modified(f) >= made);
+            return match glb {
+                None => done("export_model. (The game takes no dozers as packs, so a dozer needs no game block: its GLB is the result.)"),
+                Some(f) => format!(
+                    "FINISHED: reviewed in {} passes and exported. The model is {}. Tell the user that the game itself takes no dozers as packs, so there is a model but no pack.",
+                    reviews.passes.len(),
+                    f.display()
+                ),
+            };
         }
         if !p.path.join(vs_pack::GAME_FILE).is_file() {
             return done("the game block. get_game_spec drafts it; check every estimate against get_class_guide and the real machine, and save it with set_game_spec.");
@@ -1844,7 +1901,7 @@ impl Server {
             "FINISHED: reviewed in {} passes, exported and checked. The pack is {}. Tell the user to put it in Documents\\Dirt Digger\\Mods, press RELOAD under MODS & MAPS > Installed, switch it on and spawn it from EQUIPMENT CATALOG > MODDED MACHINES.{} The default pack has clean flat colours (the game adds the dirt); export_pack with textured: true gives the worn look of the pictures. Any change to the model means reviewing and exporting again.",
             reviews.passes.len(),
             zip.display(),
-            if p.meta.machine_class == MachineClass::Trailer {
+            if spec.kind == vs_pack::spec::Kind::Trailer {
                 " Tell them too that the game loads trailers only with its console setting gp.packs.trailers 1, which is off by default."
             } else {
                 ""
@@ -2022,6 +2079,23 @@ impl Server {
         }
         // The busiest hinge: one a cylinder works, with most parts close by.
         let origin = |i: usize| world[i].transform_point3(glam::Vec3::ZERO);
+        // (A part's own origin may lie far down its hinge's axis: its pins say
+        // where the joint really is, the highest one if there are several.)
+        let joint_at = |i: usize| {
+            m.parts
+                .iter()
+                .find(|p| p.name == scene.nodes[i].name)
+                .into_iter()
+                .flat_map(|p| &p.contacts)
+                .filter_map(|c| match &c.kind {
+                    vs_scene::rules::ContactKind::Pin { point, .. } => {
+                        Some(world[i].transform_point3(glam::Vec3::from(*point)))
+                    }
+                    _ => None,
+                })
+                .max_by(|a, b| a.z.total_cmp(&b.z))
+                .unwrap_or(origin(i))
+        };
         let worked: Vec<usize> = m
             .cylinders
             .iter()
@@ -2032,7 +2106,7 @@ impl Server {
             .into_iter()
             .filter(|j| j.kind == vs_scene::JointKind::Angle)
             .map(|j| {
-                let o = origin(j.node);
+                let o = joint_at(j.node);
                 let n = (0..scene.nodes.len())
                     .filter(|&k| origin(k).distance(o) < 0.6)
                     .count();
@@ -2065,7 +2139,7 @@ impl Server {
         };
         let mut best: Option<(f32, glam::Vec3, f32, f32, String)> = None;
         'search: for (_, _, j) in hinges.iter().take(4) {
-            let o = origin(j.node);
+            let o = joint_at(j.node);
             // How far the part reaches sideways close to its pin.
             let (mut lo, mut hi) = (o.y, o.y);
             for s in &scene.nodes[j.node].surfaces {
@@ -2790,7 +2864,7 @@ real parts have plates, gussets, bosses, bolts, seams, lips and fillets; nothing
 curves exactly: anything curved in the photos (bucket shells, fenders, hoods, cab glass, counterweights) must be curved in \
 the model (plate, smooth extrude, loft, lathe, rounded_box), never facets or boxes. \
 tracks: [{name, parent, rear [x,z], front [x,z], rear_radius, front_radius (pitch line), y, shoe_width, shoe_pitch, \
-grouser_height?, style: steel | rubber, material}]: a chain of shoes round the sprocket and idler that runs with a drive input named after the \
+grouser_height?, style: steel | single_grouser (dozers: one tall bar a shoe) | rubber, material}]: a chain of shoes round the sprocket and idler that runs with a drive input named after the \
 track; sprockets, idlers and rollers you model with spins_with that track. \
 cylinders: [{name, from, from_point, to, to_point, radius, barrel_material, rod_material, fitting_material?}]: barrel and \
 rod on pins between two parts, staying on both pins as the Y-axis hinges between them move (booms, sticks, buckets, loader \

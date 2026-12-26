@@ -25,7 +25,7 @@ pub const DOC: &str = r#"BODY PIECES: large ready-made details, used like any de
 - counterweight: separate cast counterweight, origin = centre of its front (mounting) face at the bottom, tail toward -X. width (2.7), depth (0.75), height (1.0), tail_round (0.5), radius (0.09 edge), crown (0.02), draft (0.02), lifting_eyes (2), recess (true: pockets with tie-down bars). Roles counterweight, metal, dark. Anchors: mount_top_l/r, mount_bottom_l/r, lift_eye_0.., tail.
 - canopy: ROPS/TOPS frame of bent tube with a moulded roof, origin = on the floor midway between the front feet line and rear feet line. style four_post|two_post, width (0.96 between post centres), rear_width (same), depth (1.05 front feet to rear feet), height (1.62 floor to roof top), rear_rise (0; rear feet higher than the front by this), post_diameter (0.06), post_lean_deg (6 front posts lean back), roof_overhang (0.07), roof_thickness (0.06), roof_crown (0.015), guard_bar (false: bar across the front posts), foot_bolts (4), lights (2 twin-LED work lights under the roof's front edge beside the posts; 0 = none), mirrors (2 on stalks from the front posts; 1 = left only, 0 = none), mirror_reach (0.3 stalk length, outward and forward), mirror_size [w,h] ([0.11,0.17]), grab_handle left|right|both|none (left: on the outside of that front post). It draws its own lights, mirrors and handle: add work_light / mirror details only for extra ones (light_l/r, mirror_l/r, rear_light stay free for them). Roles tube, roof, foot (feet, light and mirror housings), bolt, lens, glass. Anchors: foot_fl/fr/rl/rr, roof_centre, light_l/r, mirror_l/r, rear_light.
 - cab_shell: closed pressed-steel cab, open inside, origin = floor centre at the bottom. width (1.0), depth (1.5), height (1.65), front_rake_deg (8), pillar (0.07), corner (0.07 pillar radius), door_side left|right, both_doors (false; true: a door each side), hinges rear|front (rear: an excavator's door, handle at the front edge; front: a road vehicle's), lower_front_pane (true), door_half_pane (true), rear_window (true), roof_crown (0.03), roof_overhang (0.03), sill (0.75 waist: lower edge of the main windows), handle_height (0.9). The door is a panel in its own gap with two hinges and a latch. door_length (0 = 0.56 x depth, at most 0.85; a long door, e.g. depth - 0.45, has one big window and drops the small one behind it), lining (false; true: trim panels inside on walls, pillars, roof and door cards, 11 mm thick; map role lining to a dark plastic or fabric. Without it the inside is bare paint, so set it on any cab one can look into), full_glass (false; true: one windscreen almost to the floor and a full-length pane in each door: right for any present-day loader, hauler or dozer, with pillar 0.045 and corner 0.06), roof_thickness (0.07; 0.13 for a moulded cap), wipers (false; true: front and rear). The defaults are an excavator's; for a truck: both_doors true, hinges front, lower_front_pane false, door_half_pane false, lining true and a long door, with your own grille and lamps on the nose. Roles paint (the roof), frame (posts and walls) and door (both follow paint when left out; on most real cabs the frame is black or dark grey), glass, seal, trim, floor, lining. Anchors: seat_mount, door_handle, wiper_pivot, mirror_l/r, roof_light_l/r, roof_centre, beacon.
-- operator_station: seat on a pedestal, a console pod each side (dark deck, role frame, over a deep body, role console) with a joystick in a boot, armrests on the seat back, travel levers and pedals, blade lever, throttle, display on an arm from the console, red safety lever, pilot hoses from the console noses down to the floor, floor mat. Origin = on the seat mount surface under the seat, facing +X; the floor is floor_drop below and must reach 0.15 past the console noses (x = console_length - 0.14). seat_width (0.48), seat_height (0.22 cushion top above the mount), back_height (0.55), headrest (true), armrests (true), console_length (0.55), console_width (0.16), safety_lever left|right|both|none (left: on that console's outer side), floor_drop (0.25), lever_reach (0.52 x of the travel levers), travel_levers (2; 0 = none), lever_height (0.52), pedals (true), blade_lever (true), throttle (true), display (true), display_side left|right, hoses (true), mat [length,width] ([0.5,0.6]; 0 = none), suspension (true: boot under the seat), belt (true: a lap belt across the cushion). Roles cushion, frame, console, grip, boot, lever, rubber, metal, screen, mat, safety (red), belt (dark grey webbing; else like the cushion), buckle (else like the frame). Anchors: seat_reference, eye, joystick_l, joystick_r, travel_l, travel_r, blade, throttle, display, safety_lever.
+- operator_station: seat on a pedestal, a console pod each side (dark deck, role frame, over a deep body, role console) with a joystick in a boot, armrests on the seat back, travel levers and pedals, blade lever, throttle, display on an arm from the console, red safety lever, pilot hoses from the console noses down to the floor, floor mat. Origin = on the seat mount surface under the seat, facing +X; the floor is floor_drop below and must reach 0.15 past the console noses (x = console_length - 0.14). seat_width (0.48), seat_height (0.22 cushion top above the mount), back_height (0.55), headrest (true), armrests (true), console_length (0.55), console_width (0.16), safety_lever left|right|both|none (left: on that console's outer side), floor_drop (0.25), lever_reach (0.52 x of the travel levers), travel_levers (2; 0 = none, and the pedals go with them: a wheeled machine or dozer adds its own `pedal` details), lever_height (0.52), pedals (true), blade_lever (true), throttle (true), display (true), display_side left|right, hoses (true), mat [length,width] ([0.5,0.6]; 0 = none), suspension (true: boot under the seat), plinth (false; true: the box under the seat down to the floor. SET IT unless the seat stands on something of the machine's own at that height, like an excavator's house: without either, the whole station floats), belt (true: a lap belt across the cushion). Roles cushion, frame, console, grip, boot, lever, rubber, metal, screen, mat, safety (red), belt (dark grey webbing; else like the cushion), buckle (else like the frame). Anchors: seat_reference, eye, joystick_l, joystick_r, travel_l, travel_r, blade, throttle, display, safety_lever.
 - hood: engine hood, origin = centre of the rear (cab-side) face at the bottom, nose toward +X. length (1.4), width (1.1), height (0.75), front_width (0.85 of width), drop (0.08 the top falls to the front), crown (0.03), shoulder (0.09), corner (0.12 nose corners in plan), grille [w,h] ([0.55,0.4]), slats (7), slats_along horizontal|vertical, lamps none|round|square, lamp_size (0.13), side_louvres (5; 0 = none), split (0.5; 0 = none: a panel gap across). Roles paint, grille, dark, lens, trim, gap. Anchors: grille_centre, lamp_l/r, top_rear, exhaust, hinge_l/r.
 - fender: round-topped wheel guard, origin = wheel centre, wheel axis Y, front end +X, rolled edge on +Y, stays run out 0.1 past the -Y edge to the frame; side left|right (right: mirrored for the machine's right side, the flap still behind; don't turn it 180, which puts the flap in front). radius (0.62 inside), width (0.4), arc_deg (150), flat_top (0), tilt_deg (0 the arc's middle leans forward by this), thickness (0.006), lip (0.03 rolled edge), stays (2), flap (false). Roles paint, stay, rubber. Anchors: stay_0.., top, front_end, rear_end.
 - dump_body: tipper body, origin = underside of its sills at the front centre, body runs toward -X (cab guard toward +X). length (4.2), width (2.3), height (0.9), floor_rake_deg (0 floor rising to the rear), ribs (6 per side), rib_style box|flat|none, top_rail (0.09), cab_guard (0.5 length over the cab; 0 = none), headboard_extra (0.25 above the sides), mid_rail (true), hinge_x (length-0.5), hoist_x (1.4 from the front), sill (0.14 depth of the sills under the floor; keep it within 0.12 to 0.15 or the hoist lug meets the cross-sills). The body rests on the frame: put rest rails or pads right under its sills or everything on it counts as floating. Outer surfaces, for what you mount on it: side sheets' outside at y = ±width/2, posts out to width/2 + 0.075 and the top rail to + 0.07; floor top at z = sill + 0.012 (at the front, before any rake), side top at sill + 0.012 + height; inside width = width - 0.024. Keep tyres, fenders and lamps clear of the posts, not of the sheet. The hoist is a cylinder of the machine from the frame to hoist_lug (this also stands for a scissor hoist, whose folding arms have no piece); draw a trailer's or truck's rod with its barrel on the frame or on the body as room allows. Roles paint, metal, inside (the load side of floor, sides and headboard: map it to a worn bare steel on a used body). Anchors: tip_pin_l/r, hoist_lug, tailgate_pivot_l/r, tailgate_latch_l/r, floor_centre.
@@ -3098,6 +3098,8 @@ pub struct OperatorStation {
     pub safety_lever: HandleSide,
     // A lap belt across the cushion, with its reel and buckle.
     pub belt: bool,
+    // The box the seat stands on, down to the floor.
+    pub plinth: bool,
 }
 
 impl Default for OperatorStation {
@@ -3124,6 +3126,7 @@ impl Default for OperatorStation {
             armrests: true,
             safety_lever: HandleSide::Left,
             belt: true,
+            plinth: false,
         }
     }
 }
@@ -3766,6 +3769,11 @@ pub(crate) fn operator_station(s: &OperatorStation) -> Vec<(String, MeshData)> {
         }
     }
     // Floor: mat, lever base, travel levers with pedals.
+    if s.plinth && l.zf < -0.03 {
+        let mut b = smooth::rounded([0.42, 0.4, 0.004 - l.zf], Soft::round(0.012));
+        b = gen::at(b, Vec3::new(0.0, 0.0, 0.5 * l.zf));
+        o.add("frame", b);
+    }
     let n = s.travel_levers;
     let (ml, mw) = (s.mat[0] as f32, s.mat[1] as f32);
     let has_mat = ml > 0.0 && mw > 0.0;
@@ -6122,10 +6130,16 @@ pub(crate) fn cab_shell(c: &CabShell) -> Vec<(String, MeshData)> {
                     let (xa, xb) = (l.xb + 0.14, fe(l.waist) - 0.12);
                     let yi = -(l.hw - WALL - LINE_T + 0.002);
                     if xb - xa > 0.25 && l.waist > 0.6 {
-                        for (z0, z1, d, x0) in [
-                            (l.waist - 0.2, l.waist - 0.13, 0.06, xa),
-                            (0.12, 0.3, 0.045, 0.5 * (xa + xb) - 0.05),
-                        ] {
+                        // (On an all-glass door: a bar from frame to frame.)
+                        let (z0, z1) = (l.waist - 0.2, l.waist - 0.13);
+                        let far = fe(z0).min(fe(z1)) - gap - 0.012;
+                        let bar = (z0, z1, 0.06, l.xb + gap + 0.012, far);
+                        let on_card = [
+                            (z0, z1, 0.06, xa, xb),
+                            (0.12, 0.3, 0.045, 0.5 * (xa + xb) - 0.05, xb),
+                        ];
+                        let all: &[_] = if c.full_glass { &[bar] } else { &on_card };
+                        for &(z0, z1, d, x0, xb) in all {
                             merge(
                                 &mut line,
                                 boxed(Vec3::new(x0, yi, z0), Vec3::new(xb, yi + d, z1), 0.012),

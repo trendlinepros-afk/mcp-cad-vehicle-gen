@@ -58,6 +58,7 @@ pub fn rub(d: &PartDetail, node: usize) -> Option<vs_scene::Rub> {
         Detail::DumpBody(p) => p.rub(),
         Detail::LoaderBucket(p) => p.rub(),
         Detail::HaulBody(p) => p.rub(),
+        Detail::WashHopper(p) => p.rub(),
         _ => return None,
     };
     let rot = crate::custom::euler_quat(d.rotation_deg);
@@ -101,7 +102,7 @@ mod tests {
     /// triangles). The defaults, then odd sizes that must still build.
     const PIECES: &[(&str, usize)] = &[
         (r#"{"kind":"dozer_hull"}"#, 72_000),
-        (r#"{"kind":"push_arms"}"#, 16_500),
+        (r#"{"kind":"push_arms"}"#, 17_500),
         (r#"{"kind":"push_blade"}"#, 24_000),
         (
             r#"{"kind":"push_blade","width":2.4,"wing":0.3,"wing_deg":0,"spill_guard":0,"arm_spacing":2.0}"#,
@@ -140,7 +141,7 @@ mod tests {
             r#"{"kind":"wash_hopper","bars":16,"grizzly_tilt_deg":0}"#,
             20_000,
         ),
-        (r#"{"kind":"trommel"}"#, 60_000),
+        (r#"{"kind":"trommel"}"#, 61_000),
         (
             r#"{"kind":"trommel","diameter":0.6,"length":1.8,"rings":0.75,"screen":[-0.2,0.8],"mouth":0.45,"lifters":0}"#,
             60_000,

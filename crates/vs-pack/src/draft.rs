@@ -112,7 +112,19 @@ pub fn draft(
         .iter()
         .filter(|p| has(p, &["wheel", "tyre", "tire"]) && p.spins_with.is_none())
         .collect();
-    let kind = if class.contains("trailer") {
+    // (Something with a trailer's coupler and no seat is towed, whatever it
+    // does when it gets there: a wash plant, a light tower.)
+    let towed = m
+        .parts
+        .iter()
+        .flat_map(|p| &p.details)
+        .any(|d| matches!(d.kind, Detail::TrailerCoupler(_)))
+        && !m
+            .parts
+            .iter()
+            .flat_map(|p| &p.details)
+            .any(|d| matches!(d.kind, Detail::OperatorStation(_) | Detail::Seat(_)));
+    let kind = if class.contains("trailer") || towed {
         Kind::Trailer
     } else if !m.tracks.is_empty() {
         Kind::Tracked
@@ -183,7 +195,7 @@ pub fn draft(
         Some(world[node(&m.parts[i].name)?].transform_point3(q))
     };
     // A dump body and its tailgate, from the ready-made pieces.
-    let bed = detail(&|d| matches!(d, Detail::DumpBody(_)));
+    let bed = detail(&|d| matches!(d, Detail::DumpBody(_) | Detail::HaulBody(_)));
     let gate = detail(&|d| matches!(d, Detail::Tailgate(_)));
     if let (Some((bi, _)), Some((gi, _))) = (bed, gate) {
         // The game hangs a tailgate itself: a drawn body, no mass.
@@ -355,6 +367,14 @@ pub fn draft(
                     _ => None,
                 })
                 .collect();
+            // On an articulated machine: the frame it turns with. The hinge
+            // steers, so no wheel does, and every wheel drives.
+            let carrier = p
+                .parent
+                .as_ref()
+                .and_then(|up| m.parts.iter().position(|q| q.name == *up))
+                .map(|i| body_of[i].clone())
+                .filter(|b| b != "Chassis" && kind == Kind::Wheeled);
             spec.wheels.push(Wheel {
                 part: Some(p.name.clone()),
                 point: None,
@@ -366,12 +386,19 @@ pub fn draft(
                 } else {
                     json!(null)
                 },
-                frame: None,
+                frame: carrier,
                 radius: tyres.first().map(|t| t.diameter * 0.5),
                 width: tyres.first().map(|t| t.width),
                 duals: tyres.len() == 2,
                 oscillate_deg: None,
             });
+        }
+    }
+    let articulated = spec.wheels.iter().any(|w| w.frame.is_some());
+    if articulated {
+        for w in &mut spec.wheels {
+            w.steer = false;
+            w.driven = json!(true);
         }
     }
     if !spec.wheels.is_empty() {
@@ -547,10 +574,12 @@ pub fn draft(
                     lamp_no += 1;
                     spec.lamps.push(Lamp {
                         point: [round(at.x), round(at.y), round(at.z)],
-                        aim: (k == "work_light").then_some(if at.x >= 0.0 {
-                            [1.0, 0.0, -0.25]
-                        } else {
-                            [-1.0, 0.0, -0.25]
+                        aim: (k == "work_light").then(|| {
+                            // The way its lens faces, a little down.
+                            let a = world[n].transform_vector3(
+                                vs_parts::custom::euler_quat(d.rotation_deg) * Vec3::X,
+                            );
+                            [round(a.x), round(a.y), round(a.z.min(-0.1) - 0.15)]
                         }),
                         kind: if k == "beacon" { "beacon" } else { "work" }.into(),
                         group: None,
@@ -707,13 +736,17 @@ pub fn draft(
     for c in &m.cylinders {
         let n = low(&c.name);
         let lever = [
-            "swing", "boom", "stick", "arm", "bucket", "blade", "tip", "steer", "thumb",
+            "swing", "boom", "stick", "arm", "bucket", "blade", "tip", "steer", "thumb", "lift",
         ]
         .iter()
         .find(|w| n.contains(*w))
         .copied()
         .map(|w| match w {
+            "arm" if class.contains("loader") => "boom",
             "arm" => "stick",
+            // A loader's arms are lifted, a blade too.
+            "lift" if class.contains("loader") => "boom",
+            "lift" => "aux1",
             // ("swing" is the house's slew.)
             "thumb" | "swing" => "aux1",
             w => w,
@@ -786,13 +819,44 @@ pub fn draft(
     }
     if truck {
         spec.machine = crate::numbers::truck(kg, known.engine_kw);
+        if articulated {
+            crate::numbers::hauler(&mut spec.machine, kg, known.engine_kw);
+        }
         est.push("machine".into());
     } else if kind == Kind::Trailer {
         spec.machine = crate::numbers::trailer(kg);
         est.push("machine".into());
     }
+    // A loader's axles are bolted to its frames: nothing springs but the tyres.
+    if kind == Kind::Wheeled && !spec.machine.contains_key("suspension") {
+        spec.machine.insert(
+            "suspension".into(),
+            json!({ "static_front": 0.04, "static_rear": 0.04, "damping": 0.35, "travel": 0.06, "tyre_deflection": 0.05, "wheel_inertia": r3((kg / 300.0).clamp(1.0, 80.0)) }),
+        );
+        est.push("machine.suspension".into());
+    }
     // The dump body as the game fills and tips it.
     if let Some((bi, k)) = bed {
+        if let Detail::HaulBody(d) = &m.parts[bi].details[k].kind {
+            if let Some(at) = detail_at(bi, k, Vec3::new(-0.4, 0.0, d.floor as f32 + 0.012)) {
+                let body = body_of[bi].clone();
+                spec.places.insert(
+                    "BED_Floor".into(),
+                    Place {
+                        point: [round(at.x), round(at.y), round(at.z)],
+                        body: Some(body.clone()),
+                    },
+                );
+                let v = json!({
+                    "node": "BED_Floor", "body": body, "length": r3(d.front + 0.4), "width": r3(d.width - 0.08),
+                    "height": r3(0.8 * d.height), "tail_lip": r3(d.tail_rise),
+                    // (The game tips no bed further than 60 degrees.)
+                    "tip": { "pin": format!("PIN_{body}"), "lever": "tip", "max_deg": 60.0, "tail_open_deg": 25, "control": "hold" }
+                });
+                spec.sheet.insert("bed".into(), v);
+                est.push("sheet.bed".into());
+            }
+        }
         if let Detail::DumpBody(d) = &m.parts[bi].details[k].kind {
             let floor = d.sill + 0.012 + d.floor_rake_deg.to_radians().tan() * d.length;
             let tail = Vec3::new(-(d.length as f32), 0.0, floor as f32);
@@ -899,6 +963,8 @@ pub fn draft(
             "excavator"
         } else if class.contains("trailer") || kind == Kind::Trailer {
             "trailer"
+        } else if class.contains("truck") && articulated {
+            "adt"
         } else if class.contains("truck") {
             "truck"
         } else if class.contains("loader") {

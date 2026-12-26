@@ -9,7 +9,7 @@ use crate::kit::*;
 use crate::pieces_haul::o_block;
 use crate::smooth::place;
 
-pub const DOC: &str = r#"- loader_front: a wheel loader's front frame, origin = the articulation pin on the ground (the machine's origin), facing +X: hitch ears, the two frame plates, the tower the arms hinge in, the drive axle with its differential and planetary hubs, cylinder mounts, head lamps on posts. axle [x, z] ([1.675, 0.78]; z = the tyre's radius less a little squat), track (2.06, tyre centre to centre), tyre [diameter, width] ([1.6, 0.6]), arm_pivot [x, z] ([0.92, 2.02]), arm_spacing (1.0 between the arms' middles), arm_thickness (0.065), bucket_cylinder [x, z] ([1.165, 2.12] its base pin), bucket_radius (0.085), lift [x, z] ([0.77, 0.62] lift cylinders' base pins, in the arms' planes), lift_radius (0.075), steer [x, y, z] ([0.5, 0.43, 0.92] rod pins of the steering cylinders), steer_radius (0.05), hitch_z [lower, upper] ([0.5, 1.3]), lamps (true), fenders (true: over the tyres, on brackets off the tower). Anchors: arm_pivot, bucket_cylinder_base, lift_base_l/r, steer_rod_l/r, axle, wheel_l/r (the tyres' centres).
+pub const DOC: &str = r#"- loader_front: a wheel loader's front frame, origin = the articulation pin on the ground (the machine's origin), facing +X: hitch ears, the two frame plates, the tower the arms hinge in, the drive axle with its differential and planetary hubs, cylinder mounts, head lamps on posts. axle [x, z] ([1.675, 0.78]; z = the tyre's radius less a little squat), track (2.06, tyre centre to centre), tyre [diameter, width] ([1.6, 0.6]), arm_pivot [x, z] ([0.92, 2.02]), arm_spacing (1.0 between the arms' middles), arm_thickness (0.065), bucket_cylinder [x, z] ([1.165, 2.12] its base pin, x at least 0.1 ahead of arm_pivot), bucket_lug (true; false when the bucket cylinder stands on the arms, as in a pack), bucket_radius (0.085), lift [x, z] ([0.77, 0.62] lift cylinders' base pins, in the arms' planes), lift_radius (0.075), steer [x, y, z] ([0.5, 0.43, 0.92] rod pins of the steering cylinders), steer_radius (0.05), hitch_z [lower, upper] ([0.5, 1.3]), lamps (true), fenders (true: over the tyres, on brackets off the tower). Anchors: arm_pivot, bucket_cylinder_base, lift_base_l/r, steer_rod_l/r, axle, wheel_l/r (the tyres' centres).
 - loader_rear: the rear frame, same origin: hitch forks with their pins, rails, oscillating rear axle in its cradle, cab platform with ladder and walkway, fuel tank and battery box, engine hood with louvred side doors, grille, counterweight, tail lamps, exhaust and pre-cleaner. axle [x, z] ([-1.675, 0.78]), track, tyre, steer [x, y, z] ([-0.75, 0.46, 0.92] base pins), steer_radius, hitch_z (as the front's), platform_z (1.78: over the tyres, so the walkway runs on beside the cab and the door opens over it), cab [front x, rear x] ([-0.27, -1.66]), cab_width (1.4), hood_top (2.5), hood_drop (0.2 to the tail), tail (-3.85 x of the counterweight's back), fenders (true). Anchors: cab_mount, steer_base_l/r, wheel_l/r, axle, exhaust_tip, beacon. Roles of both frames: paint, hood, chassis (hitch and rails), weight (the counterweight), all three as paint when left out (real machines have the last two in dark grey), lip (fender edge, rubber), dark, cast, metal, tread, lens, red, amber, exhaust, rubber. A drive shaft with its joint crosses the hinge.
 - loader_arms: both slab arms with their cross tube, the bellcrank's ears, pins. Origin = the arm pivot, drawn with the bucket on the ground, hinge y about -77 (full lift) to 0. tip [x, z] ([2.48, -1.74] bucket pins), crank [x, z] ([1.66, -0.68] bellcrank pin), tube [x, z] ([2.08, -0.88]), spacing (1.0), thickness (0.065), depth (0.36 of the arm at its knee), lift [x, z] ([1.2, -0.77] lift rod pins), lift_radius. Roles paint, pin, keeper, bolt. Anchors: tip, crank, lift_l/r.
 - bellcrank: the Z-bar's lever; origin = its pin in the arms, lower end at [length,0,0], upper end (the bucket cylinder) at [-upper,0,0]. length (0.735), upper (0.54), cylinder_radius (0.085), link_width (0.11). Roles paint, metal. Anchors: link_pin, cylinder_pin.
@@ -315,6 +315,9 @@ pub struct LoaderFront {
     pub arm_spacing: f64,
     pub arm_thickness: f64,
     pub bucket_cylinder: [f64; 2],
+    /// The lug on the tower for the bucket cylinder; off when that cylinder
+    /// stands on the arms instead.
+    pub bucket_lug: bool,
     pub bucket_radius: f64,
     pub lift: [f64; 2],
     pub lift_radius: f64,
@@ -335,6 +338,7 @@ impl Default for LoaderFront {
             arm_spacing: 1.0,
             arm_thickness: 0.065,
             bucket_cylinder: [1.165, 2.12],
+            bucket_lug: true,
             bucket_radius: 0.085,
             lift: [0.77, 0.62],
             lift_radius: 0.075,
@@ -705,13 +709,15 @@ pub(crate) fn loader_front(f: &LoaderFront, o: &mut Out) {
         (-FY - 0.002, FY + 0.002),
         (cz - 0.16, cz + 0.12),
     );
-    cyl_lug(
-        o,
-        "paint",
-        v3(cx, 0.0, cz),
-        cr,
-        &[v2(seat.1 - 0.004, cz - 0.14), v2(seat.1 - 0.004, cz + 0.1)],
-    );
+    if f.bucket_lug {
+        cyl_lug(
+            o,
+            "paint",
+            v3(cx, 0.0, cz),
+            cr,
+            &[v2(seat.1 - 0.004, cz - 0.14), v2(seat.1 - 0.004, cz + 0.1)],
+        );
+    }
     side(
         o,
         "paint",

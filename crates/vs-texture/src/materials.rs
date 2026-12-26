@@ -460,14 +460,28 @@ pub fn shade(r: &Recipe, ctx: &Ctx) -> Texel {
                 let broad = fbm3(Vec3::new(s.x * 3.2, s.y * 3.2, s.z * 2.4), 4, r.seed ^ 52);
                 let aged = smoothstep(0.02, 0.35, c) * (0.8 + 0.35 * wear) * l.chips.min(1.3);
                 let on = smoothstep(0.0, 0.1, l.chips);
-                let worn = ctx.rub * aged * 1.5 + (broad - 0.5) * 1.1 + (fine - 0.5) * 0.3;
+                let mottle = fbm3(
+                    Vec3::new(s.x * 21.0, s.y * 21.0, s.z * 17.0),
+                    4,
+                    r.seed ^ 56,
+                );
+                let worn = ctx.rub * aged * 1.6
+                    + (broad - 0.5) * 0.75
+                    + (mottle - 0.5) * 0.42
+                    + (fine - 0.5) * 0.1;
                 let score = {
                     let g = fbm3(
                         Vec3::new(s.x * 260.0, s.y * 260.0, s.z * 2.2),
                         2,
                         r.seed ^ 54,
                     );
-                    smoothstep(0.7, 0.8, g) * smoothstep(0.15, 0.5, worn)
+                    // Stones cut at all angles a little off the way it moves.
+                    let cut = |a: f32, k: u32| {
+                        let q = Vec3::new(s.x + a * s.z, s.y + a * s.z, s.z);
+                        fbm3(q * Vec3::new(330.0, 330.0, 3.0), 2, r.seed ^ k)
+                    };
+                    let g = g.max(cut(0.32, 57)).max(cut(-0.21, 58));
+                    smoothstep(0.74, 0.82, g) * smoothstep(0.2, 0.6, worn)
                 };
                 let thin = smoothstep(0.5, 0.66, worn) * on;
                 t.albedo = mix(
@@ -476,17 +490,31 @@ pub fn shade(r: &Recipe, ctx: &Ctx) -> Texel {
                     thin * 0.6,
                 );
                 t.rough = lerp(t.rough, 0.5, thin);
-                // Paint breaks off at a hard edge, not in a haze.
-                let bare = (smoothstep(0.64, 0.7, worn) + 0.7 * score).min(1.0) * on;
+                // Where it stood bare for a while, thin brown rust.
+                let brown = smoothstep(0.56, 0.64, worn)
+                    * (1.0 - smoothstep(0.72, 0.95, worn))
+                    * smoothstep(0.38, 0.62, mottle * 0.6 + broad * 0.4);
+                let bare = (smoothstep(0.6, 0.7, worn) + 0.7 * score).min(1.0) * on;
                 let grain = fbm3(
                     Vec3::new(s.x * 420.0, s.y * 420.0, s.z * 9.0),
                     3,
                     r.seed ^ 53,
                 );
-                let steel = Vec3::new(0.27, 0.265, 0.26) * (0.6 + 0.8 * grain);
+                // Soil polishes the face it slides over most.
+                let shine = smoothstep(0.85, 1.35, worn);
+                let steel =
+                    Vec3::new(0.3, 0.292, 0.28) * (0.65 + 0.7 * grain) * (1.0 + 0.7 * shine);
                 t.albedo = mix(t.albedo, steel, bare);
                 t.metal = lerp(t.metal, 0.85, bare);
-                t.rough = lerp(t.rough, 0.34 + 0.2 * grain, bare);
+                t.rough = lerp(t.rough, 0.38 + 0.2 * grain - 0.1 * shine, bare);
+                let brown = (brown * on * (0.3 + c)).clamp(0.0, 0.75);
+                t.albedo = mix(
+                    t.albedo,
+                    Vec3::new(0.15, 0.085, 0.05) * (0.7 + 0.6 * grain),
+                    brown,
+                );
+                t.metal *= 1.0 - brown;
+                t.rough = lerp(t.rough, 0.82, brown);
                 t.height += bare * ((grain - 0.5) * 0.00006 - 0.0001);
                 // Soil smeared on just behind the bare steel.
                 let soil = smoothstep(0.2, 0.55, ctx.rub)
@@ -728,7 +756,13 @@ pub fn shade(r: &Recipe, ctx: &Ctx) -> Texel {
         // It gathers in corners and patches; open panels are wiped clean by
         // rain, wind and hands.
         let settled = smoothstep(0.4, 0.95, dust_n * 0.75 + (1.0 - ctx.ao) * 0.9);
-        let dust = (settled * up * up * grime * l.dust).clamp(0.0, 0.8);
+        // A thin film stays everywhere it can lie, and a fainter one on the
+        // sides, thicker toward the ground.
+        let height = (ctx.pw.z / (2.2 * ctx.scale)).clamp(0.0, 1.0);
+        let film = up * (0.22 + 0.5 * smoothstep(0.35, 0.8, dust_n))
+            + vertical * (1.0 - height) * (0.16 + 0.6 * smoothstep(0.35, 0.8, dust_n));
+        let film = film * smoothstep(0.02, 0.3, c) * (0.55 + 0.6 * wear).min(1.2);
+        let dust = ((settled * up * up * grime + film) * l.dust).clamp(0.0, 0.8);
         t.albedo = mix(t.albedo, Vec3::new(0.38, 0.34, 0.27), dust);
         t.rough = lerp(t.rough, 0.95, dust);
         t.metal *= 1.0 - dust;
@@ -783,13 +817,13 @@ pub fn shade(r: &Recipe, ctx: &Ctx) -> Texel {
             let mut dots = 0.0f32;
             for (k, f) in [34.0f32, 75.0, 150.0].into_iter().enumerate() {
                 let (d, _, id) = worley2(ctx.q * f, r.seed ^ (91 + k as u32));
-                let size = 0.12 + 0.24 * unit(id.rotate_left(7));
-                if unit(id) < sp * sp * 0.4 {
+                let size = 0.05 + 0.3 * unit(id.rotate_left(7)).powi(2);
+                if unit(id) < sp * sp * 0.22 {
                     dots = dots.max(1.0 - smoothstep(size * 0.7, size, d + (grit - 0.5) * 0.12));
                 }
             }
-            let k = ((film * 0.85 + dots * 0.7) * used).clamp(0.0, 0.8);
-            let col = Vec3::new(0.235, 0.187, 0.135) * (0.65 + 0.55 * grit);
+            let k = ((film * 0.85 + dots * 0.5) * used).clamp(0.0, 0.8);
+            let col = Vec3::new(0.2, 0.168, 0.13) * (0.65 + 0.55 * grit);
             t.albedo = mix(t.albedo, col, k);
             t.rough = lerp(t.rough, 0.97, k);
             t.metal *= 1.0 - k;
@@ -806,8 +840,8 @@ pub fn shade(r: &Recipe, ctx: &Ctx) -> Texel {
             let rim = smoothstep(0.2, 0.7, ctx.grease * 0.8 + (n - 0.5) * 0.8);
             t.albedo = mix(
                 t.albedo,
-                t.albedo * 0.55 + Vec3::new(0.05, 0.04, 0.03),
-                rim * 0.5 * used,
+                t.albedo * 0.45 + Vec3::new(0.03, 0.028, 0.025),
+                rim * 0.22 * used,
             );
             let k = (black * 0.85 * used).clamp(0.0, 0.85);
             t.albedo = mix(t.albedo, Vec3::new(0.03, 0.026, 0.022), k);

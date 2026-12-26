@@ -13,10 +13,10 @@ use crate::pieces_haul::o_block;
 
 /// Reference of the pieces in this module, for Claude.
 pub const DOC: &str = r#"CRAWLER DOZER (large ready-made details for a 15 to 30 t machine, defaults a 20 t one; origin of the hull on the ground in the middle between the tracks, x forward, y left, z up; ask for anchors by kind).
-- dozer_hull: everything between and above the tracks but the cab: main rails, belly guard, transmission case with the final drive tubes, pivot shaft and equaliser bar to the track frames, radiator guard with its louvred door, engine hood with side doors, platforms over the tracks, fuel tank, hydraulic tank and battery box, steps, handrails, lamps, exhaust, push arm trunnions on the track frames, lift cylinder yokes, drawbar. Put it in one part with two track_frame details (rollers, idlers and sprockets are your own spinning parts, as on an excavator). gauge (1.88, track centre to centre), length (2.9 = track_frame's length), shoe_width (0.56), beam_width (0.36) and frame_z [bottom, top] ([0.35, 0.6]) = the track frames' (ask track_frame's anchors), sprocket_z (0.55 its axle's height), platform_z (1.3 top of the platforms: 0.15 or more above the track's top), hood_top (2.12), hood_drop (0.1 lower at the nose), hood_width (0.96), cab [front x, rear x] ([0.42,-1.12]: the hood starts at the front one, the tank ends at the rear one), tank_height (0.66), arm_x (-0.28 push arm trunnions), arm_y (1.36 the arms' centre from the middle: clear of the shoes by 20 mm + half the arm), arm_width (0.16), lift_radius (0.06 the lift cylinders' radius), exhaust (true). Roles paint, dark (guards, frames, louvres: black), cast, tread (platform plates and steps), metal, lens, exhaust, rubber. Anchors: cab_mount (platform, middle of the cab's floor: cab_shell goes here), push_pin_l/r, lift_base_l/r (barrel ends of the two lift cylinders), track_frame_l/r, drawbar, exhaust_tip.
+- dozer_hull: everything between and above the tracks but the cab: main rails, belly guard, transmission case with the final drive tubes, pivot shaft and equaliser bar to the track frames, radiator guard with its louvred door, engine hood with side doors, platforms over the tracks, fuel tank, hydraulic tank and battery box, handrails and grab hoops, four work lamps, drawbar, exhaust, push arm trunnions on the track frames, lift cylinder yokes. Put it in one part with two track_frame details (rollers, idlers and sprockets are your own spinning parts, as on an excavator). gauge (1.88, track centre to centre), length (2.9 = track_frame's length), shoe_width (0.56), beam_width (0.36) and frame_z [bottom, top] ([0.35, 0.6]) = the track frames' (ask track_frame's anchors), sprocket_z (0.55 its axle's height; the final drive housings fit sprockets up to 0.9 m), platform_z (1.3 top of the platforms: 0.15 or more above the track's top), hood_top (2.12), hood_drop (0.1 lower at the nose), hood_width (0.96), cab [front x, rear x] ([0.42,-1.12]: the hood starts at the front one, the tank ends at the rear one), tank_height (0.66), arm_x (-0.28 push arm trunnions), arm_y (1.36 the arms' centre from the middle: clear of the shoes by 20 mm + half the arm), arm_width (0.16), lift_radius (0.06 the lift cylinders' radius), exhaust (true). Roles paint, dark (guards, frames, louvres: black), cast, tread (platform plates and steps), metal, lens, exhaust, rubber. Anchors: cab_mount (platform, middle of the cab's floor: cab_shell goes here), push_pin_l/r, lift_base_l/r (barrel ends of the two lift cylinders), track_frame_l/r, drawbar, exhaust_tip.
 - push_arms: the two box arms with their sockets, front eyes and tilt cylinder lugs, one part on a hinge about Y. Origin = middle between the trunnions. spacing (2.72 = 2 x arm_y), length (2.32 trunnion to blade pin), drop (0.14 the blade pins lie below the trunnions), width (0.16), depth (0.26), tilt_radius (0.055), tilt_at (0.6 of the length). Roles paint, metal, tread (climbing strips on the arms' tops), dark (hose block). Anchors: trunnion_l/r, blade_pin_l/r, tilt_base_l/r, tilt_port_l/r (hose block: run machine `hoses` from it to the tilt cylinder's ports).
 - push_blade: semi-U dozer blade, its own part on a hinge about X (tilt, -6 to 6 deg) with the arms as parent. Origin = middle between the arm pins behind it. width (3.26), height (1.38 cutting edge to top), pin_height (0.32 cutting edge to the pins), reach (0.34 pins to the moldboard's hollow), wing (0.62 width of each angled wing), wing_deg (24), arm_spacing (2.72), arm_width (0.16), spill_guard (0.2 above the top, slotted; 0 = none), lift [y, z] ([0.62, 0.62] lift cylinder pins above the arm pins), lift_radius (0.06), tilt_z (0.74), tilt_radius (0.055). Roles paint, edge (bare steel: bolted cutting edges and end bits), bolt, metal, pin, keeper (black). Anchors: arm_pin_l/r, lift_l/r (rod ends of the lift cylinders), tilt_l/r (rod ends of the two tilt braces), cutting_edge.
-Joining them: push_arms at the middle of push_pin_l/r, hinge y about -20 (raised) to 8 (dug in), contacts pin to the hull at both trunnions; push_blade at the middle of the arms' blade_pin_l/r, contacts pin to the arms at both; cylinders lift_l/r hull -> blade, tilt_l/r arms -> blade."#;
+Joining them: push_arms at the middle of push_pin_l/r, hinge y about -17 (raised) to 7 (dug in), contacts pin to the hull at both trunnions; push_blade at the middle of the arms' blade_pin_l/r, contacts pin to the arms at both; cylinders lift_l/r hull -> blade, tilt_l/r arms -> blade."#;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
@@ -295,7 +295,7 @@ pub(crate) fn dozer_hull(d: &DozerHull, o: &mut Out) {
                 (r, ya - y0 - 0.02),
                 (0.9 * r, ya - y0 - 0.02 + 0.42 * r),
                 (0.55 * r, ya - y0 - 0.02 + 0.8 * r),
-                (0.0, ya - y0 - 0.02 + 0.88 * r),
+                (0.0, ya - y0 - 0.02 + 0.85 * r),
             ],
         );
         // Final drive tube from the case to the track frame's housing.
@@ -832,7 +832,7 @@ pub(crate) fn dozer_hull(d: &DozerHull, o: &mut Out) {
     let zt = zp + d.tank_height as f32;
     let xt = x_tank - 0.03;
     let tw = 2.0 * (hw + 0.1);
-    let tank = |x: f32, h: f32| st(x, 0.0, zp + 0.5 * h, tw, h, 0.07);
+    let tank = |x: f32, h: f32| st(x, 0.0, zp + 0.5 * h, tw, h, 0.045);
     let ht = d.tank_height as f32;
     moulded(
         o,
@@ -855,7 +855,7 @@ pub(crate) fn dozer_hull(d: &DozerHull, o: &mut Out) {
             (0.0, 0.07),
         ],
     );
-    // Hold-down straps over the tank, a bolted sump cover, a sight tube.
+    // The tank's own outline over the back; a bolted sump cover, a sight tube.
     let mut path = vec![v2(xr + 0.0205, zp + 0.01)];
     let bend = v2(xr + 0.05, zp + 0.86 * ht - 0.03);
     for a in [180.0f32, 158.0, 136.0, 118.0] {
@@ -863,10 +863,19 @@ pub(crate) fn dozer_hull(d: &DozerHull, o: &mut Out) {
     }
     path.push(v2(xr + 0.2, zp + ht + 0.0005));
     path.push(v2(xt - 0.005, zp + ht + 0.0005));
-    let strap = band(&path, 0.009);
-    for y in [-0.33f32, 0.33] {
-        side(o, "dark", &strap, &[], (y - 0.03, y + 0.03));
-        bolt(o, "metal", v3(xr + 0.0165, y, zp + 0.05), -Vec3::X, 0.02);
+    // Welded seams where the end caps meet the wrapper, and bolted feet.
+    for y in [-(0.5 * tw - 0.085), 0.5 * tw - 0.085] {
+        side(o, "paint", &band(&path, 0.005), &[], (y - 0.006, y + 0.006));
+        side(
+            o,
+            "paint",
+            &rect(xr - 0.03, xr + 0.026, zp - 0.002, zp + 0.085, 0.008),
+            &[],
+            (y - 0.05, y + 0.05),
+        );
+        for s in [-0.03f32, 0.03] {
+            bolt(o, "metal", v3(xr - 0.03, y + s, zp + 0.045), -Vec3::X, 0.02);
+        }
     }
     boss(
         o,
@@ -911,7 +920,7 @@ pub(crate) fn dozer_hull(d: &DozerHull, o: &mut Out) {
         o.add(
             "paint",
             crate::generators::at(
-                crate::smooth::rounded(size.to_array(), crate::smooth::Soft::round(0.03)),
+                crate::smooth::rounded(size.to_array(), crate::smooth::Soft::round(0.014)),
                 c,
             ),
         );
@@ -940,6 +949,24 @@ pub(crate) fn dozer_hull(d: &DozerHull, o: &mut Out) {
             (0.0, 0.056),
         ],
     );
+    // A grab hoop at the platform's front corner: the push arm's tread is the
+    // step below it.
+    both_sides(o, |o| {
+        let x = x_cab + 0.13;
+        rail(
+            o,
+            "dark",
+            &[
+                v3(x, ye - 0.04, zp),
+                v3(x, ye - 0.04, zp + 0.42),
+                v3(x + 0.17, ye - 0.04, zp + 0.42),
+                v3(x + 0.17, ye - 0.04, zp),
+            ],
+            -Vec3::Z,
+            0.0,
+            0.015,
+        );
+    });
     // Hydraulic lines along the hull's side to each lift cylinder's block.
     both_sides(o, |o| {
         let p = d.port();
@@ -950,14 +977,32 @@ pub(crate) fn dozer_hull(d: &DozerHull, o: &mut Out) {
             rod(
                 o,
                 "metal",
-                &[
-                    v3(x, y, p.z - 0.02),
-                    v3(x, y, z),
-                    v3(x_cab + 0.44, y, z),
-                    v3(x_cab + 0.44, hw - 0.035, z),
-                ],
+                &[v3(x, y, p.z - 0.02), v3(x, y, z), v3(x_cab + 0.3655, y, z)],
                 0.0095,
                 0.04,
+            );
+            // Through the platform's rib in a bulkhead union, then in under
+            // the cab.
+            for s in [-1.0f32, 1.0] {
+                boss(
+                    o,
+                    "metal",
+                    v3(x_cab + 0.36 + 0.0055 * s, y, z),
+                    Vec3::X * s,
+                    0.0165,
+                    0.016,
+                );
+            }
+            rod(
+                o,
+                "metal",
+                &[
+                    v3(x_cab + 0.3545, y, z),
+                    v3(x_cab - 0.05, y, z),
+                    v3(x_cab - 0.05, hw + 0.01, z),
+                ],
+                0.0095,
+                0.03,
             );
         }
         for x in [x_cab + 0.56, xn - 0.52] {
@@ -1177,6 +1222,17 @@ pub(crate) fn push_arms(a: &PushArms, o: &mut Out) {
             Vec3::Y,
             (0.0858, r),
             0.15,
+        );
+        // Its outer cover keeps soil off the ball.
+        boss(o, "paint", v3(0.0, y + 0.0738, 0.0), Vec3::Y, 0.104, 0.014);
+        bolt_circle(
+            o,
+            "metal",
+            v3(0.0, y + 0.0878, 0.0),
+            Vec3::Y,
+            0.082,
+            6,
+            0.016,
         );
         for z in [-r - 0.02, r + 0.02] {
             for yy in [-0.045f32, 0.045] {
