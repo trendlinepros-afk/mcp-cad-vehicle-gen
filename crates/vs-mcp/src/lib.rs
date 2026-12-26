@@ -190,10 +190,16 @@ mod tests {
             "fe80::1",
             "::ffff:10.0.0.1",
         ] {
-            assert!(!tools::is_public(bad.parse().unwrap()), "{bad}");
+            assert!(
+                !vs_research::images::is_public(bad.parse().unwrap()),
+                "{bad}"
+            );
         }
         for good in ["93.184.216.34", "2606:2800:220:1:248:1893:25c8:1946"] {
-            assert!(tools::is_public(good.parse().unwrap()), "{good}");
+            assert!(
+                vs_research::images::is_public(good.parse().unwrap()),
+                "{good}"
+            );
         }
         for url in [
             "http://example.com/a.jpg",

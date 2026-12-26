@@ -39,11 +39,75 @@ fn fingerprint(bytes: &[u8]) -> u64 {
     h
 }
 
-pub async fn fetch(client: &reqwest::Client, url: &str) -> Result<Vec<u8>, String> {
-    if !(url.starts_with("https://") || url.starts_with("http://")) {
-        return Err("not a web URL".into());
+/// An address on the public internet (not this computer, the local
+/// network or another private range).
+pub fn is_public(ip: std::net::IpAddr) -> bool {
+    use std::net::IpAddr;
+    match ip {
+        IpAddr::V4(v) => {
+            let o = v.octets();
+            !(v.is_private()
+                || v.is_loopback()
+                || v.is_link_local()
+                || v.is_unspecified()
+                || v.is_broadcast()
+                || v.is_multicast()
+                || v.is_documentation()
+                || o[0] == 0
+                || (o[0] == 100 && (o[1] & 0xc0) == 64)
+                || (o[0] == 192 && o[1] == 0 && o[2] == 0)
+                || o[0] >= 240)
+        }
+        IpAddr::V6(v) => {
+            if let Some(m) = v.to_ipv4_mapped() {
+                return is_public(IpAddr::V4(m));
+            }
+            let s = v.segments();
+            !(v.is_loopback()
+                || v.is_unspecified()
+                || v.is_multicast()
+                || (s[0] & 0xfe00) == 0xfc00
+                || (s[0] & 0xffc0) == 0xfe80)
+        }
     }
-    let resp = client.get(url).send().await.map_err(|e| e.to_string())?;
+}
+
+/// Only https links to hosts on the public internet may be fetched.
+pub fn public_https(url: &reqwest::Url) -> Result<(), String> {
+    use std::net::ToSocketAddrs;
+    if url.scheme() != "https" {
+        return Err("only https links can be downloaded".into());
+    }
+    let host = url.host_str().ok_or("the link has no host")?;
+    let addrs: Vec<_> = (host, url.port_or_known_default().unwrap_or(443))
+        .to_socket_addrs()
+        .map_err(|_| format!("can't find the host {host}"))?
+        .collect();
+    if addrs.is_empty() || addrs.iter().any(|a| !is_public(a.ip())) {
+        return Err(format!(
+            "{host} is not a public web address: only pictures from the public internet can be downloaded"
+        ));
+    }
+    Ok(())
+}
+
+/// Follow redirects only while every hop is held to the same rule.
+pub fn public_redirects() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        if attempt.previous().len() >= 5 {
+            return attempt.error("too many redirects");
+        }
+        match public_https(attempt.url()) {
+            Ok(()) => attempt.follow(),
+            Err(e) => attempt.error(e),
+        }
+    })
+}
+
+pub async fn fetch(client: &reqwest::Client, url: &str) -> Result<Vec<u8>, String> {
+    let url = reqwest::Url::parse(url).map_err(|_| "not a web link".to_string())?;
+    public_https(&url)?;
+    let mut resp = client.get(url).send().await.map_err(|e| e.to_string())?;
     if !resp.status().is_success() {
         return Err(format!("HTTP {}", resp.status()));
     }
@@ -52,17 +116,22 @@ pub async fn fetch(client: &reqwest::Client, url: &str) -> Result<Vec<u8>, Strin
             return Err("file too large".into());
         }
     }
-    let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
-    if bytes.len() > photos::MAX_BYTES {
-        return Err("file too large".into());
+    // Never keep more than a photo may be, whatever the server sends.
+    let mut bytes = Vec::new();
+    while let Some(part) = resp.chunk().await.map_err(|e| e.to_string())? {
+        bytes.extend_from_slice(&part);
+        if bytes.len() > photos::MAX_BYTES {
+            return Err("file too large".into());
+        }
     }
-    Ok(bytes.to_vec())
+    Ok(bytes)
 }
 
 pub fn client() -> reqwest::Client {
     reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(30))
         .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) VehicleStudio/0.1")
+        .redirect(public_redirects())
         .build()
         .expect("http client")
 }
@@ -140,6 +209,22 @@ mod tests {
             .unwrap_err()
             .contains("too small"));
         assert!(check_image(b"<html>not an image</html>").is_err());
+    }
+
+    #[test]
+    fn only_public_https_links_pass() {
+        let ok = |u: &str| public_https(&reqwest::Url::parse(u).unwrap()).is_ok();
+        assert!(ok("https://1.1.1.1/a.jpg"));
+        for bad in [
+            "http://1.1.1.1/a.jpg",
+            "https://127.0.0.1/a.jpg",
+            "https://192.168.1.1/a.jpg",
+            "https://169.254.169.254/latest",
+            "https://[::1]/a.jpg",
+            "file:///etc/passwd",
+        ] {
+            assert!(!ok(bad), "{bad}");
+        }
     }
 
     #[test]
