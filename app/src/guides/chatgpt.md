@@ -45,4 +45,4 @@ Or click **Bake textures** in Vehicle Studio yourself.
 - Quit ChatGPT completely, also from the icons beside the clock, and open it again.
 - A work or school account can have this switched off. Ask whoever runs it, or use your own account.
 
-*Written from OpenAI's own help pages on 26 December 2026. Buttons in ChatGPT may have moved since.*
+*Written on 26 December 2026 from search results of OpenAI's help pages, and not tried in the real app yet. A button may have another name.*
