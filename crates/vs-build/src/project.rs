@@ -212,11 +212,73 @@ pub fn read_map(project: &Path, key: &str, kind: &str) -> Result<Vec<u8>, String
         .map_err(|e| e.to_string())
 }
 
+/// Makers' names in what an exported model shows: its file name and the
+/// names of its parts and materials. `marks` is the project's own make and
+/// model. (The .glb holds no other text; its pictures are the app's baked
+/// maps. Whole-file scanning would trip over random bytes and numbers.)
+fn brand_names(scene: &Scene, marks: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = scene
+        .nodes
+        .iter()
+        .map(|n| ("part", &n.name))
+        .chain(scene.materials.iter().map(|m| ("material", &m.name)))
+        .filter_map(|(kind, name)| {
+            brand_in(name, marks).map(|w| format!("{kind} `{name}` has the name `{w}`"))
+        })
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// The maker's name or the project's make or model in `text`, if any.
+fn brand_in(text: &str, marks: &[String]) -> Option<String> {
+    // `cat_320-boom` and `CAT 320 boom` read the same.
+    let plain = |s: &str| {
+        s.to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let low = plain(text);
+    let is_word = |w: &str| low.split(' ').any(|token| token == w);
+    vs_pack::export::MAKERS
+        .iter()
+        .find(|w| is_word(w))
+        .map(|w| w.to_string())
+        .or_else(|| {
+            marks
+                .iter()
+                .map(|m| plain(m))
+                // A short one ("cat", "20") only as a word of its own, or
+                // it would be found inside "location" and "bolt_120".
+                .find(|m| match m.chars().count() {
+                    0 | 1 => false,
+                    2 | 3 => is_word(m),
+                    _ => low.contains(m.as_str()),
+                })
+        })
+}
+
 /// Export the model as .glb (with baked maps when they're current) into
-/// the project's `exports/` folder. Returns the file path.
+/// the project's `exports/` folder. Returns the file path. Refused while a
+/// part or material carries a maker's name; a file name that would have one
+/// (from the project's name) becomes plain `machine.glb`. Only the model and
+/// its baked maps go in: never the project's photos.
 pub fn export_glb(worker: &mut Worker, project: &Path, file_stem: &str) -> Result<PathBuf, String> {
     let m = machine(project)?;
     let p = prepare(worker, project, &m)?;
+    let marks: Vec<String> = Project::open(project)
+        .map(|p| [p.meta.make, p.meta.model].into_iter().flatten().collect())
+        .unwrap_or_default();
+    let brands = brand_names(&p.scene, &marks);
+    if !brands.is_empty() {
+        return Err(format!(
+            "Not exported: exports must be free of makers' names. Rename these first:\n- {}",
+            brands.join("\n- ")
+        ));
+    }
     let index = p.baked.clone();
     let lookup = |node: usize, surface: usize| -> Option<(String, vs_export::MapFiles)> {
         let e = index
@@ -248,8 +310,79 @@ pub fn export_glb(worker: &mut Worker, project: &Path, file_stem: &str) -> Resul
         .collect();
     let path = dir.join(format!(
         "{}.glb",
-        if stem.is_empty() { "machine" } else { &stem }
+        if stem.is_empty() || brand_in(&stem, &marks).is_some() {
+            "machine"
+        } else {
+            &stem
+        }
     ));
     std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
     Ok(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vs_project::MachineClass;
+
+    #[test]
+    fn finds_makers_and_the_projects_own_names() {
+        let marks = vec!["Acme".to_string(), "X 20".into(), "CAT".into()];
+        for bad in [
+            "Komatsu_boom",
+            "acme yellow",
+            "decal_x-20",
+            "cat_grille",
+            "stick (VOLVO)",
+        ] {
+            assert!(brand_in(bad, &marks).is_some(), "{bad}");
+        }
+        for good in ["catwalk", "location_bracket", "bolt_120", "category", "ram"] {
+            assert_eq!(brand_in(good, &marks), None, "{good}");
+        }
+    }
+
+    fn machine(part: &str) -> Machine {
+        serde_json::from_value(serde_json::json!({ "family": "custom", "params": {
+            "materials": [{ "name": "paint", "color": [0.9, 0.7, 0.1] }],
+            "parts": [{ "name": part, "shape": { "type": "box", "size": [1.0, 1.0, 1.0] },
+                        "position": [0, 0, 0.5], "material": "paint" }]
+        }}))
+        .unwrap()
+    }
+
+    #[test]
+    fn export_is_brand_free_and_holds_no_photos() {
+        let root = std::env::temp_dir().join(format!("vs-export-brand-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let mut p = Project::create(&root, "Acme X20 digger", MachineClass::Excavator).unwrap();
+        p.set_identity("Acme", "X20", "").unwrap();
+        // A reference photo with bytes to look for in the export.
+        let photo = b"\x89PNG-reference-photo-of-the-real-machine";
+        std::fs::create_dir_all(p.path.join("photos")).unwrap();
+        std::fs::write(p.path.join("photos/ref.png"), photo).unwrap();
+        let mut w = Worker::new(None);
+        let save = |m: &Machine| vs_project::write_json(&p.path.join(MACHINE_FILE), m).unwrap();
+        let stem = vs_project::slugify(&p.meta.name);
+
+        for bad in ["Komatsu_boom", "acme_badge"] {
+            save(&machine(bad));
+            let e = export_glb(&mut w, &p.path, &stem).unwrap_err();
+            assert!(e.contains(bad), "{e}");
+        }
+        let written = std::fs::read_dir(p.path.join("exports")).map_or(0, |d| d.count());
+        assert_eq!(written, 0, "nothing written");
+
+        save(&machine("boom"));
+        let out = export_glb(&mut w, &p.path, &stem).unwrap();
+        // The project's name has the maker in it: not in the file name.
+        assert_eq!(out.file_name().unwrap(), "machine.glb");
+        let bytes = std::fs::read(&out).unwrap();
+        assert!(!bytes.windows(photo.len()).any(|w| w == photo));
+        let doc = vs_export::read_json(&bytes).unwrap();
+        assert!(doc.get("images").is_none(), "no pictures without a bake");
+        let named = export_glb(&mut w, &p.path, "pump-skid").unwrap();
+        assert_eq!(named.file_name().unwrap(), "pump-skid.glb");
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

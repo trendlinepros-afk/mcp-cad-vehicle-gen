@@ -15,3 +15,4 @@ vs-scene.workspace = true
 vs-project.workspace = true
 vs-texture.workspace = true
 vs-export.workspace = true
+vs-pack.workspace = true
