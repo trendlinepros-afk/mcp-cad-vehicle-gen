@@ -1902,11 +1902,11 @@ pub(crate) fn sluice(b: &Sluice, o: &mut Out) {
         o_block(
             &mut one,
             "mat",
-            (x, x + 0.006),
+            (x, x + 0.012),
             (-w + 0.008, w - 0.008),
             (0.012, 0.017),
         );
-        x += 0.03;
+        x += 0.055;
     }
     for y in [-w + 0.022, w - 0.022] {
         o_block(

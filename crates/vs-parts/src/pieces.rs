@@ -56,6 +56,8 @@ pub fn rub(d: &PartDetail, node: usize) -> Option<vs_scene::Rub> {
         Detail::DozerBlade(p) => p.rub(),
         Detail::PushBlade(p) => p.rub(),
         Detail::DumpBody(p) => p.rub(),
+        Detail::LoaderBucket(p) => p.rub(),
+        Detail::HaulBody(p) => p.rub(),
         _ => return None,
     };
     let rot = crate::custom::euler_quat(d.rotation_deg);
@@ -85,4 +87,151 @@ pub fn pieces_doc() -> String {
         crate::pieces_dozer::DOC,
     ]
     .join("\n\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::generators::expand;
+
+    /// The dozer, loader, hauler and wash plant pieces: (settings, most
+    /// triangles). The defaults, then odd sizes that must still build.
+    const PIECES: &[(&str, usize)] = &[
+        (r#"{"kind":"dozer_hull"}"#, 58_000),
+        (r#"{"kind":"push_arms"}"#, 15_000),
+        (r#"{"kind":"push_blade"}"#, 24_000),
+        (
+            r#"{"kind":"push_blade","width":2.4,"wing":0.3,"wing_deg":0,"spill_guard":0,"arm_spacing":2.0}"#,
+            24_000,
+        ),
+        (r#"{"kind":"loader_front"}"#, 45_000),
+        (
+            r#"{"kind":"loader_front","fenders":false,"lamps":false}"#,
+            45_000,
+        ),
+        (r#"{"kind":"loader_rear"}"#, 58_000),
+        (
+            r#"{"kind":"loader_rear","fenders":false,"hood_drop":0.0}"#,
+            58_000,
+        ),
+        (r#"{"kind":"loader_arms"}"#, 20_000),
+        (r#"{"kind":"bellcrank"}"#, 6_000),
+        (r#"{"kind":"loader_link"}"#, 4_000),
+        (r#"{"kind":"loader_bucket"}"#, 10_000),
+        (r#"{"kind":"loader_bucket","width":2.4,"teeth":8}"#, 14_000),
+        (r#"{"kind":"hauler_tractor"}"#, 58_000),
+        (r#"{"kind":"hauler_tractor","fenders":false}"#, 58_000),
+        (r#"{"kind":"hauler_frame"}"#, 68_000),
+        (r#"{"kind":"haul_body"}"#, 26_000),
+        (
+            r#"{"kind":"haul_body","width":3.2,"front":5.0,"height":1.8,"tail_rise":0.9,"ribs":8}"#,
+            26_000,
+        ),
+        (r#"{"kind":"wash_frame"}"#, 76_000),
+        (
+            r#"{"kind":"wash_frame","walkway":false,"chute":false,"tilt_deg":3}"#,
+            76_000,
+        ),
+        (r#"{"kind":"wash_hopper"}"#, 16_000),
+        (
+            r#"{"kind":"wash_hopper","bars":16,"grizzly_tilt_deg":0}"#,
+            20_000,
+        ),
+        (r#"{"kind":"trommel"}"#, 60_000),
+        (
+            r#"{"kind":"trommel","diameter":0.6,"length":1.8,"rings":0.75,"screen":[-0.2,0.8],"mouth":0.45,"lifters":0}"#,
+            60_000,
+        ),
+        (r#"{"kind":"sluice"}"#, 36_000),
+        (
+            r#"{"kind":"sluice","length":1.5,"width":0.45,"riffles":8,"head_z":0.6}"#,
+            36_000,
+        ),
+        (r#"{"kind":"water_pump"}"#, 19_000),
+        (r#"{"kind":"water_pump","size":0.5}"#, 19_000),
+    ];
+
+    fn detail(json: &str) -> Detail {
+        serde_json::from_str(json).unwrap_or_else(|e| panic!("{json}: {e}"))
+    }
+
+    #[test]
+    fn machine_pieces_build_within_their_budget_and_roles() {
+        let mut bad = Vec::new();
+        for (json, most) in PIECES {
+            let d = detail(json);
+            let parts = match expand(&d) {
+                Ok(p) => p,
+                Err(e) => {
+                    bad.push(format!("{json}: {e}"));
+                    continue;
+                }
+            };
+            let n: usize = parts.iter().map(|(_, m)| m.indices.len() / 3).sum();
+            if n < 200 || n > *most {
+                bad.push(format!("{json}: {n} triangles, at most {most}"));
+            }
+            for (role, m) in &parts {
+                if !d.roles().contains(&role.as_str()) {
+                    bad.push(format!("{json}: role {role} is not listed"));
+                }
+                if !m
+                    .positions
+                    .iter()
+                    .chain(&m.normals)
+                    .flatten()
+                    .all(|v| v.is_finite())
+                {
+                    bad.push(format!("{json}: {role} has a bad vertex or normal"));
+                }
+                if m.positions.len() != m.normals.len() {
+                    bad.push(format!("{json}: {role} misses normals"));
+                }
+            }
+            let doc = pieces_doc();
+            if !doc.contains(&format!("- {}:", d.name())) {
+                bad.push(format!("{}: no entry in the guide", d.name()));
+            }
+            let one = PartDetail {
+                kind: d,
+                position: [0.0; 3],
+                rotation_deg: [0.0; 3],
+                ..serde_json::from_str(json).unwrap()
+            };
+            if anchors(&one).is_none_or(|a| a.is_empty()) {
+                bad.push(format!("{json}: no anchors"));
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    #[test]
+    fn machine_pieces_refuse_sizes_that_cannot_work() {
+        for json in [
+            r#"{"kind":"trommel","pitch":0.02,"hole":0.01}"#,
+            r#"{"kind":"trommel","rings":1.3}"#,
+            r#"{"kind":"sluice","riffles":60}"#,
+            r#"{"kind":"sluice","head_z":0.2}"#,
+            r#"{"kind":"wash_frame","axis":[0.0,1.0]}"#,
+            r#"{"kind":"wash_hopper","rise":0.3}"#,
+            r#"{"kind":"haul_body","tail_rise":2.0}"#,
+            r#"{"kind":"hauler_frame","axles":[-2.75,-3.5]}"#,
+            r#"{"kind":"hauler_tractor","nose":1.0}"#,
+            r#"{"kind":"water_pump","size":9}"#,
+        ] {
+            assert!(expand(&detail(json)).is_err(), "{json} should be refused");
+        }
+    }
+
+    #[test]
+    fn buckets_blades_and_beds_say_where_they_wear() {
+        for json in [
+            r#"{"kind":"loader_bucket"}"#,
+            r#"{"kind":"push_blade"}"#,
+            r#"{"kind":"haul_body"}"#,
+        ] {
+            let d: PartDetail = serde_json::from_str(json).unwrap();
+            assert!(rub(&d, 0).is_some(), "{json}");
+        }
+    }
 }

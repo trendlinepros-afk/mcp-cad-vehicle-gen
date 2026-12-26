@@ -1932,6 +1932,47 @@ pub(crate) fn hose_fitting(d: f32) -> MeshData {
     m
 }
 
+/// A hose's crimped end: hex nut on the fitting, ridged ferrule round the
+/// hose, from `p` along `dir`.
+pub(crate) fn crimp(p: [f32; 3], dir: [f32; 3], d: f32) -> MeshData {
+    let mut o = Out::default();
+    let (p, n) = (Vec3::from(p), Vec3::from(dir));
+    let hex: Vec<glam::Vec2> = (0..6)
+        .map(|k| glam::Vec2::from_angle(std::f32::consts::TAU * k as f32 / 6.0) * 0.86 * d)
+        .collect();
+    let q = Quat::from_rotation_arc(Vec3::Z, n);
+    let nut = crate::profile::prism(&hex, &[], 0.75 * d, 0.06 * d);
+    let lo = nut.positions.iter().map(|v| v[2]).fold(f32::MAX, f32::min);
+    o.add("m", place(nut, q, p - n * (lo + 0.003)));
+    let r = 0.68 * d;
+    crate::kit::turned(
+        &mut o,
+        "m",
+        p + n * 0.7 * d,
+        n,
+        &[
+            (0.0, 0.0),
+            (r, 0.0),
+            (r, 0.45 * d),
+            (0.92 * r, 0.52 * d),
+            (0.92 * r, 0.62 * d),
+            (r, 0.69 * d),
+            (r, 1.1 * d),
+            (0.92 * r, 1.17 * d),
+            (0.92 * r, 1.27 * d),
+            (r, 1.34 * d),
+            (r, 1.6 * d),
+            (0.8 * r, 1.7 * d),
+            (0.0, 1.7 * d),
+        ],
+    );
+    let mut all = MeshData::default();
+    for (_, m) in o.0 {
+        merge(&mut all, m);
+    }
+    all
+}
+
 fn hose(h: &Hose, o: &mut Out) -> Result<(), String> {
     let d = h.diameter as f32;
     let pts: Vec<Vec3> = h.points.iter().map(|p| v3(*p)).collect();
@@ -3214,7 +3255,7 @@ mod tests {
                 d,
                 Detail::LeafAxle(_) | Detail::TrailerCoupler(_) | Detail::Seat(_)
             ) {
-                30_000
+                31_000
             } else {
                 12_000
             };

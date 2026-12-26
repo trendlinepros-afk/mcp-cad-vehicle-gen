@@ -160,6 +160,7 @@ fn summarize(name: &str, args: &Value) -> String {
                 ("upsert_parts", "parts"),
                 ("upsert_tracks", "tracks"),
                 ("upsert_cylinders", "cylinders"),
+                ("upsert_hoses", "hoses"),
                 ("remove", "remove"),
             ] {
                 let n = names(key);

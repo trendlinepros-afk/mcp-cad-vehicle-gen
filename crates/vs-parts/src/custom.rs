@@ -451,6 +451,46 @@ pub struct CustomContact {
     pub kind: vs_scene::rules::ContactKind,
 }
 
+/// A hose between two parts that move against each other. It leaves each
+/// fitting straight along its `dir`, then bends freely; it is drawn again
+/// for every pose. Checked at every joint angle: it may hit nothing.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct CustomHose {
+    pub name: String,
+    pub from: HoseEnd,
+    pub to: HoseEnd,
+    /// Outer diameter (0.015 to 0.03 on most machines).
+    pub diameter: f64,
+    pub material: String,
+    /// The crimped fittings at both ends (left out: the hose's material).
+    #[serde(default)]
+    pub fitting_material: Option<String>,
+}
+
+/// One end of a hose: a point on a part with the way the hose leaves it,
+/// or a cylinder's port.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(untagged)]
+pub enum HoseEnd {
+    Part {
+        part: String,
+        point: [f64; 3],
+        dir: [f64; 3],
+    },
+    Port {
+        cylinder: String,
+        port: CylinderPort,
+    },
+}
+
+/// Both ports sit on the barrel near its base eye, facing up.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CylinderPort {
+    Base,
+    Head,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
 pub struct CustomMachine {
@@ -458,6 +498,9 @@ pub struct CustomMachine {
     pub parts: Vec<CustomPart>,
     pub tracks: Vec<CrawlerTrack>,
     pub cylinders: Vec<CustomCylinder>,
+    /// Hoses across joints: they bend with the machine.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hoses: Vec<CustomHose>,
     /// 0 = brand new ... 1 = derelict.
     #[serde(default = "condition")]
     pub condition: f32,
@@ -474,6 +517,7 @@ impl Default for CustomMachine {
             parts: Vec::new(),
             tracks: Vec::new(),
             cylinders: Vec::new(),
+            hoses: Vec::new(),
             condition: condition(),
         }
     }
@@ -680,6 +724,40 @@ impl CustomMachine {
                     "cylinder `{}`: name already used",
                     c.name
                 )));
+            }
+        }
+        for h in &self.hoses {
+            let err = |m: String| Err(BuildError::Param(format!("hose `{}`: {m}", h.name)));
+            for e in [&h.from, &h.to] {
+                match e {
+                    HoseEnd::Part { part, dir, .. } => {
+                        if !names.contains_key(part.as_str()) {
+                            return err(format!("unknown part `{part}`"));
+                        }
+                        if dir.iter().map(|v| v * v).sum::<f64>() < 1e-9 {
+                            return err("an end's dir must point somewhere: the way the hose leaves the fitting".into());
+                        }
+                    }
+                    HoseEnd::Port { cylinder, .. } => {
+                        if !self.cylinders.iter().any(|c| &c.name == cylinder) {
+                            return err(format!("unknown cylinder `{cylinder}`"));
+                        }
+                    }
+                }
+            }
+            for m in [Some(&h.material), h.fitting_material.as_ref()]
+                .into_iter()
+                .flatten()
+            {
+                if !self.materials.iter().any(|x| &x.name == m) {
+                    return err(format!("unknown material `{m}`"));
+                }
+            }
+            if !(0.005..=0.2).contains(&h.diameter) {
+                return err("diameter must be 0.005 to 0.2 m".into());
+            }
+            if names.contains_key(h.name.as_str()) || others.insert(h.name.as_str(), ()).is_some() {
+                return err("name already used".into());
             }
         }
         for p in &self.parts {
@@ -1315,6 +1393,7 @@ pub fn build<K: Kernel>(k: &mut K, m: &CustomMachine) -> BuildResult<Scene> {
         }
     }
     // Hydraulic cylinders between parts.
+    let mut ports: HashMap<&str, [vs_scene::Anchor; 2]> = HashMap::new();
     for c in &m.cylinders {
         let (a, b) = (node_of[c.from.as_str()], node_of[c.to.as_str()]);
         let drivers = joints_between(&ctx, a, b);
@@ -1325,7 +1404,7 @@ pub fn build<K: Kernel>(k: &mut K, m: &CustomMachine) -> BuildResult<Scene> {
             )));
         }
         let rod = mat_index[c.rod_material.as_str()];
-        crate::details::hydraulic_cylinder(
+        let nodes = crate::details::hydraulic_cylinder(
             &mut ctx,
             crate::details::CylinderSpec {
                 name: &c.name,
@@ -1343,6 +1422,42 @@ pub fn build<K: Kernel>(k: &mut K, m: &CustomMachine) -> BuildResult<Scene> {
                     .unwrap_or(rod),
             },
         )?;
+        ports.insert(c.name.as_str(), nodes.ports);
+    }
+    let mut fittings: Vec<(usize, usize, vs_scene::MeshData)> = Vec::new();
+    for h in &m.hoses {
+        let end = |e: &HoseEnd| match e {
+            HoseEnd::Part { part, point, dir } => vs_scene::Anchor {
+                node: node_of[part.as_str()],
+                point: point.map(|v| v as f32),
+                dir: glam::Vec3::from(dir.map(|v| v as f32)).normalize().into(),
+            },
+            HoseEnd::Port { cylinder, port } => ports[cylinder.as_str()][match port {
+                CylinderPort::Base => 0,
+                CylinderPort::Head => 1,
+            }]
+            .clone(),
+        };
+        let material = mat_index[h.material.as_str()];
+        let fit = h
+            .fitting_material
+            .as_deref()
+            .map_or(material, |n| mat_index[n]);
+        let (a, b) = (end(&h.from), end(&h.to));
+        for e in [&a, &b] {
+            fittings.push((
+                e.node,
+                fit,
+                crate::generators::crimp(e.point, e.dir, h.diameter as f32),
+            ));
+        }
+        ctx.hoses.push(vs_scene::Hose {
+            name: h.name.clone(),
+            a,
+            b,
+            radius: 0.5 * h.diameter as f32,
+            material,
+        });
     }
     let materials = m
         .materials
@@ -1360,6 +1475,13 @@ pub fn build<K: Kernel>(k: &mut K, m: &CustomMachine) -> BuildResult<Scene> {
         })
         .collect();
     let mut scene = ctx.finish(materials)?;
+    for (node, material, mesh) in fittings {
+        scene.nodes[node].surfaces.push(vs_scene::Surface {
+            material,
+            mesh,
+            texture_size: 0,
+        });
+    }
     scene.condition = m.condition.clamp(0.0, 1.0);
     // Hinges stop where the part would meet another (real end stops).
     vs_scene::rules::fit_joint_limits(&mut scene, &Default::default());
@@ -1620,6 +1742,7 @@ mod tests {
         let mut m = tracked();
         m.cylinders[0].to = "under".into();
         m.cylinders[0].from = "upper".into();
+        m.cylinders[0].to_point = [1.9, 0.0, -0.15];
         let c = m.cylinders[0].clone();
         let s = build(&mut PreviewKernel::new(), &m).unwrap();
         let at = |n: &str| s.nodes.iter().position(|x| x.name == n).unwrap();
@@ -1639,6 +1762,46 @@ mod tests {
             assert!((w[ba].transform_vector3(Vec3::X) - d).length() < 1e-4);
             assert!((w[ro].transform_vector3(Vec3::X) + d).length() < 1e-4);
         }
+    }
+
+    #[test]
+    fn hoses_cross_a_joint_and_may_hit_nothing() {
+        let machine = |z: f64| -> CustomMachine {
+            serde_json::from_value(serde_json::json!({
+                "materials": [{"name": "paint", "color": [1, 0.7, 0]}, {"name": "rubber", "color": [0.05, 0.05, 0.05]}],
+                "parts": [
+                    {"name": "base", "material": "paint",
+                     "shapes": [{"shape": {"type": "box", "size": [1.0, 0.4, 0.2]}, "position": [0, 0, 0.1]},
+                                {"shape": {"type": "box", "size": [0.04, 0.4, 0.6]}, "position": [0.2, 0, 0.45]}]},
+                    {"name": "arm", "parent": "base", "position": [0.5, 0, 0.25], "material": "paint",
+                     "shapes": [{"shape": {"type": "box", "size": [1.0, 0.1, 0.1]}, "position": [0.4, 0, 0]}],
+                     "hinge": {"axis": "y", "min_deg": -60, "max_deg": 0}}
+                ],
+                "hoses": [{"name": "feed", "diameter": 0.02, "material": "rubber",
+                    "from": {"part": "base", "point": [-0.3, 0, z], "dir": [0, 0, 1]},
+                    "to": {"part": "arm", "point": [0.5, 0, 0.05], "dir": [0, 0, 1]}}]
+            }))
+            .unwrap()
+        };
+        // Through the upright plate: refused. Beside it, from the arm's own
+        // side, it hangs free.
+        let s = build(&mut PreviewKernel::new(), &machine(0.2)).unwrap();
+        let v = vs_scene::rules::check(&s, &Default::default());
+        assert!(v.iter().any(|v| v.message.contains("hose `feed`")), "{v:?}");
+        let mut m = machine(0.2);
+        m.hoses[0].from = HoseEnd::Part {
+            part: "base".into(),
+            point: [0.35, 0.0, 0.2],
+            dir: [0.0, 0.0, 1.0],
+        };
+        let s = build(&mut PreviewKernel::new(), &m).unwrap();
+        let v = vs_scene::rules::check(&s, &Default::default());
+        assert!(v.is_empty(), "{}", vs_scene::rules::report(&v));
+        m.hoses[0].to = HoseEnd::Port {
+            cylinder: "none".into(),
+            port: CylinderPort::Base,
+        };
+        assert!(build(&mut PreviewKernel::new(), &m).is_err());
     }
 
     #[test]

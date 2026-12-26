@@ -72,12 +72,65 @@ Proportions: A-frame tongue 1.2 to 1.5 m ahead of the body to a 2 5/16 in ball c
         stages: "1 frame: tongue, coupler, jack, main rails and cross-members, axles on springs, wheels, fenders. 2 body on its rear hinge with the hoist, tailgate on its pivots. 3 tongue box, chains, lamps, tarp roller, D-rings, bolts.",
     },
     Guide {
-        keys: &["wheel loader", "loader", "skid steer", "compact track loader", "ctl"],
-        title: "Loaders",
-        sizes: "Wheel loader by weight: 6 t: 5.8 m long, 2.1 m wide, 2.9 m high, bucket 1.0 m3, tyres 17.5R25 (1.35 m). 13 t: 7.4 m, 2.5 m, 3.3 m, 2.3 m3, 20.5R25 (1.49 m). 19 t: 8.3 m, 2.9 m, 3.4 m, 3.3 m3, 23.5R25 (1.62 m). 30 t: 9.4 m, 3.2 m, 3.6 m, 5 m3, 26.5R25 (1.75 m). Articulated in the middle, 37 to 40 deg each way; wheelbase 0.4 x length.\nSkid steer / compact track loader: 2.6 to 5.5 t; 3.4 to 3.9 m long with bucket, 1.5 to 2.0 m wide, 2.0 to 2.15 m high; rated load 0.6 to 1.6 t; wheels 10-16.5 or 12-16.5 (0.78 to 0.84 m), or rubber tracks 0.32 to 0.45 m wide with 1.4 to 1.7 m on the ground.",
-        numbers: "Wheel loader: about 10 kW per tonne, hydraulics 20 to 31 MPa, 35 to 40 km/h. Skid steer / CTL: 35 to 80 kW, 23 to 28 MPa, standard flow 65 to 90 L/min, high flow 110 to 150 L/min, 11 to 18 km/h.",
-        look: "Z-bar or parallel linkage with a bellcrank; cab with glass to the floor in front; rear hood with side grilles and a counterweight; ladders and rails both sides; fenders over all four wheels.",
-        stages: "1 rear frame with axle and wheels, front frame with axle and wheels on the articulation pins (or the single frame with tracks). 2 hood, counterweight, cab with the operator station. 3 lift arms, linkage, bucket on their pins, then cylinders. 4 hoses, lights, mirrors, ladders, rails, bolts.",
+        keys: &["wheel loader", "front loader", "articulated loader", "payloader"],
+        title: "Wheel loader (articulated, Z-bar)",
+        sizes: "| W | length, bucket down | width | cab height | wheelbase | bucket | tyres |\n\
+|---|---|---|---|---|---|---|\n\
+| 6 t | 5.8 m | 2.1 m | 2.9 m | 2.3 m | 1.0 m3 | 17.5R25: 1.35 x 0.45 m |\n\
+| 13 t | 7.4 m | 2.5 m | 3.3 m | 3.0 m | 2.3 m3 | 20.5R25: 1.49 x 0.52 m |\n\
+| 18 t | 8.3 m | 2.8 to 2.9 m | 3.4 m | 3.3 to 3.4 m | 3.3 m3 | 23.5R25: 1.6 x 0.6 m |\n\
+| 30 t | 9.4 m | 3.2 m | 3.6 m | 3.7 m | 5 m3 | 26.5R25: 1.75 x 0.67 m |\n\
+Proportions: the articulation pin exactly midway between the axles, 37 to 40 deg each way; bucket a little wider than the tyres (0.05 to 0.1 m); hinge pin 3.9 to 4.1 m up at full lift, dump 45 to 50 deg there; cab on the rear frame just behind the articulation; hood behind it to a counterweight 0.45 m above the ground.",
+        numbers: "About 10 kW per tonne (18 t: 140 to 170 kW diesel). Hydraulics 21 to 31 MPa, 12 to 15 L/min per tonne. 35 to 40 km/h. Breakout about 9 kN per tonne. Fuel 15 L per tonne. Lift about 6 s, dump 1.5 s, lower 3.5 s.",
+        look: "Z-bar: one bucket cylinder on top, a cast bellcrank on the arms' cross tube, one link down to the bucket; two thick plate arms; tower between the front wheels with the arms' pins at its top; deep-lug rock tyres on dished rims; planetary hubs; hood with louvred side doors and a rear grille; counterweight across the full width with a tow pin; ladder, platform and handrails; fenders over all four wheels; lamps on stalks at the front.",
+        stages: "1 loader_rear as the root with the cab_shell, operator_station and steering_wheel at cab_mount; loader_front on the articulation hinge (axis z, contacts pin at both hitch heights); four tyres (tread rock) at the wheel anchors. 2 loader_arms on arm_pivot, loader_bucket on tip, bellcrank with follow `reach` to the bucket's link pin, loader_link with follow `aim` at the bellcrank. 3 cylinders: lift_l/r, steer_l/r (pair crosswise), bucket cylinder to the bellcrank's top. 4 hoses, beacon, work lights, mirrors.",
+    },
+    Guide {
+        keys: &["skid steer", "compact track loader", "ctl", "loader"],
+        title: "Skid steer and compact track loaders",
+        sizes: "2.6 to 5.5 t; 3.4 to 3.9 m long with bucket, 1.5 to 2.0 m wide, 2.0 to 2.15 m high; rated load 0.6 to 1.6 t; wheels 10-16.5 or 12-16.5 (0.78 to 0.84 m), or rubber tracks 0.32 to 0.45 m wide with 1.4 to 1.7 m on the ground.",
+        numbers: "35 to 80 kW, 23 to 28 MPa, standard flow 65 to 90 L/min, high flow 110 to 150 L/min, 11 to 18 km/h.",
+        look: "Lift arms pivoted at the top rear of the frame running forward past both sides of the cab; cab with a barred front and side screens, entered over the bucket; quick coupler plate; rear door with a grille; aux couplers on the left arm.",
+        stages: "1 frame with wheels or tracks. 2 cab with the seat and levers. 3 lift arms, coupler and bucket on their pins, then cylinders. 4 hoses, lights, handles, steps, bolts.",
+    },
+    Guide {
+        keys: &["dozer", "bulldozer", "crawler dozer", "crawler tractor"],
+        title: "Crawler dozer (8 to 40 t)",
+        sizes: "| W | length with blade | width over tracks | cab height | track on ground | gauge | shoe | blade |\n\
+|---|---|---|---|---|---|---|---|\n\
+| 9 t | 4.4 m | 2.3 m | 2.8 m | 2.3 m | 1.75 m | 0.51 m | 2.7 x 1.1 m |\n\
+| 20 t | 5.4 to 5.9 m | 2.6 to 2.9 m | 3.2 to 3.3 m | 2.9 to 3.2 m | 2.0 to 2.1 m | 0.56 to 0.61 m | 3.3 to 3.4 x 1.3 m |\n\
+| 38 t | 7.3 m | 3.1 m | 3.6 m | 3.5 m | 2.4 m | 0.61 m | 4.3 x 1.7 m |\n\
+Proportions: the track 55 % of the length and about 1.1 m high; blade ahead of the tracks, wider than them; push arms outside the track frames from trunnions a little behind the middle; cab over the rear half, engine hood narrow so the operator sees the blade's ends.",
+        numbers: "About 6.5 to 7 kW per tonne (20 t: 130 to 150 kW). Hydraulics 20 to 27 MPa. 3 speeds, 3.5 to 11 km/h. Blade (20 t): 5 to 6 m3, lifts 1.0 to 1.2 m, digs 0.45 to 0.55 m, tilts 0.7 to 0.8 m. Ground pressure 50 to 60 kPa.",
+        look: "Single-grouser steel shoes on a sealed chain, segmented sprocket at the rear, 7 to 8 bottom rollers, 1 or 2 carriers, track guards; curved blade with bolted cutting edges and corner bits worn bright, ribbed box back; two lift cylinders held at mid-length in yokes beside the radiator, one tilt cylinder on the right arm; perforated engine doors, exhaust stack and pre-cleaner on the hood.",
+        stages: "1 dozer_hull as the root with a steel track (track_unit, single_grouser shoes) each side. 2 cab_shell and operator_station. 3 push_arms on their trunnions, push_blade on the arms, then cylinders: lift_l/r with trunnion 0.5 to 0.6, tilt. 4 hoses, lights, handles, steps. A dozer can be modelled, reviewed and exported as GLB; the game's own rules refuse it as a pack machine.",
+    },
+    Guide {
+        keys: &["articulated dump truck", "articulated hauler", "articulated truck", "articulated dumper", "adt", "haul truck", "six wheel dump"],
+        title: "Articulated dump truck (six wheels)",
+        sizes: "| payload | length | width | cab height | body rim | tyres | body |\n\
+|---|---|---|---|---|---|---|\n\
+| 24 t | 9.5 to 9.9 m | 2.8 to 2.9 m | 3.4 m | 2.8 m | 23.5R25: 1.6 x 0.6 m | 13 to 15 m3 heaped |\n\
+| 28 t | 10.0 to 10.3 m | 2.9 to 3.0 m | 3.5 m | 2.9 m | 23.5R25 or 750/65R25 | 16 to 17.5 m3 |\n\
+| 40 t | 11.0 to 11.3 m | 3.4 m | 3.7 to 3.8 m | 3.4 m | 29.5R25: 1.87 x 0.75 m | 24 m3 |\n\
+Proportions: tractor a third of the length, front axle under the hood's rear; articulation pin just behind the cab, 42 to 45 deg each way, with a drum behind it that lets the halves roll; the two rear axles 1.05 tyre diameters apart; body floor slopes down to the front and the tail rises like a chute, so no tailgate; tips to 68 to 72 deg about a hinge behind the last axle.",
+        numbers: "About 11 kW per tonne of payload (28 t: 230 to 260 kW). 50 to 55 km/h. Hoist 2 cylinders, 21 to 28 MPa, raises in 12 s, lowers in 9 to 10 s. Fuel 300 to 480 L. Turning circle 15 to 17 m.",
+        look: "Sloping hood, wide bumper with lamps; cab on the centreline; steering cylinders each side of the articulation; round oscillation drum with a ring of bolts; ribbed body with chined floor, leaning front wall, rock guard behind the cab, worn bright inside; walking beams between the rear wheels; deep-lug tyres all alike, singles.",
+        stages: "1 hauler_tractor as the root with cab_shell, operator_station and steering_wheel at cab_mount; hauler_frame on the articulation (axis z, contacts pin at both hitch heights); six tyres (tread rock). 2 haul_body on body_hinge (axis y, -68 to 0). 3 cylinders: steer_l/r (pair crosswise), hoist_l/r (pair parallel). 4 hoses, beacon, work lights, mirrors.",
+    },
+    Guide {
+        keys: &["wash plant", "gold wash", "trommel", "gold plant", "washplant", "placer"],
+        title: "Small gold wash plant (trommel and sluice)",
+        sizes: "| throughput | drum | drum tilt | hopper | sluice | overall |\n\
+|---|---|---|---|---|---|\n\
+| 5 t/h | 0.6 x 1.8 m | 4 to 6 deg | 0.9 x 1.2 m | 0.45 x 2.4 m | 4.5 x 1.5 x 2.2 m |\n\
+| 15 to 20 t/h | 0.9 x 2.4 m | 4 to 6 deg | 1.45 x 1.9 m | 0.9 x 3 m | 7.5 x 2.9 x 3.6 m |\n\
+| 50 t/h | 1.2 x 4.5 m | 3 to 5 deg | 2.4 x 3.0 m | two of 1.2 x 5 m | 12 x 3.5 x 4.5 m |\n\
+Proportions: hopper's rim low enough for the loader or excavator that feeds it; screen over 55 to 60 % of the drum, scrubber before it; holes 10 to 25 mm on a real one (a game model shows larger ones, 40 to 50 mm); sluice falls 1 in 8 (7 deg).",
+        numbers: "Drum 12 to 25 rpm (about 40 % of the speed where the load would stick to the wall), 2 to 5 kW gear motor. Water 10 to 15 L/min per kg/min fed: 15 t/h needs 1500 to 2500 L/min at 0.2 to 0.3 MPa, 7.5 to 15 kW pump.",
+        look: "Welded skid on I-beam runners; plate hopper with grizzly bars that shed large stones; steel rings on rubber and steel rollers; spray pipe through the drum with nozzles; catch pan under the screen to a sluice with angle riffles over matting; chute that throws washed stones clear; walkway with rails; pump with thick suction hose; control box with a red stop.",
+        stages: "1 wash_frame as the root with wash_hopper, sluice and water_pump at its anchors as further details. 2 trommel at its anchor on a hinge along the drum's axis, 0 to 360, contact `meshes` with the frame. 3 hoses: pump to the hopper's spray_in and the frame's spray_in, thick suction hose out over the ground; gentle sweeps (6 x diameter). 4 lights, signs without words, tools.",
     },
 ];
 
@@ -117,6 +170,11 @@ mod tests {
         assert!(class_guide("21 t excavator").starts_with("Crawler excavator"));
         assert!(class_guide("single-axle dump truck").starts_with("Dump truck"));
         assert!(class_guide("tandem dump trailer").starts_with("Trailer"));
+        assert!(class_guide("18 t wheel loader").starts_with("Wheel loader"));
+        assert!(class_guide("skid steer loader").starts_with("Skid steer"));
+        assert!(class_guide("20 t crawler dozer").starts_with("Crawler dozer"));
+        assert!(class_guide("28 t articulated dump truck").starts_with("Articulated dump truck"));
+        assert!(class_guide("small gold wash plant").starts_with("Small gold wash plant"));
         assert!(class_guide("submarine").starts_with("No guide"));
     }
 }
