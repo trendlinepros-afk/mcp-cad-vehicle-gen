@@ -289,7 +289,8 @@ pub struct CrawlerTrack {
     /// 0.55 x pitch for steel, 0.36 x pitch for rubber.
     #[serde(default)]
     pub grouser_height: Option<f64>,
-    /// `steel` (a chain of triple-grouser shoes; default) or `rubber` (a
+    /// `steel` (a chain of triple-grouser shoes; default),
+    /// `single_grouser` (the same chain with one tall bar a shoe: dozers) or `rubber` (a
     /// continuous belt with moulded lugs, for minis).
     #[serde(default)]
     pub style: crate::pieces_under::TrackStyle,
@@ -297,9 +298,9 @@ pub struct CrawlerTrack {
 }
 
 /// A hydraulic cylinder: barrel pinned to one part, rod pinned to another,
-/// staying on both pins as the hinges between them move. The hinges that
-/// change its length must turn about the Y axis (side-view arms: booms,
-/// sticks, buckets, loader arms, dump bodies, tailgates, outriggers).
+/// staying on both pins as the hinges between them move, whichever way those
+/// turn: level (booms, buckets, dump bodies), upright (boom swing, steering
+/// across an articulated frame) or lengthwise (blade tilt).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CustomCylinder {
     pub name: String,
@@ -311,6 +312,11 @@ pub struct CustomCylinder {
     pub to_point: [f64; 3],
     /// Barrel outer radius; the rod is about 60 % of it.
     pub radius: f64,
+    /// Held at mid-length by pins on the barrel's sides instead of an eye at
+    /// its end: where along the barrel from its closed end, 0.1-0.7
+    /// (from_point is then those pins). For a long stroke in a short space.
+    #[serde(default)]
+    pub trunnion: Option<f64>,
     pub barrel_material: String,
     pub rod_material: String,
     /// Pins and fittings; defaults to the rod material.
@@ -1239,6 +1245,10 @@ pub fn build<K: Kernel>(k: &mut K, m: &CustomMachine) -> BuildResult<Scene> {
                 let mat = d
                     .materials
                     .get(&role)
+                    .or_else(|| {
+                        d.materials
+                            .get(crate::generators::Detail::stands_in(&role)?)
+                    })
                     .map(|n| mat_index[n.as_str()])
                     .unwrap_or(main);
                 nb.add_mesh(mat, crate::smooth::place(mesh, rot, offset));
@@ -1314,16 +1324,6 @@ pub fn build<K: Kernel>(k: &mut K, m: &CustomMachine) -> BuildResult<Scene> {
                 c.name, c.from, c.to
             )));
         }
-        for &d in &drivers {
-            if let Joint::Revolute { axis, .. } = ctx.nodes[d].joint {
-                if axis[1].abs() < 0.999 {
-                    return Err(BuildError::Param(format!(
-                        "cylinder `{}`: hinge `{}` must turn about the Y axis for a cylinder to work it",
-                        c.name, ctx.nodes[d].name
-                    )));
-                }
-            }
-        }
         let rod = mat_index[c.rod_material.as_str()];
         crate::details::hydraulic_cylinder(
             &mut ctx,
@@ -1333,6 +1333,7 @@ pub fn build<K: Kernel>(k: &mut K, m: &CustomMachine) -> BuildResult<Scene> {
                 b: (b, c.to_point),
                 drivers,
                 radius: c.radius,
+                trunnion: c.trunnion.map(|t| t.clamp(0.1, 0.7)),
                 barrel_material: mat_index[c.barrel_material.as_str()],
                 rod_material: rod,
                 fitting_material: c
@@ -1394,7 +1395,9 @@ fn joints_between<K: Kernel>(ctx: &Ctx<K>, a: usize, b: usize) -> Vec<usize> {
         {
             match ctx.nodes[n].joint {
                 Joint::Revolute { .. } if !out.contains(&n) => out.push(n),
-                Joint::AimY { target, .. } | Joint::Reach { target, .. } => {
+                Joint::AimY { target, .. }
+                | Joint::Aim { target, .. }
+                | Joint::Reach { target, .. } => {
                     todo.push((ctx.nodes[n].parent.unwrap_or(0), target));
                 }
                 _ => {}
@@ -1613,15 +1616,29 @@ mod tests {
     }
 
     #[test]
-    fn cylinders_need_a_y_hinge_between_their_parts() {
+    fn a_cylinder_works_an_upright_hinge_and_stays_on_both_pins() {
         let mut m = tracked();
         m.cylinders[0].to = "under".into();
         m.cylinders[0].from = "upper".into();
-        // The slew hinge turns about Z: no cylinder can work it.
-        let e = build(&mut PreviewKernel::new(), &m)
-            .unwrap_err()
-            .to_string();
-        assert!(e.contains("Y axis"), "{e}");
+        let c = m.cylinders[0].clone();
+        let s = build(&mut PreviewKernel::new(), &m).unwrap();
+        let at = |n: &str| s.nodes.iter().position(|x| x.name == n).unwrap();
+        let (up, un) = (at("upper"), at("under"));
+        let (ba, ro) = (
+            at(&format!("{}_barrel", c.name)),
+            at(&format!("{}_rod", c.name)),
+        );
+        let p = |v: [f64; 3]| Vec3::from(v.map(|x| x as f32));
+        for turn in [-0.3f32, 0.0, 0.4] {
+            let mut pose = s.default_pose();
+            pose[up] += turn;
+            let w = s.world_transforms(&pose);
+            let a = w[up].transform_point3(p(c.from_point));
+            let b = w[un].transform_point3(p(c.to_point));
+            let d = (b - a).normalize();
+            assert!((w[ba].transform_vector3(Vec3::X) - d).length() < 1e-4);
+            assert!((w[ro].transform_vector3(Vec3::X) + d).length() < 1e-4);
+        }
     }
 
     #[test]

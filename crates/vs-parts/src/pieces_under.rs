@@ -33,6 +33,8 @@ pub enum TrackStyle {
     /// A steel chain: triple-grouser shoes bolted to links.
     #[default]
     Steel,
+    /// The same chain with one tall grouser a shoe (dozers).
+    SingleGrouser,
     /// A continuous rubber belt with moulded lugs outside and guide lugs
     /// inside (mini excavators, compact track loaders).
     Rubber,
@@ -77,7 +79,7 @@ fn volume6(m: &MeshData) -> f32 {
 }
 
 /// Turn a closed mesh right side out.
-fn outward(mut m: MeshData) -> MeshData {
+pub(crate) fn outward(mut m: MeshData) -> MeshData {
     if volume6(&m) < 0.0 {
         for t in m.indices.chunks_exact_mut(3) {
             t.swap(1, 2);
@@ -105,7 +107,7 @@ fn mirror_y(mut m: MeshData) -> MeshData {
 
 /// Shade smoothly across edges flatter than `limit_deg`, keep the sharper
 /// ones crisp. The mesh comes back with a corner per triangle corner.
-fn auto_smooth(m: MeshData, limit_deg: f32) -> MeshData {
+pub(crate) fn auto_smooth(m: MeshData, limit_deg: f32) -> MeshData {
     let cos = limit_deg.to_radians().cos();
     let key = |p: [f32; 3]| p.map(|v| (v as f64 * 2e4).round() as i64);
     let tris: Vec<[Vec3; 3]> = m
@@ -283,7 +285,9 @@ fn bolt_y(d: f32, style: BoltStyle, p: Vec3, dir: f32) -> MeshData {
 pub fn tip_height(t: &CrawlerTrack) -> f64 {
     let p = t.shoe_pitch;
     match t.style {
-        TrackStyle::Steel => t.grouser_height.unwrap_or(0.55 * p).max(0.3 * p),
+        TrackStyle::Steel | TrackStyle::SingleGrouser => {
+            t.grouser_height.unwrap_or(0.55 * p).max(0.3 * p)
+        }
         TrackStyle::Rubber => t.grouser_height.unwrap_or(0.36 * p).max(0.25 * p),
     }
 }
@@ -299,6 +303,21 @@ fn steel_profile(t: &CrawlerTrack) -> Vec<Vec2> {
         v2(pitch * 0.5, v0),
         v2(pitch * 0.5, v1),
     ];
+    if t.style == TrackStyle::SingleGrouser {
+        // One tall bar near the leading edge, a turned-down trailing edge.
+        for (x, z) in [
+            (0.4, v1),
+            (0.345, 0.55 * (v1 + tip)),
+            (0.335, tip),
+            (0.265, tip),
+            (0.255, 0.55 * (v1 + tip)),
+            (0.2, v1),
+            (-0.5, v1),
+        ] {
+            p.push(v2(x * pitch, z));
+        }
+        return p;
+    }
     for c in [0.32f32, 0.0, -0.32] {
         let u = c * pitch;
         p.push(v2(u + 0.07 * pitch, v1));
@@ -491,7 +510,7 @@ fn rubber_shoe(t: &CrawlerTrack) -> MeshData {
 /// the loop, origin on the pitch line.
 pub fn shoe(t: &CrawlerTrack) -> MeshData {
     match t.style {
-        TrackStyle::Steel => steel_shoe(t),
+        TrackStyle::Steel | TrackStyle::SingleGrouser => steel_shoe(t),
         TrackStyle::Rubber => rubber_shoe(t),
     }
 }
@@ -529,6 +548,30 @@ fn wheel_nut(d: f32) -> MeshData {
 }
 
 pub(crate) fn tyre(t: &Tyre, o: &mut Out) {
+    if !t.dual {
+        one_tyre(t, o, None);
+        return;
+    }
+    // Disc to disc: each wheel's disc stands out beyond its own rim.
+    let td = (0.016 * t.diameter as f32).max(0.007);
+    let half = 0.58 * t.width as f32;
+    for s in [1.0f32, -1.0] {
+        let mut one = Out::default();
+        one_tyre(t, &mut one, Some((-half + 0.5 * td - 0.0005, s > 0.0)));
+        let q = if s > 0.0 {
+            Quat::IDENTITY
+        } else {
+            Quat::from_rotation_z(PI)
+        };
+        for (role, m) in one.0 {
+            o.add(&role, place(m, q, Vec3::Y * s * half));
+        }
+    }
+}
+
+/// One wheel. `pair`: where its disc sits (from the tyre's middle, toward
+/// the outer face) and whether it carries the hub; none: a single wheel.
+fn one_tyre(t: &Tyre, o: &mut Out, pair: Option<(f32, bool)>) {
     let dd = t.diameter as f32;
     let w = t.width as f32;
     let r_out = dd * 0.5;
@@ -537,11 +580,16 @@ pub(crate) fn tyre(t: &Tyre, o: &mut Out) {
         .map(|v| v as f32 * 0.5)
         .unwrap_or(0.55 * r_out);
     let lug = t.tread == Tread::Lug;
-    let hl = if lug { 0.042 * dd } else { 0.0 };
+    let hl = match t.tread {
+        Tread::Lug => 0.042 * dd,
+        Tread::Rib => 0.0,
+        Tread::Drive => 0.021 * dd,
+        Tread::Rock => 0.027 * dd,
+    };
     let rc = r_out - hl;
     let rho = 0.15 * w;
     let s = 0.01 * dd;
-    let segs = 36;
+    let segs = if dd > 1.2 { 48 } else { 36 };
     // Carcass section: bead, a sidewall that bulges to the full width at
     // mid height and carries two raised bands, shoulder, crown.
     let r_bead = rr + 0.025 * dd;
@@ -570,7 +618,7 @@ pub(crate) fn tyre(t: &Tyre, o: &mut Out) {
         let a = FRAC_PI_2 * (1.0 - k as f32 / 3.0);
         half.push(v2(r_sh + rho * a.cos(), zs - rho + rho * a.sin()));
     }
-    if !lug {
+    if t.tread == Tread::Rib {
         // Road tread: grooves round the crown.
         let (gw, g) = (0.04 * w, 0.014 * dd);
         for zc in [0.25 * w, 0.09 * w] {
@@ -592,7 +640,9 @@ pub(crate) fn tyre(t: &Tyre, o: &mut Out) {
     let mut tyre = revolve_loop(&section, segs);
     let pitches = ((TAU * rc / (0.17 * dd)).round() as usize).max(8);
     let pl = TAU * rc / pitches as f32;
-    if lug {
+    if matches!(t.tread, Tread::Drive | Tread::Rock) {
+        blocks(t.tread, &mut tyre, (dd, w), rc, hl, (zs, rho));
+    } else if lug {
         // Chevron bars on the crown, each ending in a block that wraps the
         // shoulder (what the tread reads by from a distance).
         let lw = 0.4 * pl;
@@ -675,17 +725,18 @@ pub(crate) fn tyre(t: &Tyre, o: &mut Out) {
     ];
     let mut rim = revolve_loop(&rim_poly, segs);
     // The disc sits deep in the barrel on a dished ring.
-    let zd = 0.1 * w;
+    let zd = pair.map_or(0.1 * w, |d| d.0);
     let td = (0.016 * dd).max(0.007);
     let r_disc = 0.76 * ri;
     // (The disc's edge meets the dish's inner face; neither is buried.)
+    let zr = (zd + 0.2 * (zf - zd)).max(-0.78 * zf);
     let dish_top = [
         v2(r_disc, zd + td * 0.5 + 0.002),
-        v2(ri + 0.003, zd + 0.2 * (zf - zd) + 1.6 * td),
+        v2(ri + 0.003, zr + 1.6 * td),
     ];
     let dish = [
         v2(r_disc, zd - td * 0.5 - 0.002),
-        v2(ri + 0.003, zd + 0.2 * (zf - zd)),
+        v2(ri + 0.003, zr),
         dish_top[1],
         dish_top[0],
     ];
@@ -735,6 +786,12 @@ pub(crate) fn tyre(t: &Tyre, o: &mut Out) {
             pv,
         ),
     );
+    let carries = pair.is_none_or(|d| d.1);
+    if !carries {
+        // (The inner wheel of a pair: its disc is clamped by the outer's.)
+        o.add("rim", place(rim, q, Vec3::ZERO));
+        return;
+    }
     // The nave the nuts sit on, pressed out of the disc.
     let face = zd + td * 0.5;
     let rn = rh + (r_holes - rh) * 0.45;
@@ -751,18 +808,23 @@ pub(crate) fn tyre(t: &Tyre, o: &mut Out) {
         ),
     );
     o.add("rim", place(rim, q, Vec3::ZERO));
-    // Hub: the cap with its bolts, the wheel nuts round it.
+    // Hub: the cap with its bolts, the wheel nuts round it. (On a pair
+    // it stands out of the deep dish almost to the rim's edge.)
+    let cap_face = if pair.is_some() {
+        (0.55 * zf).max(face + 0.06 * dd)
+    } else {
+        face + 0.06 * dd
+    };
     let mut hubm = lathe(
         &[
             (0.0, face + 0.006 * dd - 0.003),
             (rh, face + 0.006 * dd - 0.003),
-            (rh, face + 0.045 * dd),
-            (0.9 * rh, face + 0.06 * dd),
-            (0.0, face + 0.06 * dd),
+            (rh, cap_face - 0.015 * dd),
+            (0.9 * rh, cap_face),
+            (0.0, cap_face),
         ],
         20,
     );
-    let cap_face = face + 0.06 * dd;
     for k in 0..6 {
         let p = (Vec2::from_angle(TAU * k as f32 / 6.0) * 0.62 * rh).extend(cap_face);
         merge(
@@ -789,6 +851,93 @@ pub(crate) fn tyre(t: &Tyre, o: &mut Out) {
         merge(&mut hubm, at(nut.clone(), p));
     }
     o.add("hub", place(hubm, q, Vec3::ZERO));
+}
+
+/// Tread blocks bent onto the crown: a truck's drive tyre (four rows of
+/// siped blocks, staggered, wide shoulder blocks) or an earthmover's rock
+/// lugs (wide, deep, staggered across the middle), each shoulder block
+/// running down over the edge.
+fn blocks(
+    kind: Tread,
+    tyre: &mut MeshData,
+    (dd, w): (f32, f32),
+    rc: f32,
+    hl: f32,
+    (zs, rho): (f32, f32),
+) {
+    let seat = (0.3 * hl).max(0.004);
+    let rock = kind == Tread::Rock;
+    let n = ((TAU * rc / if rock { 0.118 * dd } else { 0.066 * dd }).round() as usize).max(16);
+    let pl = TAU * rc / n as f32;
+    let edge = zs - 0.85 * rho;
+    // Rows: outline of one block (x round the wheel, y across), its offset.
+    let mut rows: Vec<(Vec<Vec2>, f32)> = Vec::new();
+    for s in [1.0f32, -1.0] {
+        let turn = |p: &[Vec2]| -> Vec<Vec2> { p.iter().map(|q| v2(q.x, q.y * s)).collect() };
+        let off = if s > 0.0 { 0.0 } else { 0.5 };
+        if rock {
+            rows.push((
+                turn(&[
+                    v2(0.02 * pl, 0.1 * w),
+                    v2(0.3 * pl, -0.055 * w),
+                    v2(0.66 * pl, -0.055 * w),
+                    v2(0.62 * pl, 0.12 * w),
+                    v2(0.78 * pl, 0.24 * w),
+                    v2(0.78 * pl, edge + 0.012 * w),
+                    v2(0.1 * pl, edge + 0.012 * w),
+                    v2(0.1 * pl, 0.22 * w),
+                ]),
+                off,
+            ));
+        } else {
+            let (a, b) = (0.035 * w, 0.215 * w);
+            rows.push((
+                turn(&[
+                    v2(0.05 * pl, a),
+                    v2(0.8 * pl, a),
+                    v2(0.93 * pl, b),
+                    v2(0.18 * pl, b),
+                ]),
+                off,
+            ));
+            let (a, b) = (0.262 * w, edge + 0.012 * w);
+            rows.push((
+                turn(&[
+                    v2(0.1 * pl, a),
+                    v2(0.88 * pl, a),
+                    v2(0.88 * pl, b),
+                    v2(0.1 * pl, b),
+                ]),
+                off + 0.3,
+            ));
+            // The shoulder part of that block.
+        }
+    }
+    for (ol, off) in &rows {
+        let b = bevel_prism(ol, -seat, hl, 0.0, 0.16 * hl);
+        for k in 0..n {
+            merge(tyre, wrap(b.clone(), rc, (k as f32 + off) * pl / rc));
+        }
+    }
+    let (x0, x1) = if rock { (0.1, 0.78) } else { (0.1, 0.88) };
+    let deep = if rock { 1.5 } else { 1.0 };
+    for s in [1.0f32, -1.0] {
+        let sec = [
+            v2(edge, -seat),
+            v2(edge, 0.985 * hl),
+            v2(zs - 0.35 * rho, 0.72 * hl),
+            v2(zs + 0.012 * w, -0.5 * rho),
+            v2(zs + 0.014 * w, -deep * rho - 0.02 * dd),
+            v2(zs - 0.05 * w, -deep * rho - 0.02 * dd),
+        ];
+        let at_x =
+            |x: f32| -> Vec<Vec3> { sec.iter().map(|p| Vec3::new(x, p.x * s, p.y)).collect() };
+        let block = loft(&[at_x(x0 * pl), at_x(x1 * pl)]);
+        let off = if s > 0.0 { 0.0 } else { 0.5 } + if rock { 0.0 } else { 0.3 };
+        for k in 0..n {
+            merge(tyre, wrap(block.clone(), rc, (k as f32 + off) * pl / rc));
+        }
+    }
 }
 
 pub(crate) fn track_roller(t: &TrackRoller, o: &mut Out) {
@@ -2300,7 +2449,7 @@ mod tests {
             r#"{"kind":"tyre","diameter":0.7,"width":0.22,"nuts":5,"holes":0}"#,
         ] {
             let n = tris(&detail(json));
-            assert!((3000..6000).contains(&n), "{json}: {n} triangles");
+            assert!((3000..7000).contains(&n), "{json}: {n} triangles");
         }
         // A whole rubber track run, one side.
         let m: CustomMachine = serde_json::from_value(mini()).unwrap();

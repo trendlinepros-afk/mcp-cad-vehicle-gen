@@ -707,14 +707,15 @@ pub fn draft(
     for c in &m.cylinders {
         let n = low(&c.name);
         let lever = [
-            "boom", "stick", "arm", "bucket", "blade", "tip", "steer", "thumb",
+            "swing", "boom", "stick", "arm", "bucket", "blade", "tip", "steer", "thumb",
         ]
         .iter()
         .find(|w| n.contains(*w))
         .copied()
         .map(|w| match w {
             "arm" => "stick",
-            "thumb" => "aux1",
+            // ("swing" is the house's slew.)
+            "thumb" | "swing" => "aux1",
             w => w,
         })
         .unwrap_or("aux1");

@@ -29,7 +29,9 @@ fn drivers(scene: &Scene, a: usize, b: usize) -> Vec<usize> {
             Joint::Revolute { .. } => out.push(n),
             // A linkage bar moves with the hinges between it and the part
             // it follows.
-            Joint::Reach { target, .. } | Joint::AimY { target, .. } => {
+            Joint::Reach { target, .. }
+            | Joint::AimY { target, .. }
+            | Joint::Aim { target, .. } => {
                 if let Some(parent) = scene.nodes[n].parent {
                     out.extend(drivers(scene, parent, target));
                 }

@@ -158,6 +158,16 @@ pub enum Joint {
         target: usize,
         point: [f32; 3],
     },
+    /// Points the node's +X at `point` (in node `target`'s frame) in any
+    /// direction, keeping its +Y as near `pin` (parent frame) as it can: a
+    /// cylinder on upright or slanted pins (boom swing, steering, blade
+    /// tilt), or one whose ends don't lie in one plane. `target` must come
+    /// before this node.
+    Aim {
+        target: usize,
+        point: [f32; 3],
+        pin: [f32; 3],
+    },
     /// A user/game input with no motion of its own, such as track travel in
     /// metres. Other joints (`Spin`, `OnPath`) follow its value.
     Drive {
@@ -455,6 +465,22 @@ impl Scene {
                     Mat4::from_rotation_translation(
                         Quat::from_axis_angle(Vec3::from(axis).normalize(), a),
                         Vec3::from(n.origin),
+                    )
+                }
+                Joint::Aim { target, point, pin } => {
+                    let parent = n.parent.map(|p| out[p]).unwrap_or(Mat4::IDENTITY);
+                    let target_world = out[target].transform_point3(Vec3::from(point));
+                    let d = parent.inverse().transform_point3(target_world) - Vec3::from(n.origin);
+                    let x = d.try_normalize().unwrap_or(Vec3::X);
+                    let pin = Vec3::from(pin);
+                    let y = (pin - x * pin.dot(x))
+                        .try_normalize()
+                        .unwrap_or_else(|| x.any_orthonormal_vector());
+                    Mat4::from_cols(
+                        x.extend(0.0),
+                        y.extend(0.0),
+                        x.cross(y).extend(0.0),
+                        Vec3::from(n.origin).extend(1.0),
                     )
                 }
                 Joint::AimY { target, point } => {
@@ -850,6 +876,43 @@ mod tests {
         let x_axis = w[2].transform_vector3(Vec3::X);
         let want = (Vec3::new(0.0, 0.0, 1.0) - Vec3::new(2.0, 0.0, 0.0)).normalize();
         assert!((x_axis - want).length() < 1e-5, "{x_axis:?}");
+    }
+
+    #[test]
+    fn aim_points_anywhere_and_agrees_with_aim_y_in_the_side_plane() {
+        let mut s = arm();
+        for joint in [
+            Joint::AimY {
+                target: 1,
+                point: [0.0; 3],
+            },
+            Joint::Aim {
+                target: 1,
+                point: [0.0; 3],
+                pin: [0.0, 1.0, 0.0],
+            },
+            Joint::Aim {
+                target: 1,
+                point: [0.0, 0.7, 0.0],
+                pin: [0.0, 0.0, 1.0],
+            },
+        ] {
+            s.nodes.push(Node {
+                name: format!("rod{}", s.nodes.len()),
+                parent: Some(0),
+                origin: [2.0, 0.0, 0.0],
+                joint,
+                surfaces: vec![],
+            });
+        }
+        let n = s.nodes.len();
+        let w = s.world_transforms(&s.default_pose());
+        assert!(w[n - 3].abs_diff_eq(w[n - 2], 1e-5));
+        let tip = w[1].transform_point3(Vec3::new(0.0, 0.7, 0.0));
+        let from = w[n - 1].transform_point3(Vec3::ZERO);
+        let x = w[n - 1].transform_vector3(Vec3::X);
+        assert!((x - (tip - from).normalize()).length() < 1e-5);
+        assert!((w[n - 1].determinant() - 1.0).abs() < 1e-5);
     }
 
     #[test]

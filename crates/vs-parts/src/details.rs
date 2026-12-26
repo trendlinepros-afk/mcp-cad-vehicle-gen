@@ -397,6 +397,9 @@ pub struct CylinderSpec<'a> {
     pub drivers: Vec<usize>,
     /// Barrel outer radius; rod radius is ~60 % of it.
     pub radius: f64,
+    /// Mounted by pins on the barrel's sides instead of a base eye: how far
+    /// along the barrel from its closed end, 0-1.
+    pub trunnion: Option<f64>,
     pub barrel_material: usize,
     pub rod_material: usize,
     pub fitting_material: usize,
@@ -441,22 +444,108 @@ pub fn stroke_range<K: Kernel>(ctx: &Ctx<K>, spec: &CylinderSpec<'_>) -> (f64, f
     (lo, hi)
 }
 
+/// How the barrel and the rod turn to stay on both pins. In the plain case
+/// (level pins, both ends in one side plane) about their parent's Y;
+/// otherwise freely, the pins along the axis of the hinge being worked and
+/// the ports on the side away from it.
+fn aims<K: Kernel>(ctx: &Ctx<K>, spec: &CylinderSpec<'_>) -> [Joint; 2] {
+    use glam::Vec3;
+    let to_f32 = |v: [f64; 3]| v.map(|x| x as f32);
+    let scene = ctx.scene_so_far();
+    let w = scene.world_transforms(&scene.default_pose());
+    let pa = w[spec.a.0].transform_point3(to_f32(spec.a.1).into());
+    let pb = w[spec.b.0].transform_point3(to_f32(spec.b.1).into());
+    let hinge = spec
+        .drivers
+        .iter()
+        .find_map(|&d| match scene.nodes[d].joint {
+            Joint::Revolute { axis, .. } => Some((
+                w[d].transform_vector3(Vec3::from(axis)),
+                w[d].w_axis.truncate(),
+            )),
+            _ => None,
+        });
+    let (axis, at) = hinge.unwrap_or((Vec3::Y, pa));
+    let turned = |n: usize| w[n].transform_vector3(Vec3::Y).dot(Vec3::Y) < 0.9999;
+    if axis.y.abs() > 0.999
+        && (pb - pa).dot(axis).abs() < 1e-4
+        && !turned(spec.a.0)
+        && !turned(spec.b.0)
+    {
+        return [
+            Joint::AimY {
+                target: spec.b.0,
+                point: to_f32(spec.b.1),
+            },
+            Joint::AimY {
+                target: spec.a.0,
+                point: to_f32(spec.a.1),
+            },
+        ];
+    }
+    let mut pin = if axis.y < -0.999 { -axis } else { axis };
+    if axis.y.abs() < 0.999 {
+        // (+Z of the barrel, where the ports are, is X x pin.)
+        let away = 0.5 * (pa + pb) - at;
+        if (pb - pa).cross(pin).dot(away) < 0.0 {
+            pin = -pin;
+        }
+    }
+    let local = |n: usize, v: Vec3| {
+        w[n].inverse()
+            .transform_vector3(v)
+            .normalize_or(Vec3::Y)
+            .to_array()
+    };
+    [
+        Joint::Aim {
+            target: spec.b.0,
+            point: to_f32(spec.b.1),
+            pin: local(spec.a.0, pin),
+        },
+        Joint::Aim {
+            target: spec.a.0,
+            point: to_f32(spec.a.1),
+            pin: local(spec.b.0, pin),
+        },
+    ]
+}
+
 /// Build barrel and rod nodes that aim at each other's pins.
 pub fn hydraulic_cylinder<K: Kernel>(
     ctx: &mut Ctx<K>,
     spec: CylinderSpec<'_>,
 ) -> BuildResult<CylinderNodes> {
     let (d_min, d_max) = stroke_range(ctx, &spec);
+    let [barrel_joint, rod_joint] = aims(ctx, &spec);
     let r = spec.radius;
     let rr = r * 0.6;
     // Barrel reaches almost to the rod eye when fully retracted; the rod
     // covers the rest of the longest stroke plus its overlap inside.
-    let barrel_len = (d_min - rr * 2.2).max(r * 4.0);
+    let ahead = (d_min - rr * 2.2).max(r * 4.0);
+    // (A trunnion mount leaves part of the barrel behind the pins.)
+    let back = spec
+        .trunnion
+        .map_or(0.0, |t| ahead * t / (1.0 - t).max(0.2));
+    let barrel_len = ahead + back;
+    let shift = -back;
     // Fully retracted, the rod's inner end stays inside the barrel (never
     // out through the base cap).
-    let rod_len = (d_max - barrel_len + r * 1.5)
-        .clamp(r * 3.0, barrel_len)
-        .min(d_min - r * 1.6);
+    let rod_len = (d_max - ahead + r * 1.5)
+        .clamp(r * 3.0, barrel_len.max(r * 3.0))
+        .min(d_min + back - r * 1.6);
+    if d_max - rod_len > ahead - 0.4 * r {
+        let longest = ahead + (d_min + back - r * 1.6).min(barrel_len) - 0.4 * r;
+        return Err(crate::BuildError::Param(format!(
+            "cylinder `{}`: its pins are {d_min:.2} m apart at one end of the travel and {d_max:.2} m at the other, but a cylinder that closes to {d_min:.2} m only opens to about {longest:.2} m (the rod would leave the barrel). Move the pins (a base pin further back closes longer), take some travel off the hinge, or {}",
+            spec.name,
+            match spec.trunnion {
+                Some(t) if t < 0.6 => "put the trunnion further along the barrel (0.6)",
+                Some(_) => "use a shorter radius",
+                None => "hold the barrel at mid-length: \"trunnion\": 0.5 (as a dozer's lift cylinders are)",
+            }
+        )));
+    }
     let to_f32 = |v: [f64; 3]| v.map(|x| x as f32);
     let k = &mut *ctx.k;
 
@@ -464,21 +553,22 @@ pub fn hydraulic_cylinder<K: Kernel>(
         &format!("{}_barrel", spec.name),
         Some(spec.a.0),
         spec.a.1,
-        Joint::AimY {
-            target: spec.b.0,
-            point: to_f32(spec.b.1),
-        },
+        barrel_joint,
     );
     let bm = spec.barrel_material;
     // Base eye (boss across the pin), base cap, tube, head gland: turned
     // meshes, so they are round at any size.
-    let (body, base_pin) = crate::pieces_arm::cylinder_barrel(r as f32, barrel_len as f32);
+    let (body, base_pin) = crate::pieces_arm::cylinder_barrel(
+        r as f32,
+        barrel_len as f32,
+        spec.trunnion.map(|_| back as f32),
+    );
     barrel.add_mesh(bm, body);
     barrel.add_mesh(spec.fitting_material, base_pin);
     // Ports on top (+Z). The head-end port is piped back along the barrel
     // in a rigid tube, so both hoses connect at the base end like on the
     // real machine.
-    let (x_base, x_head) = (r * 2.2, barrel_len - r * 2.0);
+    let (x_base, x_head) = (shift + r * 2.2, ahead - r * 2.0);
     let x_return = x_base + r * 1.3;
     let top = r * 1.45;
     for x in [x_base, x_head] {
@@ -512,6 +602,9 @@ pub fn hydraulic_cylinder<K: Kernel>(
     let clamps = ((x_head - x_return) / (r * 6.0)).floor() as usize;
     for i in 1..=clamps {
         let x = x_return + (x_head - x_return) * i as f64 / (clamps + 1) as f64;
+        if back > 0.0 && x.abs() < 1.5 * r {
+            continue; // (the trunnion collar is there)
+        }
         barrel.add(
             bm,
             block_at(k, [x, 0.0, r * 1.15], [r * 0.3, r * 0.45, r * 0.35], 0.0)?,
@@ -523,21 +616,20 @@ pub fn hydraulic_cylinder<K: Kernel>(
         r as f32,
         rr as f32,
         barrel_len as f32,
-        x_base as f32,
+        (x_base - shift) as f32,
         top as f32,
+        spec.trunnion.is_none(),
     );
-    barrel.add_mesh(bm, paint);
-    barrel.add_mesh(fm, fit);
+    let slid = |m| crate::generators::at(m, glam::Vec3::new(shift as f32, 0.0, 0.0));
+    barrel.add_mesh(bm, slid(paint));
+    barrel.add_mesh(fm, slid(fit));
     let port = |x: f64| [x, 0.0, top];
 
     let mut rod = NodeBuilder::new(
         &format!("{}_rod", spec.name),
         Some(spec.b.0),
         spec.b.1,
-        Joint::AimY {
-            target: spec.a.0,
-            point: to_f32(spec.a.1),
-        },
+        rod_joint,
     );
     let (eye, rod_pin, shaft) = crate::pieces_arm::cylinder_rod(rr as f32, rod_len as f32);
     rod.add_mesh(bm, eye);

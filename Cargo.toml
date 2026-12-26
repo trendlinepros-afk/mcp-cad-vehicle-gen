@@ -31,6 +31,15 @@ glam = { version = "0.34", features = ["serde", "bytemuck"] }
 bytemuck = { version = "1", features = ["derive"] }
 wgpu = "30"
 
+# Optimised, but quick to rebuild: for looking at machines while working on
+# the pieces (`cargo build --profile look -p vs-mcp --examples`).
+[profile.look]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+strip = false
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

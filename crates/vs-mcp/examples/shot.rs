@@ -39,6 +39,16 @@ fn main() {
         "ok={ok}\n{}",
         r["content"][0]["text"].as_str().unwrap_or("")
     );
+    if !ok {
+        // Look at it anyway (this viewer only): the file a save would write.
+        for e in std::fs::read_dir(&dir).unwrap().flatten() {
+            let f = e.path().join("machine.json");
+            if e.path().join("project.json").exists() {
+                let m = json!({ "family": "custom", "params": machine });
+                std::fs::write(f, m.to_string()).unwrap();
+            }
+        }
+    }
     if ok && std::env::var("VS_REVIEW").is_ok() {
         // The review loop's pictures, as an AI gets them, with the time
         // and size of the answer.
@@ -61,7 +71,7 @@ fn main() {
             "review_machine: {:.1}s, {size} bytes\n{name}",
             t.elapsed().as_secs_f32()
         );
-    } else if ok {
+    } else {
         for (i, v) in views.iter().enumerate() {
             let mut args = v.clone();
             args["project"] = json!("shot");

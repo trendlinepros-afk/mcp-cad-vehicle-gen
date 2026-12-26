@@ -21,11 +21,11 @@ use crate::smooth::{self, merge, place, Soft};
 
 /// Reference of the pieces in this module, for Claude (served on request).
 pub const DOC: &str = r#"BODY PIECES: large ready-made details, used like any detail ({"kind": K, ...settings, "position", "rotation_deg", "materials": {role: material}}). Metres; defaults in (). Frame: x forward, y left, z up. Each has anchors (points to mount other parts on, in the piece's frame; ask for them by kind).
-- house_shell: excavator upper body, origin = slew centre on the bearing face (z=0 sits on the undercarriage's turntable). Covers: counterweight band round the tail, engine cover above it, a side tower beside the operator, a seat base, a floor sill with a tread plate. width (1.5), front (0.66 slew centre to front face), rear (0.77 tail swing radius), tail_round (1 = round in plan as a zero-tail mini, 0 = square as a large machine), corner (0.06 front corners), height (0.8 engine cover top), counterweight_height (0.36; 0 = no band, use a separate counterweight), engine_front (-0.36 x of the engine cover's front edge), tower_width (0.4), tower_height (0.72), tower_split (none; x of a second split in the tower), seat_base_front (0.12), seat_base_height (0.52), floor_height (0.27), boom_slot (0; a trough between tower and operator bay for a large machine's boom foot), operator_side left|right, crown (0.012), shoulder (0.045 top edge radius), gap (0.008 between covers), floor_pattern studs|ribs|plain, swing_mount (true: two hinge plates for a boom swing bracket at the front), swing_pin_x (front+0.06), boom_y (0), skirt_radius (0.42), skirt_height (0.05), frame_height (0.055 dark underframe showing between the skirt and the covers; 0 = none), band_gap (0.02 shadow gap between counterweight band and engine cover), band_step (0.02 the engine cover stands in from the band), rear_lamps (2 lamp clusters set in the counterweight's tail; 0 = none), entry_step (true: a studded step out of the underframe below the entry sill), grilles (default set; else [{"on": tail|tower|sill|seat_front, "along": 0.5, "up": 0.5, "size": [w,h], "slats": 6, "door": true, "latch": true}]). Roles paint, counterweight, grille, dark, floor (tread plates: dark painted or bare steel), gap, trim, metal (underframe, slew skirt, hinge plates: dark), lens (rear lamps: red). It draws its own filler cap at `filler`, grilles, door seams and rear lamps: add no filler_cap there (the exhaust, beacon and rails are yours to add at their anchors). Anchors: slew_centre, operator_floor, seat_mount, canopy_foot_fl/fr/rl/rr, canopy_centre, swing_pin_bottom/top, exhaust, filler, tower_top, entry_step.
+- house_shell: excavator upper body, origin = slew centre on the bearing face (z=0 sits on the undercarriage's turntable). Covers: counterweight band round the tail, engine cover above it, a side tower beside the operator, a seat base, a floor sill with a tread plate. width (1.5), front (0.66 slew centre to front face), rear (0.77 tail swing radius), tail_round (1 = round in plan as a zero-tail mini, 0 = square as a large machine), corner (0.06 front corners), height (0.8 engine cover top), counterweight_height (0.36; 0 = no band, use a separate counterweight), engine_front (-0.36 x of the engine cover's front edge), tower_width (0.4), tower_height (0.72), tower_split (none; x of a second split in the tower), seat_base_front (0.12), seat_base_height (0.52), floor_height (0.27), boom_slot (0; a trough between tower and operator bay for a large machine's boom foot), operator_side left|right, crown (0.012), shoulder (0.045 top edge radius), gap (0.008 between covers), floor_pattern studs|ribs|plain, swing_mount (true: two hinge plates for a boom swing bracket at the front), swing_pin_x (front+0.06), boom_y (0), skirt_radius (0.42), skirt_height (0.05), frame_height (0.055 dark underframe showing between the skirt and the covers; 0 = none), band_gap (0.02 shadow gap between counterweight band and engine cover), band_step (0.02 the engine cover stands in from the band), rear_lamps (2 lamp clusters set in the counterweight's tail; 0 = none), entry_step (true: a studded step out of the underframe below the entry sill), swing_cylinder (false; true on a mini: a pocket low at the front right for the boom swing cylinder, with its base pin at swing_cylinder_base; the ear is swing_bracket's swing_lug), grilles (default set, with louvred doors on the tail, tower and the operator's side; else [{"on": tail|tower|sill|seat_front|seat_side, "along": 0.5, "up": 0.5, "size": [w,h], "slats": 6, "door": true, "latch": true}]). Roles paint, counterweight, grille, dark, floor (tread plates: dark painted or bare steel), gap, trim, metal (underframe, slew skirt, hinge plates: dark), lens (rear lamps: red). It draws its own filler cap at `filler`, grilles, door seams and rear lamps: add no filler_cap there (the exhaust, beacon and rails are yours to add at their anchors). Anchors: slew_centre, operator_floor, seat_mount, canopy_foot_fl/fr/rl/rr, canopy_centre, swing_pin_bottom/top, swing_cylinder_base (with swing_cylinder), exhaust, filler, tower_top, entry_step.
 - counterweight: separate cast counterweight, origin = centre of its front (mounting) face at the bottom, tail toward -X. width (2.7), depth (0.75), height (1.0), tail_round (0.5), radius (0.09 edge), crown (0.02), draft (0.02), lifting_eyes (2), recess (true: pockets with tie-down bars). Roles counterweight, metal, dark. Anchors: mount_top_l/r, mount_bottom_l/r, lift_eye_0.., tail.
 - canopy: ROPS/TOPS frame of bent tube with a moulded roof, origin = on the floor midway between the front feet line and rear feet line. style four_post|two_post, width (0.96 between post centres), rear_width (same), depth (1.05 front feet to rear feet), height (1.62 floor to roof top), rear_rise (0; rear feet higher than the front by this), post_diameter (0.06), post_lean_deg (6 front posts lean back), roof_overhang (0.07), roof_thickness (0.06), roof_crown (0.015), guard_bar (false: bar across the front posts), foot_bolts (4), lights (2 twin-LED work lights under the roof's front edge beside the posts; 0 = none), mirrors (2 on stalks from the front posts; 1 = left only, 0 = none), mirror_reach (0.3 stalk length, outward and forward), mirror_size [w,h] ([0.11,0.17]), grab_handle left|right|both|none (left: on the outside of that front post). It draws its own lights, mirrors and handle: add work_light / mirror details only for extra ones (light_l/r, mirror_l/r, rear_light stay free for them). Roles tube, roof, foot (feet, light and mirror housings), bolt, lens, glass. Anchors: foot_fl/fr/rl/rr, roof_centre, light_l/r, mirror_l/r, rear_light.
 - cab_shell: closed pressed-steel cab, open inside, origin = floor centre at the bottom. width (1.0), depth (1.5), height (1.65), front_rake_deg (8), pillar (0.07), corner (0.07 pillar radius), door_side left|right, both_doors (false; true: a door each side), hinges rear|front (rear: an excavator's door, handle at the front edge; front: a road vehicle's), lower_front_pane (true), door_half_pane (true), rear_window (true), roof_crown (0.03), roof_overhang (0.03), sill (0.75 waist: lower edge of the main windows), handle_height (0.9). The door is a panel in its own gap with two hinges and a latch. door_length (0 = 0.56 x depth, at most 0.85; a long door, e.g. depth - 0.45, has one big window and drops the small one behind it), lining (false; true: trim panels inside on walls, pillars, roof and door cards, 11 mm thick; map role lining to a dark plastic or fabric. Without it the inside is bare paint, so set it on any cab one can look into). The defaults are an excavator's; for a truck: both_doors true, hinges front, lower_front_pane false, door_half_pane false, lining true and a long door, with your own grille and lamps on the nose. Roles paint, glass, seal, trim, floor, lining. Anchors: seat_mount, door_handle, wiper_pivot, mirror_l/r, roof_light_l/r, roof_centre, beacon.
-- operator_station: seat on a pedestal, a console pod each side (dark deck, role frame, over a deep body, role console) with a joystick in a boot, armrests on the seat back, travel levers and pedals, blade lever, throttle, display on an arm from the console, red safety lever, pilot hoses from the console noses down to the floor, floor mat. Origin = on the seat mount surface under the seat, facing +X; the floor is floor_drop below and must reach 0.15 past the console noses (x = console_length - 0.14). seat_width (0.48), seat_height (0.22 cushion top above the mount), back_height (0.55), headrest (true), armrests (true), console_length (0.55), console_width (0.16), safety_lever left|right|both|none (left: on that console's outer side), floor_drop (0.25), lever_reach (0.52 x of the travel levers), travel_levers (2; 0 = none), lever_height (0.52), pedals (true), blade_lever (true), throttle (true), display (true), display_side left|right, hoses (true), mat [length,width] ([0.5,0.6]; 0 = none), suspension (true: boot under the seat). Roles cushion, frame, console, grip, boot, lever, rubber, metal, screen, mat, safety (red). Anchors: seat_reference, eye, joystick_l, joystick_r, travel_l, travel_r, blade, throttle, display, safety_lever.
+- operator_station: seat on a pedestal, a console pod each side (dark deck, role frame, over a deep body, role console) with a joystick in a boot, armrests on the seat back, travel levers and pedals, blade lever, throttle, display on an arm from the console, red safety lever, pilot hoses from the console noses down to the floor, floor mat. Origin = on the seat mount surface under the seat, facing +X; the floor is floor_drop below and must reach 0.15 past the console noses (x = console_length - 0.14). seat_width (0.48), seat_height (0.22 cushion top above the mount), back_height (0.55), headrest (true), armrests (true), console_length (0.55), console_width (0.16), safety_lever left|right|both|none (left: on that console's outer side), floor_drop (0.25), lever_reach (0.52 x of the travel levers), travel_levers (2; 0 = none), lever_height (0.52), pedals (true), blade_lever (true), throttle (true), display (true), display_side left|right, hoses (true), mat [length,width] ([0.5,0.6]; 0 = none), suspension (true: boot under the seat), belt (true: a lap belt across the cushion). Roles cushion, frame, console, grip, boot, lever, rubber, metal, screen, mat, safety (red), belt (dark grey webbing; else like the cushion), buckle (else like the frame). Anchors: seat_reference, eye, joystick_l, joystick_r, travel_l, travel_r, blade, throttle, display, safety_lever.
 - hood: engine hood, origin = centre of the rear (cab-side) face at the bottom, nose toward +X. length (1.4), width (1.1), height (0.75), front_width (0.85 of width), drop (0.08 the top falls to the front), crown (0.03), shoulder (0.09), corner (0.12 nose corners in plan), grille [w,h] ([0.55,0.4]), slats (7), slats_along horizontal|vertical, lamps none|round|square, lamp_size (0.13), side_louvres (5; 0 = none), split (0.5; 0 = none: a panel gap across). Roles paint, grille, dark, lens, trim, gap. Anchors: grille_centre, lamp_l/r, top_rear, exhaust, hinge_l/r.
 - fender: round-topped wheel guard, origin = wheel centre, wheel axis Y, front end +X, rolled edge on +Y, stays run out 0.1 past the -Y edge to the frame; side left|right (right: mirrored for the machine's right side, the flap still behind; don't turn it 180, which puts the flap in front). radius (0.62 inside), width (0.4), arc_deg (150), flat_top (0), tilt_deg (0 the arc's middle leans forward by this), thickness (0.006), lip (0.03 rolled edge), stays (2), flap (false). Roles paint, stay, rubber. Anchors: stay_0.., top, front_end, rear_end.
 - dump_body: tipper body, origin = underside of its sills at the front centre, body runs toward -X (cab guard toward +X). length (4.2), width (2.3), height (0.9), floor_rake_deg (0 floor rising to the rear), ribs (6 per side), rib_style box|flat|none, top_rail (0.09), cab_guard (0.5 length over the cab; 0 = none), headboard_extra (0.25 above the sides), mid_rail (true), hinge_x (length-0.5), hoist_x (1.4 from the front), sill (0.14 depth of the sills under the floor; keep it within 0.12 to 0.15 or the hoist lug meets the cross-sills). The body rests on the frame: put rest rails or pads right under its sills or everything on it counts as floating. Outer surfaces, for what you mount on it: side sheets' outside at y = ±width/2, posts out to width/2 + 0.075 and the top rail to + 0.07; floor top at z = sill + 0.012 (at the front, before any rake), side top at sill + 0.012 + height; inside width = width - 0.024. Keep tyres, fenders and lamps clear of the posts, not of the sheet. The hoist is a cylinder of the machine from the frame to hoist_lug (this also stands for a scissor hoist, whose folding arms have no piece); draw a trailer's or truck's rod with its barrel on the frame or on the body as room allows. Roles paint, metal, inside (the load side of floor, sides and headboard: map it to a worn bare steel on a used body). Anchors: tip_pin_l/r, hoist_lug, tailgate_pivot_l/r, tailgate_latch_l/r, floor_centre.
@@ -1359,6 +1359,8 @@ pub enum HouseWall {
     Sill,
     /// The seat base's front, facing the operator's legs.
     SeatFront,
+    /// The seat base's outer wall, under the operator's outer elbow.
+    SeatSide,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -1426,6 +1428,9 @@ pub struct HouseShell {
     // Gap between covers.
     pub gap: f64,
     pub floor_pattern: FloorPattern,
+    // A pocket low at the front, away from the operator, for the cylinder
+    // that swings the boom.
+    pub swing_cylinder: bool,
     // Hinge plates for a boom swing bracket at the front.
     pub swing_mount: bool,
     // x of the swing pin (default: front + 0.06).
@@ -1470,6 +1475,7 @@ impl Default for HouseShell {
             shoulder: 0.045,
             gap: 0.008,
             floor_pattern: FloorPattern::Studs,
+            swing_cylinder: false,
             swing_mount: true,
             swing_pin_x: None,
             boom_y: 0.0,
@@ -1483,6 +1489,17 @@ impl Default for HouseShell {
             entry_step: true,
         }
     }
+}
+
+/// Room for the boom swing cylinder: from `x0` to the front face, open
+/// there between `y0` and `y1`, up to `z1`.
+#[derive(Clone, Copy)]
+struct SwingPocket {
+    x0: f32,
+    y0: f32,
+    y1: f32,
+    z1: f32,
+    base: Vec3,
 }
 
 /// The house's layout, worked out once for the mesh and the anchors
@@ -1610,6 +1627,18 @@ impl HouseShell {
             )?;
         }
         within("boom_y", self.boom_y, -0.5 * self.width, 0.5 * self.width)?;
+        if self.swing_cylinder {
+            let l = self.lay();
+            if !self.swing_mount || self.boom_slot > 0.0 {
+                return Err("swing_cylinder needs swing_mount and no boom_slot".into());
+            }
+            let Some(p) = self.swing_pocket(&l) else {
+                return Ok(());
+            };
+            if p.x0 < l.xe + 0.05 || p.y1 < l.yt || p.z1 < l.zc + 0.08 || p.y0 < -l.hw + 0.1 {
+                return Err("no room for the swing_cylinder's pocket: it needs the tower beside the boom, floor_height 0.24 or more, and engine_front further back".into());
+            }
+        }
         if let Some(x) = self.swing_pin_x {
             within("swing_pin_x", x, self.front + 0.03, self.front + 0.4)?;
         }
@@ -1648,6 +1677,27 @@ impl HouseShell {
             Side::Right => -self.boom_y as f32,
         };
         (x, y, l.zb - 0.01, (l.hf - 0.02).max(l.zb + 0.16))
+    }
+
+    /// The pocket the boom swing cylinder lies in, and its base pin.
+    fn swing_pocket(&self, l: &HouseLay) -> Option<SwingPocket> {
+        if !self.swing_cylinder {
+            return None;
+        }
+        let (sx, sy, z0, z1) = self.swing(l);
+        let k = self.width as f32 / 1.5;
+        let base = Vec3::new(
+            sx - 0.6 * k,
+            (sy - 0.5 * k).max(-l.hw + 0.1),
+            0.5 * (z0 + z1) - 0.015,
+        );
+        Some(SwingPocket {
+            x0: base.x - 0.06,
+            y0: sy - 0.44 * k,
+            y1: sy - 0.093,
+            z1: z1 - 0.032,
+            base,
+        })
     }
 
     /// Canopy feet (front left, front right, rear left, rear right) and
@@ -1708,6 +1758,9 @@ impl HouseShell {
             None => vec![(l.xe + g2, l.front + 1.0)],
         };
         let slot = l.yo - l.yt > 1e-4;
+        // With a swing cylinder the front of the tower and the strip of
+        // sill beside it start above its pocket.
+        let pocket = self.swing_pocket(&l);
         let towers: Vec<Slab> = tower_parts
             .iter()
             .map(|(a, b)| {
@@ -1717,7 +1770,7 @@ impl HouseShell {
                         (Some(*a), Some(*b)),
                         (None, Some(if slot { l.yt } else { l.yt - g2 })),
                     ),
-                    l.zc,
+                    pocket.map_or(l.zc, |p| p.z1),
                     l.ht,
                     l.crown,
                     l.sh,
@@ -1737,7 +1790,11 @@ impl HouseShell {
             l.sh,
         );
         let sill = mk(
-            clip_box(&plan0, (Some(l.xs + g2), None), (Some(ylo), None)),
+            clip_box(
+                &plan0,
+                (Some(l.xs + g2), None),
+                (Some(pocket.map_or(ylo, |p| p.y1)), None),
+            ),
             l.zc,
             l.hf,
             0.0,
@@ -1775,6 +1832,15 @@ impl HouseShell {
                     latch: true,
                 },
                 HouseGrille {
+                    on: HouseWall::SeatSide,
+                    along: 0.5,
+                    up: 0.45,
+                    size: [0.2, 0.12],
+                    slats: 6,
+                    door: true,
+                    latch: true,
+                },
+                HouseGrille {
                     on: HouseWall::SeatFront,
                     along: 0.5,
                     up: 0.5,
@@ -1797,7 +1863,8 @@ impl HouseShell {
                 HouseWall::Tower => {
                     let a = tw.nearest(Vec2::new(l.xe, -l.hw));
                     let b = tw.nearest(Vec2::new(l.front, -l.hw));
-                    (&tw, a, tw.ahead(a, b), l.zc + 0.03, l.ht - l.sh - 0.02)
+                    let z0 = towers[0].z0;
+                    (&tw, a, tw.ahead(a, b), z0 + 0.03, l.ht - l.sh - 0.02)
                 }
                 HouseWall::Sill => {
                     let a = sw.nearest(Vec2::new(l.front, l.hw));
@@ -1809,12 +1876,23 @@ impl HouseShell {
                     let b = stw.nearest(Vec2::new(l.xs, l.hw));
                     (&stw, a, stw.ahead(a, b), l.hf + 0.025, l.hs - l.sh - 0.015)
                 }
+                HouseWall::SeatSide => {
+                    let a = stw.nearest(Vec2::new(l.xs, l.hw));
+                    let b = stw.nearest(Vec2::new(l.xe, l.hw));
+                    (&stw, a, stw.ahead(a, b), l.zc + 0.03, l.hs - l.sh - 0.015)
+                }
             }
         };
         let mut feats: [Vec<Feature>; 4] = Default::default();
         for k in &grilles {
             let (_, a, len, z0, z1) = span(k.on);
-            let (len, zh) = (len - 0.1, z1 - z0);
+            // (The short side wall of the seat base needs less at its ends.)
+            let edge = if k.on == HouseWall::SeatSide {
+                0.05
+            } else {
+                0.1
+            };
+            let (len, zh) = (len - edge, z1 - z0);
             if len < 0.16 || zh < 0.07 {
                 continue;
             }
@@ -1832,13 +1910,13 @@ impl HouseShell {
                 gw = dw;
                 gh = dh;
             }
-            let s = a + 0.05 + 0.5 * dw + k.along as f32 * (len - dw);
+            let s = a + 0.5 * edge + 0.5 * dw + k.along as f32 * (len - dw);
             let z = z0 + 0.5 * dh + k.up as f32 * (zh - dh);
             let idx = match k.on {
                 HouseWall::Tail => 0,
                 HouseWall::Tower => 1,
                 HouseWall::Sill => 2,
-                HouseWall::SeatFront => 3,
+                HouseWall::SeatFront | HouseWall::SeatSide => 3,
             };
             // Keep features on one wall apart.
             if feats[idx].iter().any(|f: &Feature| {
@@ -1891,6 +1969,9 @@ impl HouseShell {
         if self.swing_mount {
             an.push(("swing_pin_bottom", Vec3::new(sx, sy, sz0)));
             an.push(("swing_pin_top", Vec3::new(sx, sy, sz1)));
+        }
+        if let Some(p) = pocket {
+            an.push(("swing_cylinder_base", p.base));
         }
         let ex = Vec2::new(0.5 * (-l.rear + l.xe) - 0.03, -0.42 * l.hw);
         an.push(("exhaust", eb.on_top(ex)));
@@ -2076,10 +2157,61 @@ impl HouseShell {
         }
         // Underframe: a dark web set in under the covers, a flange proud
         // of it at the bottom; then the gap fillers.
-        o.add(
-            "metal",
-            block(&self.plan(&l, 0.018), l.zb - 0.012, l.zc + 0.02, 0.003),
-        );
+        let web = self.plan(&l, 0.018);
+        if let Some(p) = pocket {
+            // Low under the pocket, full height behind and beside it.
+            o.add("metal", block(&web, l.zb - 0.012, l.zb + 0.016, 0.003));
+            for (x, y) in [
+                ((None, Some(p.x0)), (None, None)),
+                ((Some(p.x0 - 0.01), None), (Some(p.y1), None)),
+            ] {
+                let c = clip_box(&web, x, y);
+                o.add("metal", block(&c, l.zb - 0.01, l.zc + 0.02, 0.003));
+            }
+            // The cover's skirts round it: outer side, front beside the
+            // opening, and the solid part behind.
+            for (x, y) in [
+                ((None, Some(p.x0)), (None, None)),
+                ((None, None), (None, Some(-l.hw + 0.03))),
+                ((Some(l.front - 0.03), None), (None, Some(p.y0))),
+            ] {
+                let own = (Some(l.xe + g2), None);
+                let c = clip_box(&clip_box(&plan0, own, (None, Some(l.yt - g2))), x, y);
+                if c.len() >= 3 {
+                    o.add("paint", block(&c, l.zc, p.z1 - 0.007, 0.004));
+                }
+            }
+            // The strip of floor frame over it.
+            let c = clip_box(
+                &self.plan(&l, 0.004),
+                (Some(l.xs + g2), None),
+                (Some(l.yt - 0.02), Some(p.y1 + 0.004)),
+            );
+            o.add("metal", block(&c, p.z1 + 0.004, l.hf - 0.002, 0.004));
+            let c = clip_box(
+                &self.plan(&l, 0.03),
+                (Some(p.x0 - 0.01), Some(l.xs + g2 + 0.01)),
+                (Some(l.yt - 0.02), Some(p.y1 + 0.004)),
+            );
+            o.add("metal", block(&c, p.z1 + 0.004, l.hf - 0.004, 0.002));
+            // The clevis its base is pinned in, off the pocket's back wall.
+            let (b, r) = (p.base, 0.05);
+            for z in [b.z - 0.046, b.z + 0.034] {
+                let mut ol = vec![
+                    Vec2::new(p.x0 - 0.01, b.y - 1.3 * r),
+                    Vec2::new(b.x, b.y - r),
+                ];
+                for k in 1..12 {
+                    let a = -FRAC_PI_2 + PI * k as f32 / 12.0;
+                    ol.push(b.truncate() + Vec2::from_angle(a) * r);
+                }
+                ol.push(Vec2::new(b.x, b.y + r));
+                ol.push(Vec2::new(p.x0 - 0.01, b.y + 1.3 * r));
+                o.add("metal", gen::bevel_prism(&ol, z, z + 0.012, 0.002, 0.002));
+            }
+        } else {
+            o.add("metal", block(&web, l.zb - 0.012, l.zc + 0.02, 0.003));
+        }
         if l.zc - l.zb > 0.03 {
             o.add(
                 "metal",
@@ -2113,11 +2245,13 @@ impl HouseShell {
                 (l.yt - g2 - e, l.yt + g2 + e),
                 low(l.ht, l.hs),
             );
-            filler(
-                (l.xs - g2, l.front),
-                (l.yt - g2 - e, l.yt + g2 + e),
-                l.hf - 0.03,
-            );
+            if pocket.is_none() {
+                filler(
+                    (l.xs - g2, l.front),
+                    (l.yt - g2 - e, l.yt + g2 + e),
+                    l.hf - 0.03,
+                );
+            }
         }
         if let Some(x) = self.tower_split {
             let x = x as f32;
@@ -2235,7 +2369,7 @@ pub(crate) fn house_shell(h: &HouseShell) -> Vec<(String, MeshData)> {
 
 /// A polyline with each inner corner bent to radius `r` (less where the
 /// legs are short).
-fn bend_path(pts: &[Vec3], r: f32) -> Vec<Vec3> {
+pub(crate) fn bend_path(pts: &[Vec3], r: f32) -> Vec<Vec3> {
     let n = pts.len();
     let mut out = vec![pts[0]];
     for i in 1..n - 1 {
@@ -2263,7 +2397,7 @@ fn bend_path(pts: &[Vec3], r: f32) -> Vec<Vec3> {
     out
 }
 
-fn tube(path: &[Vec3], r: f32, segs: usize) -> MeshData {
+pub(crate) fn tube(path: &[Vec3], r: f32, segs: usize) -> MeshData {
     gen::sweep_r(path, &vec![r; path.len()], segs)
 }
 
@@ -2832,10 +2966,10 @@ pub(crate) fn canopy(c: &Canopy) -> Vec<(String, MeshData)> {
         }
     }
     // Roof: a moulded slab with a rolled edge and a drip rail under it.
-    let rc = (0.14f32).min(0.3 * l.roof_hy);
+    let rc = (0.17f32).min(0.34 * l.roof_hy);
     let roof = Slab {
-        top_r: 0.45 * c.roof_thickness as f32,
-        bot_r: 0.3 * c.roof_thickness as f32,
+        top_r: 0.7 * c.roof_thickness as f32,
+        bot_r: 0.26 * c.roof_thickness as f32,
         crown: c.roof_crown as f32,
         ..Slab::new(
             rrect(l.roof_x.0, l.roof_x.1, -l.roof_hy, l.roof_hy, rc),
@@ -2850,7 +2984,7 @@ pub(crate) fn canopy(c: &Canopy) -> Vec<(String, MeshData)> {
     if rx1 - rx0 > 0.3 && rhy > 0.12 {
         let raised = |x0: f32, x1: f32, y0: f32, y1: f32, z0: f32, z1: f32, rr: f32| {
             Slab {
-                top_r: 0.011,
+                top_r: 0.013,
                 bot_r: 0.002,
                 crown: c.roof_crown as f32 * 0.6,
                 ..Slab::new(rrect(x0, x1, y0, y1, rr), z0, z1)
@@ -2904,7 +3038,7 @@ pub(crate) fn canopy(c: &Canopy) -> Vec<(String, MeshData)> {
         .iter()
         .map(|k| (k.p + k.n * 0.002).extend(zr))
         .collect();
-    o.add("roof", smooth::sweep(&rail, true, 0.007, 8));
+    o.add("roof", smooth::sweep(&rail, true, 0.006, 8));
     // Pads between the rails and the roof.
     let pads = if four {
         vec![xa - 0.09, xb + 0.09]
@@ -2962,6 +3096,8 @@ pub struct OperatorStation {
     pub armrests: bool,
     // The red pilot cut-off lever on a console's outer side.
     pub safety_lever: HandleSide,
+    // A lap belt across the cushion, with its reel and buckle.
+    pub belt: bool,
 }
 
 impl Default for OperatorStation {
@@ -2987,6 +3123,7 @@ impl Default for OperatorStation {
             mat: [0.5, 0.6],
             armrests: true,
             safety_lever: HandleSide::Left,
+            belt: true,
         }
     }
 }
@@ -3052,7 +3189,7 @@ impl OperatorStation {
         let h = self.lever_height as f32;
         vec![
             Vec3::new(l.xl, y, l.zf + 0.012),
-            Vec3::new(l.xl + 0.035, y, l.zf + 0.45 * h),
+            Vec3::new(l.xl + 0.075, y, l.zf + 0.42 * h),
             Vec3::new(l.xl - 0.03, y, l.zf + h),
         ]
     }
@@ -3138,6 +3275,117 @@ impl OperatorStation {
 /// The seat: rails, suspension, pan, a cushion and backrest with bolsters
 /// and ribbed panels, a headrest. Faces +X, stands on z = 0, cushion top
 /// at `hs`, centred on the origin.
+/// A moulded upholstery pad, `l` (X) by `w` (Y) by `t`, face up: rounded
+/// all over, raised bolsters down both sides, a hollow between them with
+/// `channels` stitched seams across, the front `roll` of it rolling down.
+pub(crate) fn cushion_pad(l: f32, w: f32, t: f32, channels: usize, roll: f32) -> MeshData {
+    let mut m = smooth::rounded(
+        [l, w, t],
+        Soft {
+            radius: 0.036f32.min(0.42 * t),
+            crown: 1e-4,
+            bulge: 0.004,
+            step: 0.025,
+        },
+    );
+    let (hl, hw, ht) = (0.5 * l, 0.5 * w, 0.5 * t);
+    let ease = |a: f32, b: f32, x: f32| {
+        let u = ((x - a) / (b - a)).clamp(0.0, 1.0);
+        u * u * (3.0 - 2.0 * u)
+    };
+    let pitch = (1.62 * hl) / channels as f32;
+    for p in &mut m.positions {
+        let (x, y) = (p[0], p[1].abs());
+        let k = ease(0.0, ht, p[2]);
+        if k <= 0.0 {
+            continue;
+        }
+        let bolster = 0.02 * ease(0.52 * hw, 0.74 * hw, y) * (1.0 - ease(0.9 * hw, hw, y));
+        let inside = 1.0 - ease(0.54 * hw, 0.64 * hw, y);
+        // Seams: sharp valleys between puffed rolls.
+        let u = ((x + 0.84 * hl) / pitch).rem_euclid(1.0);
+        let on = ease(-0.92 * hl, -0.84 * hl, x) * (1.0 - ease(0.76 * hl, 0.84 * hl, x));
+        let puff = (PI * u).sin().abs().sqrt() - 0.55;
+        let seam = -0.007 * (-((y - 0.62 * hw) / 0.012).powi(2)).exp();
+        let front = -0.24 * t * ease(1.0 - 2.0 * roll, 1.0, x / hl).powi(2);
+        p[2] += k * (bolster + inside * (on * 0.011 * puff - 0.006) + seam + front);
+    }
+    smooth::smooth_normals(&mut m);
+    m
+}
+
+/// A lap belt lying across a seat `w` wide whose cushion's top is at `hs`:
+/// webbing from the reel on the right over the bolsters to the buckle on
+/// its stalk on the left, both bolted to the seat's frame.
+/// `pan`: top of the seat's pan they stand on (none: hung on its side).
+pub(crate) fn lap_belt(o: &mut impl Sink, w: f32, hs: f32, x: f32, pan: Option<f32>) {
+    let low = pan.map_or(hs - 0.147, |p| p - 0.002);
+    let hw = 0.5 * w;
+    let lie = |y: f32| {
+        let t = (y.abs() / hw).min(1.0);
+        let up = ((t - 0.5) / 0.26).clamp(0.0, 1.0);
+        let over = ((t - 0.86) / 0.14).clamp(0.0, 1.0);
+        hs + 0.0085 + 0.02 * up * up * (3.0 - 2.0 * up) - 0.034 * over * over
+    };
+    let mut path = vec![Vec2::new(-hw - 0.019, low + 0.066)];
+    for k in 0..=26 {
+        let y = -hw - 0.012 + (2.0 * hw + 0.024) * k as f32 / 26.0;
+        path.push(Vec2::new(y, lie(y)));
+    }
+    let end = path[path.len() - 1];
+    path.push(Vec2::new(hw + 0.02, hs - 0.055));
+    let strip = crate::kit::band(&path, 0.0028);
+    let mut b = gen::Out::default();
+    crate::kit::across(&mut b, "belt", &strip, &[], (x - 0.024, x + 0.024));
+    let box_at =
+        |size: [f32; 3], r: f32, at: Vec3| gen::at(smooth::rounded(size, Soft::round(r)), at);
+    // Reel in its housing; buckle with a red button; both on steel tabs.
+    b.add(
+        "buckle",
+        box_at(
+            [0.07, 0.034, 0.072],
+            0.009,
+            Vec3::new(x, -hw - 0.021, low + 0.036),
+        ),
+    );
+    b.add(
+        "buckle",
+        box_at(
+            [0.056, 0.022, 0.064],
+            0.008,
+            Vec3::new(x, end.x.min(hw + 0.02), hs - 0.05),
+        ),
+    );
+    b.add(
+        "buckle",
+        box_at(
+            [0.03, 0.007, hs - 0.06 - low],
+            0.003,
+            Vec3::new(x, hw + 0.016, 0.5 * (hs - 0.06 + low)),
+        ),
+    );
+    for (role, m) in b.0 {
+        o.put(&role, m);
+    }
+}
+
+/// Anything meshes can be added to under a role.
+pub(crate) trait Sink {
+    fn put(&mut self, role: &str, m: MeshData);
+}
+
+impl Sink for Out {
+    fn put(&mut self, role: &str, m: MeshData) {
+        self.add(role, m);
+    }
+}
+
+impl Sink for gen::Out {
+    fn put(&mut self, role: &str, m: MeshData) {
+        self.add(role, m);
+    }
+}
+
 fn seat_parts(o: &mut Out, w: f32, hs: f32, hb: f32, headrest: bool, suspension: bool) {
     let ct = 0.085;
     let mut fr = MeshData::default();
@@ -3205,89 +3453,34 @@ fn seat_parts(o: &mut Out, w: f32, hs: f32, hb: f32, headrest: bool, suspension:
             Vec3::new(0.01, 0.0, pan_top - 0.015),
         ),
     );
-    // Cushion: base, side bolsters, ribbed centre panel.
-    let cl = 0.47;
+    // Cushion and backrest, each one moulding: rolled front, side
+    // bolsters, a hollow seat between them and stitched channels across.
+    let cl = 0.48;
     let cx = 0.025;
     let mut cu = gen::at(
-        smooth::rounded(
-            [cl, 0.98 * w, ct],
-            Soft {
-                step: 0.12,
-                ..Soft::cushion(0.03, 0.006, 0.004)
-            },
-        ),
-        Vec3::new(cx, 0.0, hs - 0.5 * ct - 0.014),
+        cushion_pad(cl, w, ct, 5, 0.1),
+        Vec3::new(cx, 0.0, hs - 0.5 * ct - 0.01),
     );
-    for sy in [1.0f32, -1.0] {
-        merge(
-            &mut cu,
-            gen::at(
-                smooth::rounded([cl - 0.03, 0.2 * w, 0.06], Soft::round(0.018)),
-                Vec3::new(cx + 0.005, sy * 0.4 * w, hs - 0.016),
-            ),
-        );
-    }
-    let ribs = 5;
-    for k in 0..ribs {
-        let x = cx - 0.5 * cl + 0.07 + (cl - 0.13) * k as f32 / (ribs - 1) as f32;
-        merge(
-            &mut cu,
-            gen::at(
-                soft_bar(Vec3::new(0.066, 0.6 * w, 0.03), 0.009),
-                Vec3::new(x, 0.0, hs - 0.015),
-            ),
-        );
-    }
-    // Backrest leaning back, seated into the rear of the cushion.
     let q = Quat::from_rotation_y(-12f32.to_radians());
     let foot = Vec3::new(cx - 0.5 * cl + 0.065, 0.0, hs - 0.035);
     let up = |x: f32, y: f32, z: f32| foot + q * Vec3::new(x, y, z);
+    // (The pad's length runs up the back, its face forward.)
+    let stand = q * Quat::from_rotation_y(FRAC_PI_2) * Quat::from_rotation_z(PI);
     merge(
         &mut cu,
         place(
-            smooth::rounded(
-                [0.085, 0.96 * w, hb],
-                Soft {
-                    step: 0.12,
-                    ..Soft::cushion(0.035, 0.0, 0.006)
-                },
-            ),
-            q,
+            cushion_pad(hb, 0.97 * w, 0.1, 7, 0.16),
+            stand,
             up(0.0, 0.0, 0.5 * hb),
         ),
     );
-    for sy in [1.0f32, -1.0] {
-        merge(
-            &mut cu,
-            place(
-                smooth::rounded([0.07, 0.19 * w, 0.8 * hb], Soft::round(0.018)),
-                q,
-                up(0.035, sy * 0.39 * w, 0.46 * hb),
-            ),
-        );
-    }
-    let bribs = ((0.72 * hb / 0.07).round() as usize).clamp(3, 9);
-    for k in 0..bribs {
-        let z = 0.12 * hb + 0.7 * hb * (k as f32 + 0.5) / bribs as f32;
-        merge(
-            &mut cu,
-            place(
-                soft_bar(
-                    Vec3::new(0.03, 0.58 * w, 0.7 * hb / bribs as f32 - 0.006),
-                    0.009,
-                ),
-                q,
-                up(0.036, 0.0, z),
-            ),
-        );
-    }
     // Shell behind the backrest, hinge covers at its foot.
     merge(
         &mut fr,
         place(
-            smooth::rounded([0.022, 0.88 * w, 0.86 * hb], Soft::round(0.009)),
+            smooth::rounded([0.022, 0.88 * w, 0.76 * hb], Soft::round(0.009)),
             q,
-            up(-0.048, 0.0, 0.47 * hb),
+            up(-0.054, 0.0, 0.54 * hb),
         ),
     );
     for sy in [1.0f32, -1.0] {
@@ -3418,6 +3611,10 @@ pub(crate) fn operator_station(s: &OperatorStation) -> Vec<(String, MeshData)> {
         s.headrest,
         s.suspension,
     );
+    if s.belt {
+        // (Reel and buckle stand on the consoles' brackets.)
+        lap_belt(&mut o, l.w, l.hs - 0.01, 0.0, Some(l.hs - 0.0735));
+    }
     // Consoles: a moulded deck over a deep body, carried on a bracket
     // from the seat pan.
     let pan_z = l.hs - 0.085 + 0.012 - 0.015;
@@ -3620,18 +3817,19 @@ pub(crate) fn operator_station(s: &OperatorStation) -> Vec<(String, MeshData)> {
             let p = s.lever_path(i);
             let foot = Vec3::new(p[0].x, p[0].y, mat_top + 0.008);
             let path = bend_path(&[foot, p[1], p[2]], 0.25);
-            o.add("lever", tube(&path, 0.0085, 12));
-            o.add("boot", gen::at(boot16(0.034, 0.014, 0.075, 4, 0.005), foot));
+            o.add("lever", tube(&path, 0.0125, 14));
+            o.add("boot", gen::at(boot16(0.04, 0.0185, 0.09, 5, 0.006), foot));
             // Grip along the top of the rod.
             let dir = (p[2] - p[1]).normalize();
             let grip = gen::lathe(
                 &[
                     (0.0, -0.11),
-                    (0.013, -0.11),
-                    (0.017, -0.1),
-                    (0.0185, -0.05),
-                    (0.017, -0.004),
-                    (0.012, 0.004),
+                    (0.017, -0.112),
+                    (0.021, -0.1),
+                    (0.0195, -0.075),
+                    (0.0225, -0.045),
+                    (0.0205, -0.006),
+                    (0.013, 0.004),
                     (0.0, 0.006),
                 ],
                 16,
@@ -5693,7 +5891,7 @@ fn lining(outline: &[Vec2], holes: &[Vec<Vec2>], panes: &[Vec<Vec2>], r: f32) ->
             0.008,
             0.003,
         );
-        merge(&mut m, gen::at(ring, Vec3::new(0.0, 0.0, w - 0.008)));
+        merge(&mut m, gen::at(ring, Vec3::new(0.0, 0.0, w - 0.0095)));
         let reveal = crate::profile::prism(
             &round_convex(&offset_convex(p, -0.0015), (r - 0.0015).max(0.005)),
             &[round_convex(
@@ -6330,7 +6528,7 @@ mod tests {
             (Detail::Counterweight(Counterweight::default()), 6_000),
             (Detail::Canopy(Canopy::default()), 17_000),
             (Detail::CabShell(CabShell::default()), 25_000),
-            (Detail::OperatorStation(OperatorStation::default()), 30_000),
+            (Detail::OperatorStation(OperatorStation::default()), 36_000),
             (Detail::Hood(Hood::default()), 12_000),
             (Detail::Fender(Fender::default()), 2_000),
             (Detail::DumpBody(DumpBody::default()), 14_000),

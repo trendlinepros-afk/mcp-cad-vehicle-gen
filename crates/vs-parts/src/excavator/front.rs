@@ -575,6 +575,7 @@ pub(crate) fn build<K: Kernel>(
         b,
         drivers,
         radius,
+        trunnion: None,
         barrel_material: CYLINDER,
         rod_material: CHROME,
         fitting_material: STEEL,

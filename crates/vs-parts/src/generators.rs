@@ -82,6 +82,11 @@ pub enum Detail {
     HoseRun(crate::pieces_arm::HoseRun),
     TrackFrame(crate::pieces_under::TrackFrame),
     Carbody(crate::pieces_under::Carbody),
+    LeafAxle(crate::pieces_haul::LeafAxle),
+    TrailerCoupler(crate::pieces_haul::TrailerCoupler),
+    PushBlade(crate::pieces_dozer::PushBlade),
+    PushArms(crate::pieces_dozer::PushArms),
+    DozerHull(crate::pieces_dozer::DozerHull),
 }
 
 #[derive(
@@ -120,9 +125,15 @@ pub enum Along {
 )]
 #[serde(rename_all = "snake_case")]
 pub enum Tread {
+    /// Chevron bars: tractors, backhoes, small site trucks.
     #[default]
     Lug,
+    /// Grooves round it: steer axles, trailers.
     Rib,
+    /// Rows of deep blocks: a truck's drive axles.
+    Drive,
+    /// Wide, deep, staggered lugs: earthmovers (loaders, haulers).
+    Rock,
 }
 
 #[derive(
@@ -218,6 +229,9 @@ pub struct Tyre {
     pub nuts: usize,
     /// Hand holes in the rim's disc (0: a plain disc).
     pub holes: usize,
+    /// Two of them on one hub, disc to disc, as on a truck's drive axle;
+    /// the origin is midway.
+    pub dual: bool,
 }
 
 impl Default for Tyre {
@@ -229,6 +243,7 @@ impl Default for Tyre {
             tread: Tread::Lug,
             nuts: 8,
             holes: 8,
+            dual: false,
         }
     }
 }
@@ -571,6 +586,8 @@ impl Default for Exhaust {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
 pub struct Seat {
+    /// A lap belt lying across the cushion, with its reel and buckle.
+    pub belt: bool,
     pub width: f64,
     /// Cushion top above the floor.
     pub height: f64,
@@ -581,6 +598,7 @@ pub struct Seat {
 impl Default for Seat {
     fn default() -> Self {
         Self {
+            belt: true,
             width: 0.5,
             height: 0.45,
             back_height: 0.55,
@@ -661,7 +679,7 @@ pub const DOC: &str = r#"DETAILS: ready-made parts, in a part's "details": [{"ki
 - bolts: size (0.016 thread), style hex|nut|rivet, washer (true; rivet false), count (1), pattern row|circle, spacing (0.06), along x|y, radius (0.08, circle). Roles bolt, washer. {"kind":"bolts","size":0.02,"count":5,"spacing":0.12,"along":"y"}
 - hose: points [[x,y,z],...] (2+; the first and last are the ports, the hose leaves them along the first/last segment), diameter (0.025), sag (0.03 of span, toward -Z), clamps (0). Bends never tighter than 6x diameter (error otherwise: spread the points); crimped fittings both ends. Roles hose, metal. {"kind":"hose","points":[[0,0,0],[0.4,0,0.05],[0.9,0,0.3]],"clamps":2}
 - pin: hinge pin along Y centred on the origin: diameter (0.05), span (0.3, outer faces of the two bosses), boss_diameter (2.2x), boss_length (0.6x); keeper plate + bolt on +Y, snap ring on -Y. Roles pin, boss. {"kind":"pin","diameter":0.06,"span":0.34}
-- tyre: wheel on axis Y centred on the origin, outer face +Y: diameter (1.0), width (0.3), rim_diameter (0.55x), tread lug|rib, nuts (8). The barrel behind the disc is empty: give it an axle or hub (a cylinder on Y) that runs in from the inner side and presses into the disc, whose inner face is at y = 0.1 x width - 0.008 x diameter; without one the wheel floats. Roles tyre, rim, hub. {"kind":"tyre","diameter":1.2,"width":0.4,"tread":"rib"}
+- tyre: wheel on axis Y centred on the origin, outer face +Y: diameter (1.0), width (0.3), rim_diameter (0.55x), tread lug|rib|drive|rock (chevron bars; grooves for steer axles and trailers; deep block rows for a truck's drive axle; an earthmover's wide staggered lugs for loaders and articulated haulers), nuts (8; 10 on trucks), holes (8), dual (false; true: a pair on one hub, disc to disc, origin midway between them, 1.16 x width apart, as on every truck drive axle). The barrel behind the disc is empty: give it an axle or hub (a cylinder on Y) that runs in from the inner side and presses into the disc, whose inner face is at y = 0.1 x width - 0.008 x diameter (dual: the discs meet at y = 0: run the axle through to there); without one the wheel floats. Roles tyre, rim, hub. {"kind":"tyre","diameter":1.2,"width":0.4,"tread":"rib"}
 - track_roller: diameter (0.16), width (0.2), axis Y. Roles roller, metal. idler: diameter (0.4), width (0.22), axis Y. Roles idler, metal. sprocket: diameter (0.4 pitch), teeth (21), width (0.05 plate), hub_width (0.16), axis Y. Roles sprocket, hub, metal. For parts with spins_with. {"kind":"sprocket","diameter":0.4,"teeth":23}
 - grab_rail: points (2+ feet on z=0), height (0.15), diameter (0.032); tube bends up from the end feet, posts under middle points. Roles rail, foot. {"kind":"grab_rail","points":[[0,0,0],[0.6,0,0]]}
 - step: on a wall at y=0 (wall at -Y), tread at z=0 sticking out +Y, Z up: width (0.4), depth (0.2), rise (0.12, brackets above the tread). Roles tread, bracket.
@@ -673,7 +691,7 @@ pub const DOC: &str = r#"DETAILS: ready-made parts, in a part's "details": [{"ki
 - mirror: on a wall at y=0 (wall at -Y): arm out +Y by reach (0.22) then up rise (0.22); glass faces -X: size [w,h] (0.16,0.22), rod_diameter (0.02). Roles arm, housing, glass.
 - wiper: pivot at origin, arm along +X: length (0.5), blade (0.45, along Y). Roles arm, blade.
 - exhaust: open pipe up +Z with a visible bore: diameter (0.08), height (0.4), tip angled|straight|rain_cap (angled bends to -X); flange, bolts, clamp and stay. Roles pipe, bracket, cap.
-- seat: on a floor at z=0, faces +X: width (0.5), height (0.45 cushion top), back_height (0.55), armrests (true). Roles cushion, frame. {"kind":"seat","width":0.45}
+- seat: on a floor at z=0, faces +X: width (0.5), height (0.45 cushion top), back_height (0.55), armrests (true), belt (true: a lap belt across the cushion with its reel and buckle). Roles cushion, frame, belt (dark grey webbing; else like the cushion), buckle (else like the frame). {"kind":"seat","width":0.45}
 - joystick: height (0.17). Roles body, boot, grip, button. pedal: pad rising toward +X: width (0.1), length (0.2), angle_deg (35). Roles metal, rubber.
 - display: on a post up from z=0, screen faces -X: size [w,h] (0.2,0.13), post (0.12), tilt_deg (15). Roles body, screen.
 - steering_wheel: column from the floor leaning to -X: diameter (0.38), column (0.55), tilt_deg (30). Roles rim, column."#;
@@ -726,6 +744,11 @@ impl Detail {
             Detail::HoseRun(_) => "hose_run",
             Detail::TrackFrame(_) => "track_frame",
             Detail::Carbody(_) => "carbody",
+            Detail::LeafAxle(_) => "leaf_axle",
+            Detail::TrailerCoupler(_) => "trailer_coupler",
+            Detail::PushBlade(_) => "push_blade",
+            Detail::PushArms(_) => "push_arms",
+            Detail::DozerHull(_) => "dozer_hull",
         }
     }
 
@@ -754,7 +777,7 @@ impl Detail {
             Detail::Mirror(_) => &["arm", "housing", "glass"],
             Detail::Wiper(_) => &["arm", "blade"],
             Detail::Exhaust(_) => &["pipe", "bracket", "cap"],
-            Detail::Seat(_) => &["cushion", "frame"],
+            Detail::Seat(_) => &["cushion", "frame", "belt", "buckle"],
             Detail::Joystick(_) => &["body", "boot", "grip", "button"],
             Detail::Pedal(_) => &["metal", "rubber"],
             Detail::Display(_) => &["body", "screen"],
@@ -775,7 +798,7 @@ impl Detail {
             Detail::CabShell(_) => &["paint", "glass", "seal", "trim", "floor", "lining"],
             Detail::OperatorStation(_) => &[
                 "cushion", "frame", "console", "grip", "boot", "lever", "rubber", "metal",
-                "screen", "mat", "safety",
+                "screen", "mat", "safety", "belt", "buckle",
             ],
             Detail::Hood(_) => &["paint", "grille", "dark", "lens", "trim", "gap"],
             Detail::Fender(_) => &["paint", "stay", "rubber"],
@@ -784,13 +807,29 @@ impl Detail {
             Detail::Boom(_) => &["body", "pin", "keeper", "fitting", "hose", "tube", "clamp"],
             Detail::Stick(_) => &["body", "pin", "keeper", "fitting", "hose", "tube", "clamp"],
             Detail::Bucket(_) => &["body", "edge", "teeth", "pin", "keeper", "bolt"],
-            Detail::BucketLink(_) => &["body", "pin", "keeper"],
+            Detail::BucketLink(_) => &["body", "pin", "keeper", "seal"],
             Detail::SwingBracket(_) => &["body", "pin", "keeper", "fitting", "hose", "clamp"],
             Detail::DozerBlade(_) => &["body", "edge", "bolt", "pin", "keeper"],
             Detail::HoseRun(_) => &["hose", "tube", "clamp", "metal"],
             Detail::TrackFrame(_) => crate::pieces_under::TRACK_FRAME_ROLES,
             Detail::Carbody(_) => crate::pieces_under::CARBODY_ROLES,
+            Detail::LeafAxle(_) => crate::pieces_haul::LEAF_AXLE_ROLES,
+            Detail::TrailerCoupler(_) => crate::pieces_haul::TRAILER_COUPLER_ROLES,
+            Detail::PushBlade(_) => crate::pieces_dozer::PUSH_BLADE_ROLES,
+            Detail::PushArms(_) => crate::pieces_dozer::PUSH_ARMS_ROLES,
+            Detail::DozerHull(_) => crate::pieces_dozer::DOZER_HULL_ROLES,
         }
+    }
+
+    /// The role a left-out one follows before the part's own material (a
+    /// seat belt is never the colour of the cab).
+    pub fn stands_in(role: &str) -> Option<&'static str> {
+        Some(match role {
+            "belt" => "cushion",
+            "buckle" => "frame",
+            "seal" => "keeper",
+            _ => return None,
+        })
     }
 
     /// Check the parameters (sizes in range, enough points).
@@ -993,6 +1032,11 @@ impl Detail {
             Detail::HoseRun(b) => b.check(),
             Detail::TrackFrame(t) => t.check(),
             Detail::Carbody(c) => c.check(),
+            Detail::LeafAxle(c) => c.check(),
+            Detail::TrailerCoupler(c) => c.check(),
+            Detail::PushBlade(c) => c.check(),
+            Detail::PushArms(c) => c.check(),
+            Detail::DozerHull(c) => c.check(),
         }
     }
 }
@@ -1026,6 +1070,11 @@ pub fn expand(d: &Detail) -> Result<Vec<(String, MeshData)>, String> {
         Detail::Sprocket(s) => crate::pieces_under::sprocket(s, &mut o),
         Detail::TrackFrame(t) => crate::pieces_under::track_frame(t, &mut o),
         Detail::Carbody(c) => crate::pieces_under::carbody(c, &mut o),
+        Detail::LeafAxle(a) => crate::pieces_haul::leaf_axle(a, &mut o),
+        Detail::TrailerCoupler(c) => crate::pieces_haul::trailer_coupler(c, &mut o),
+        Detail::PushBlade(c) => crate::pieces_dozer::push_blade(c, &mut o),
+        Detail::PushArms(c) => crate::pieces_dozer::push_arms(c, &mut o),
+        Detail::DozerHull(c) => crate::pieces_dozer::dozer_hull(c, &mut o),
         Detail::GrabRail(g) => grab_rail(g, &mut o)?,
         Detail::Step(s) => step(s, &mut o),
         Detail::Grating(g) => grating(g, &mut o),
@@ -1642,6 +1691,7 @@ pub(crate) fn cylinder_barrel_extras(
     barrel_len: f32,
     port_x: f32,
     top: f32,
+    eye: bool,
 ) -> (MeshData, MeshData) {
     let qx = q_x();
     let b = barrel_len;
@@ -1671,7 +1721,9 @@ pub(crate) fn cylinder_barrel_extras(
             Vec3::new(port_x, 0.0, 0.0),
         ),
     );
-    merge(&mut fit, grease_nipple(0.3 * r, 0.98 * r));
+    if eye {
+        merge(&mut fit, grease_nipple(0.3 * r, 0.98 * r));
+    }
     (paint, fit)
 }
 
@@ -2288,7 +2340,7 @@ fn filler_cap(f: &FillerCap, o: &mut Out) {
     o.add("cap", cap);
 }
 
-fn weld_bead(wb: &WeldBead, o: &mut Out) {
+pub(crate) fn weld_bead(wb: &WeldBead, o: &mut Out) {
     let w = wb.size as f32;
     let pts: Vec<Vec3> = wb.points.iter().map(|p| v3(*p)).collect();
     let total = path_len(&pts);
@@ -2583,39 +2635,31 @@ fn seat(s: &Seat, o: &mut Out) {
         ),
     );
     let mut cu = at(
-        smooth::rounded(
-            [0.92 * w, 0.96 * w, ct],
-            Soft {
-                step: 0.1,
-                ..Soft::cushion(0.035, 0.018, 0.006)
-            },
-        ),
-        Vec3::new(0.02, 0.0, hs - ct * 0.5),
+        crate::pieces_body::cushion_pad(0.92 * w + 0.02, 0.98 * w, ct, 5, 0.1),
+        Vec3::new(0.02, 0.0, hs - ct * 0.5 + 0.004),
     );
     // Backrest leaning back, seated into the cushion's rear; shell behind.
     let q = Quat::from_rotation_y(-10f32.to_radians());
     let bottom = Vec3::new(0.02 - 0.46 * w + 0.07, 0.0, hs - 0.03);
     let c = bottom + q * Vec3::new(0.0, 0.0, hb * 0.5);
+    let stand = q * Quat::from_rotation_y(std::f32::consts::FRAC_PI_2) * Quat::from_rotation_z(PI);
     merge(
         &mut cu,
         place(
-            smooth::rounded(
-                [0.1, 0.94 * w, hb],
-                Soft {
-                    step: 0.1,
-                    ..Soft::cushion(0.035, 0.0, 0.012)
-                },
-            ),
-            q,
+            crate::pieces_body::cushion_pad(hb, 0.95 * w, 0.105, 7, 0.16),
+            stand,
             c,
         ),
     );
+    if s.belt {
+        crate::pieces_body::lap_belt(o, 0.98 * w, hs + 0.004, -0.02, Some(pan_top));
+    }
     merge(
         &mut fr,
         place(
-            smooth::rounded([0.02, 0.86 * w, 0.85 * hb], Soft::round(0.008)),
+            smooth::rounded([0.022, 0.86 * w, 0.78 * hb], Soft::round(0.009)),
             q,
-            c + q * Vec3::new(-0.058, 0.0, 0.0),
+            c + q * Vec3::new(-0.057, 0.0, 0.03 * hb),
         ),
     );
     if s.armrests {
@@ -2883,6 +2927,28 @@ mod tests {
                 [0.0, 0.0, 0.79],
                 up,
             ),
+            c(
+                r#"{"kind":"tyre","tread":"drive","diameter":1.05,"width":0.28,"nuts":10}"#,
+                [0.0, 0.0, 0.52],
+                up,
+            ),
+            c(
+                r#"{"kind":"tyre","tread":"rock","diameter":1.62,"width":0.6,"nuts":16}"#,
+                [0.0, 0.0, 0.8],
+                up,
+            ),
+            c(r#"{"kind":"leaf_axle"}"#, [0.0, 0.0, 0.145], up),
+            c(
+                r#"{"kind":"leaf_axle","style":"drive","spring_length":1.3,"leaves":9,"leaf_width":0.09,"leaf_thickness":0.013,"arch":0.11,"beam":0.13,"drum":0.42,"frame_z":0.46,"spring_spacing":0.86,"track":1.7,"shocks":true}"#,
+                [0.0, 0.0, 0.205],
+                up,
+            ),
+            c(
+                r#"{"kind":"leaf_axle","style":"steer","spring_length":1.4,"leaves":4,"leaf_width":0.09,"leaf_thickness":0.016,"arch":0.09,"beam":0.12,"drum":0.4,"frame_z":0.41,"spring_spacing":0.86,"track":1.8,"shocks":true}"#,
+                [0.0, 0.0, 0.195],
+                up,
+            ),
+            c(r#"{"kind":"trailer_coupler"}"#, [0.0, 0.0, 0.449], up),
             c(r#"{"kind":"track_roller"}"#, [0.0, 0.0, 0.075], up),
             c(
                 r#"{"kind":"track_roller","diameter":0.25,"width":0.35}"#,
@@ -3070,11 +3136,19 @@ mod tests {
             r#"{"kind":"tyre","diameter":2.5,"width":0.8,"nuts":12}"#,
         ] {
             let d: Detail = serde_json::from_str(json).unwrap();
-            assert!(tris(&d) < 6000, "{json}: {} tris", tris(&d));
+            assert!(tris(&d) < 7000, "{json}: {} tris", tris(&d));
         }
         for (json, _, _) in cases() {
             let d: Detail = serde_json::from_str(&json).unwrap();
-            assert!(tris(&d) < 8000, "{json}: {} tris", tris(&d));
+            let most = if matches!(
+                d,
+                Detail::LeafAxle(_) | Detail::TrailerCoupler(_) | Detail::Seat(_)
+            ) {
+                30_000
+            } else {
+                12_000
+            };
+            assert!(tris(&d) < most, "{json}: {} tris", tris(&d));
         }
     }
 
@@ -3172,7 +3246,8 @@ mod tests {
         for (json, _, _) in cases() {
             let d: Detail = serde_json::from_str(&json).unwrap();
             assert!(
-                DOC.contains(&format!("{}:", d.name())),
+                crate::pieces::pieces_doc().contains(&format!("- {}:", d.name()))
+                    || DOC.contains(&format!("{}:", d.name())),
                 "{} missing from DOC",
                 d.name()
             );
