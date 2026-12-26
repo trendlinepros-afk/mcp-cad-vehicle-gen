@@ -151,15 +151,20 @@ fn environment(p: vec3<f32>, r: vec3<f32>) -> vec3<f32> {
         sky += vec3<f32>(6.0, 4.4, 2.6) * pow(toward, 180.0) + vec3<f32>(0.9, 0.6, 0.3) * pow(toward, 12.0);
         horizon = vec3<f32>(0.7, 0.58, 0.46);
     }
-    if (r.z < -0.002) {
-        let q = p + r * (-p.z / r.z);
-        let fade = smoothstep(1.0, 0.3, length(q.xy) / globals.options.z);
-        let lit = shadow(q, vec3<f32>(0.0, 0.0, 1.0));
-        let grain = 0.85 + 0.15 * fbm(q * 3.0);
-        let floor_col = vec3<f32>(0.3, 0.3, 0.31) * grain * (0.35 + 0.65 * lit) * 1.4;
-        return mix(vec3<f32>(0.1, 0.1, 0.11), floor_col, fade);
+    let above = mix(horizon, sky, smoothstep(0.0, 0.25, r.z));
+    if (r.z > 0.08) {
+        return above;
     }
-    return mix(horizon, sky, smoothstep(0.0, 0.25, r.z));
+    // Floor and sky run into each other: a studio has no hard horizon, and
+    // one would draw a line straight across every flat glossy panel.
+    let down = min(r.z, -0.01);
+    let q = p + r * (-p.z / down);
+    let fade = smoothstep(1.0, 0.3, length(q.xy) / globals.options.z);
+    let lit = shadow(q, vec3<f32>(0.0, 0.0, 1.0));
+    let grain = 0.85 + 0.15 * fbm(q * 3.0);
+    let floor_col = vec3<f32>(0.3, 0.3, 0.31) * grain * (0.35 + 0.65 * lit) * 1.4;
+    let below = mix(vec3<f32>(0.1, 0.1, 0.11), floor_col, fade);
+    return mix(below, above, smoothstep(-0.3, 0.08, r.z));
 }
 
 @fragment

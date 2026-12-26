@@ -298,6 +298,29 @@ pub struct Scene {
     /// links): the only overlaps the no-clipping rule allows besides joints.
     #[serde(default)]
     pub contacts: Vec<rules::Contact>,
+    /// Where the machine works the ground or carries it: there the texture
+    /// step scrapes paint down to bare steel.
+    #[serde(default)]
+    pub rubs: Vec<Rub>,
+}
+
+/// A place that soil and rock rub, in its part's own frame.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Rub {
+    pub node: usize,
+    /// Middle of the cutting edge, or of a load bed's floor.
+    pub origin: [f32; 3],
+    /// The way the edge cuts, or the way a load slides: scratches run along it.
+    pub along: [f32; 3],
+    /// Away from the ground side: wear fades that way.
+    pub up: [f32; 3],
+    /// How far back from the edge the wear goes, and how far up.
+    pub reach: f32,
+    pub height: f32,
+    /// A load bed: only surfaces that face the inside of this box, between
+    /// these corners, are rubbed.
+    #[serde(default)]
+    pub bed: Option<[[f32; 3]; 2]>,
 }
 
 fn working() -> f32 {
@@ -757,6 +780,7 @@ mod tests {
             condition: 0.35,
             textured: false,
             contacts: vec![],
+            rubs: vec![],
             materials: vec![Material {
                 name: "paint".into(),
                 base_color: [1.0, 0.5, 0.0],

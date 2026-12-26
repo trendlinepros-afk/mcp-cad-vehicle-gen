@@ -772,20 +772,20 @@ impl Detail {
             ],
             Detail::Counterweight(_) => &["counterweight", "metal", "dark"],
             Detail::Canopy(_) => &["tube", "roof", "foot", "bolt", "lens", "glass"],
-            Detail::CabShell(_) => &["paint", "glass", "seal", "trim", "floor"],
+            Detail::CabShell(_) => &["paint", "glass", "seal", "trim", "floor", "lining"],
             Detail::OperatorStation(_) => &[
                 "cushion", "frame", "console", "grip", "boot", "lever", "rubber", "metal",
                 "screen", "mat", "safety",
             ],
             Detail::Hood(_) => &["paint", "grille", "dark", "lens", "trim", "gap"],
             Detail::Fender(_) => &["paint", "stay", "rubber"],
-            Detail::DumpBody(_) => &["paint", "metal"],
-            Detail::Tailgate(_) => &["paint", "metal"],
-            Detail::Boom(_) => &["body", "pin", "keeper", "fitting", "hose", "clamp"],
+            Detail::DumpBody(_) => &["paint", "metal", "inside"],
+            Detail::Tailgate(_) => &["paint", "metal", "inside"],
+            Detail::Boom(_) => &["body", "pin", "keeper", "fitting", "hose", "tube", "clamp"],
             Detail::Stick(_) => &["body", "pin", "keeper", "fitting", "hose", "tube", "clamp"],
             Detail::Bucket(_) => &["body", "edge", "teeth", "pin", "keeper", "bolt"],
             Detail::BucketLink(_) => &["body", "pin", "keeper"],
-            Detail::SwingBracket(_) => &["body", "pin", "keeper", "fitting"],
+            Detail::SwingBracket(_) => &["body", "pin", "keeper", "fitting", "hose", "clamp"],
             Detail::DozerBlade(_) => &["body", "edge", "bolt", "pin", "keeper"],
             Detail::HoseRun(_) => &["hose", "tube", "clamp", "metal"],
             Detail::TrackFrame(_) => crate::pieces_under::TRACK_FRAME_ROLES,
@@ -1582,7 +1582,8 @@ pub(crate) fn fillet(pts: &[Vec3], r_min: f32, keep: [f32; 2]) -> Result<Vec<Vec
         .collect();
     let mut out = vec![p[0]];
     for i in 1..n - 1 {
-        if tans[i] < 1e-4 {
+        // Straighter than f32 can tell from noise.
+        if tans[i] < 1e-3 {
             out.push(p[i]);
             continue;
         }

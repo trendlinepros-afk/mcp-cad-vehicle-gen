@@ -1246,6 +1246,8 @@ pub fn build<K: Kernel>(k: &mut K, m: &CustomMachine) -> BuildResult<Scene> {
         }
         let idx = ctx.push(nb)?;
         node_of.insert(p.name.as_str(), idx);
+        ctx.rubs
+            .extend(p.details.iter().filter_map(|d| crate::pieces::rub(d, idx)));
         for c in &p.contacts {
             ctx.contact(&p.name, &c.with, c.kind.clone());
         }

@@ -21,11 +21,11 @@ use crate::smooth::{merge, place};
 
 /// A compact reference of the excavator-front pieces, for Claude.
 pub const DOC: &str = r#"EXCAVATOR FRONT PIECES: large ready-made details. Use one per part at position [0,0,0] with no rotation: the piece's frame is then the part's frame, its pins lie along Y, and its anchors (metres, in that frame) are where child parts, hinges (axis "y") and cylinder points go. Sizes left out follow the piece's length (L below). `cylinder_radius` settings: give the `radius` of the machine cylinder that pins there, so the lug fits its eye. A child hangs at an angle with its hinge's default_deg (positive turns +X down). Every pin has a flanged head each end with a keeper bar bolted across it: role `keeper` (map it to a black material, or it takes the part's paint).
-- boom: welded box boom with a gooseneck. Foot pin at the origin, tip pin at [length,0,0], knee above. length (2.4 pin to pin), rise (0.5 knee of the centre line above the pin line), knee_at (0.42 of length), knee_radius, depth_foot, depth_knee, depth_tip, width (0.075 L), plate (plate thickness: the step between plates), side_plates inset|proud, style under_slung (one cylinder lug under the belly: minis) | twin (pin stubs on both sides for two cylinders: large machines), pin_diameter, fork_depth, cylinder_lug_at (0.36 of the length), cylinder_lug_drop, cylinder_radius (0.018 L), stick_cylinder_lug_at (0.5), stick_cylinder_radius (0.016 L), hose_points (5), knee_plates (true: fish plates welded on the sides over the knee), hoses (true: draws the standard hoses itself; map roles hose and clamp: hose_count (4) hoses of hose_diameter (0.005 L) along the +Y side in clamps, a loop at the foot hanging under the belly toward the house and one at the tip standing over the top toward the stick, each ending in a block on a strap; rigid, clear of the stick and swing bracket in every pose). Roles body, pin, keeper, fitting, hose, clamp. Anchors (defaults): foot_pin [0,0,0], tip_pin [2.4,0,0] (the stick's position), boom_cylinder_lug [0.911,0,0.159] (twin: boom_cylinder_lug_l/_r [0.845,+-0.132,0.365]), stick_cylinder_lug [1.231,0,0.653] (barrel end of the stick cylinder), hose_1..5 (on the +Y side face under the top edge: the points of a hose_run with normal [0,1,0]), loop_foot, loop_tip (where the standard hoses' loops end). With length, rise and the rest scaled together the anchors scale too. The foot boss is width + 0.0075 L wide; the tip fork is open by width - 0.0126 L.
-- stick: tapered box dipper arm. Boom pin at the origin, bucket pin at [length,0,0], cylinders on +Z. length (1.4), depth (at the boom pin), depth_tip, width (0.1 L), plate, side_plates, ear [x,z] ([-0.2 L, 0.08 L]: rod pin of the stick cylinder, behind and above the boom pin), stick_cylinder_radius, bucket_cylinder_lug [x,z] ([0.2 L, 0.17 L]), bucket_cylinder_radius, link_pin [x,z] ([0.885 L, 0.03 L]: side links' pivot), pin_diameter, boss_width (width + 0.0043 L: boom pin boss, must fit the boom's fork), tip_width (width + 0.0143 L: bucket pin and link bosses; the bucket's ear_gap and the side links' gap go round it), hose_points (4), hoses (true: draws the standard lines itself; map roles tube, hose and clamp: hose_count (2) steel tubes of hose_diameter (0.0086 L) along the +Y side under the cylinder edge in clamps, their hoses turning down toward the boom pin into a block). Roles body, pin, keeper, fitting, hose, tube, clamp. Anchors: boom_pin, cylinder_ear (= ear), bucket_cylinder_lug, link_pin, bucket_pin [length,0,0], hose_1.. (on the +Y side face under the cylinder edge: the points of a hose_run with normal [0,1,0]), loop_top (where the standard lines' hose loop ends).
+- boom: welded box boom with a gooseneck. Foot pin at the origin, tip pin at [length,0,0], knee above. length (2.4 pin to pin), rise (0.5 knee of the centre line above the pin line), knee_at (0.42 of length), knee_radius, depth_foot, depth_knee, depth_tip, width (0.075 L), plate (plate thickness: the step between plates), side_plates inset|proud, style under_slung (one cylinder lug under the belly: minis) | twin (pin stubs on both sides for two cylinders: large machines), pin_diameter, fork_depth, cylinder_lug_at (0.36 of the length), cylinder_lug_drop, cylinder_radius (0.018 L), stick_cylinder_lug_at (0.5), stick_cylinder_radius (0.016 L), hose_points (5), knee_plates (true: fish plates welded on the sides over the knee), hoses (true: draws the standard lines itself; map roles tube, hose and clamp: hose_count (4) steel tubes of hose_diameter (0.005 L), half on each side (twin: all on +Y), in clamps under the top edge. On +Y they go on as hoses to a swivel block on the tip pin's own axis, where the stick's hoses begin, so they stay joined at every angle; on -Y they turn up over the top to the stick cylinder's foot; at the foot both sides end in swivels on the foot pin, where the swing_bracket's hoses begin (twin: a loop under the belly)), foot_swivel_y (0.0725 L: how far out the foot swivels sit). Roles body, pin, keeper, fitting, hose, tube, clamp. Anchors (defaults): foot_pin [0,0,0], tip_pin [2.4,0,0] (the stick's position), boom_cylinder_lug [0.911,0,0.159] (twin: boom_cylinder_lug_l/_r [0.845,+-0.132,0.365]), stick_cylinder_lug [1.231,0,0.653] (barrel end of the stick cylinder), hose_1..5 (on the +Y side face under the top edge: the points of a hose_run with normal [0,1,0]), swivel_tip, swivel_foot (the hose swivels; twin: loop_foot). With length, rise and the rest scaled together the anchors scale too. The foot boss is width + 0.0075 L wide; the tip fork is open by width - 0.0126 L.
+- stick: tapered box dipper arm. Boom pin at the origin, bucket pin at [length,0,0], cylinders on +Z. length (1.4), depth (at the boom pin), depth_tip, width (0.1 L), plate, side_plates, ear [x,z] ([-0.2 L, 0.08 L]: rod pin of the stick cylinder, behind and above the boom pin), stick_cylinder_radius, bucket_cylinder_lug [x,z] ([0.2 L, 0.17 L]), bucket_cylinder_radius, link_pin [x,z] ([0.885 L, 0.03 L]: side links' pivot), pin_diameter, boss_width (width + 0.0043 L: boom pin boss, must fit the boom's fork), tip_width (width + 0.0143 L: bucket pin and link bosses; the bucket's ear_gap and the side links' gap go round it), hose_points (4), hoses (true: draws the standard lines itself; map roles tube, hose and clamp: hose_count (2) steel tubes of hose_diameter (0.0086 L) along the +Y side under the cylinder edge in clamps, their hoses going back to a swivel block on the boom pin's axis just outside the boom's), swivel_y (0.121 L: SET IT to the boom's swivel_tip y + 1.5 x the hose diameter when the boom's width isn't 0.129 x the stick's length). Roles body, pin, keeper, fitting, hose, tube, clamp. Anchors: boom_pin, cylinder_ear (= ear), bucket_cylinder_lug, link_pin, bucket_pin [length,0,0], hose_1.. (on the +Y side face under the cylinder edge: the points of a hose_run with normal [0,1,0]), swivel (its hose swivel, on the boom pin's axis).
 - bucket: digging bucket, hollow. Bucket pin at the origin; at hinge angle 0 the floor runs on from the stick (+X), the mouth opens to -Z and the link pin is above at +Z; positive angles curl it in. width (0.45), tip_radius (R: 0.62 pin to cutting edge), depth (0.62 R: mouth to back), teeth (4 forged teeth on welded shanks that wrap the lip, a retaining pin through each; 0 = plain edge), tooth_style chisel|tiger|wide, tooth_length (chisel 0.36 R), ear_gap (0.265 R: inner distance of the ears = the stick's tip_width + 4 mm), pin_spacing (0.3 R bucket pin to link pin), pin_diameter, side_cutters (true: bolted plates, 3 bolts a side), wear_plate (true: under the heel), wear_strips (3), plate. Roles body, edge (bare steel: cutting edge, shanks, side cutters, wear plate and strips), teeth, pin, keeper, bolt. Anchors (defaults): bucket_pin [0,0,0], link_pin [-0.019,0,0.185] (pin_spacing x [-0.1,0,0.995]), cutting_edge [0.592,0,-0.217], lifting_eye.
 - bucket_link: part h_link (tipping link from the bucket's link_pin to the cylinder's rod pin: boss between the bucket ears, fork round the rod eye) | side_links (two bars from the stick's link_pin to the rod pin, with both pins). First pin at the origin, the other at [length,0,0]. length (0.3), width (h_link: boss width = bucket ear_gap less 4 mm; side_links: SET IT to the stick's tip_width + 0.004, e.g. 0.164 for the default 1.4 m stick, or they cut into the stick; h_link: 0.16), cylinder_radius (bucket cylinder), pin_diameter, depth. Roles body, pin, keeper. Anchors: pin_a [0,0,0], pin_b [length,0,0]. Make them move with part `follow` (in place of a hinge): side_links: parent the stick, position its link_pin, "follow":{"kind":"reach","target":"bucket","point":<bucket link_pin>,"length":<side link length>,"reach":<h_link length>,"flip":true}; h_link: parent the bucket, position its link_pin, "follow":{"kind":"aim","target":"side_links","point":[<side link length>,0,0]} and "contacts":[{"with":"side_links","kind":"pin","point":[<h_link length>,0,0],"radius":0.07}]. List the bucket before both. The bucket cylinder then goes from the stick's bucket_cylinder_lug to side_links [length,0,0]. Lengths near 0.4 x and 0.44 x the bucket's tip_radius work.
-- swing_bracket: a mini excavator's cast boom swing post (rounded casting: crowned cheeks, a rib and boss at the foot pin). Vertical swing pin on the Z axis through the origin (hinge axis "z"), boom foot fork in front above, boom cylinder base below it. height (0.21 between the house's hinge plates = house_shell's swing_pin_top z - swing_pin_bottom z; the casting's other sizes stay those of a 3-4 t machine unless set), boom_foot [x,z] (0.2,0.27), foot_gap (0.2: the boom's foot boss width + 4 mm), cylinder_base [x,z] (0.3,-0.03: well forward of the foot pin, or the boom cannot rise), cylinder_radius, pin_diameter, swing_pin_diameter, swing_lug [x,y,z] (none; an ear out of one side, e.g. [0.03,-0.2,-0.02]. The real swing cylinder is hidden under the floor and cylinders here only work across Y hinges, so leave it out: the game turns the post with a motor that get_game_spec drafts), plate. Roles body, pin, keeper, fitting. Anchors: swing_pin_top, swing_pin_bottom [0,0,+-height/2], boom_foot_pin, boom_cylinder_base, swing_cylinder_lug (if set).
+- swing_bracket: a mini excavator's cast boom swing post (rounded casting: crowned cheeks, a rib and boss at the foot pin). Vertical swing pin on the Z axis through the origin (hinge axis "z"), boom foot fork in front above, boom cylinder base below it. height (0.21 between the house's hinge plates = house_shell's swing_pin_top z - swing_pin_bottom z; the casting's other sizes stay those of a 3-4 t machine unless set), boom_foot [x,z] (0.2,0.27), foot_gap (0.2: the boom's foot boss width + 4 mm), cylinder_base [x,z] (0.3,-0.03: well forward of the foot pin, or the boom cannot rise), cylinder_radius, pin_diameter, swing_pin_diameter, swing_lug [x,y,z] (none; an ear out of one side, e.g. [0.03,-0.2,-0.02]. The real swing cylinder is hidden under the floor and cylinders here only work across Y hinges, so leave it out: the game turns the post with a motor that get_game_spec drafts), plate, hoses (true: a pair each side from a bulkhead on the cheek to a swivel on the boom foot pin's axis, where the boom's hoses begin), hose_diameter, swivel_y. Roles body, pin, keeper, fitting, hose, clamp. Anchors: swing_pin_top, swing_pin_bottom [0,0,+-height/2], boom_foot_pin, boom_cylinder_base, swivel, swing_cylinder_lug (if set).
 - dozer_blade: curved moldboard on two push arms. Arm pins on the Y axis through the origin, blade toward +X. width (1.55), height (0.32), reach (0.62 pins to the moldboard), drop (0.2 cutting edge below the pins), curve (0.045 hollow of the moldboard), arm_spacing (0.4 = the carbody's blade_spacing), arm_depth, ribs (4), edge_segments (2), bolts (5 per segment), cylinder_lug [x,z] (rod pin behind the top of the moldboard), cylinder_radius (leave it out unless the blade cylinder is thicker than 0.04), pin_diameter, plate. Roles body, edge, bolt, pin, keeper. Anchors (defaults): arm_pin_l/_r [0,+-0.2,0], cylinder_lug [0.458,0,0.082], cutting_edge [0.652,0,-0.2].
 - hose_run: parallel hoses or steel lines along a path, in clamp blocks, ending in fittings. points [[x,y,z],...] (2+: the middle of the bundle ON the surface it is clamped to), normal ([0,0,1] the way that surface faces), count (4), diameter (0.012), pitch (1.7 x diameter between hoses), clamp_spacing (0.3), ends fitting|block|plain, steel (false; true: the clamped lines are steel tubes, role tube, and only the loops are hose), start_loop / end_loop {length (0.3), droop (0.2), toward [x,y,z] ([0,0,-1]), strap (0)}: the hoses cross a joint as a rigid open loop that belongs to this part: past the first/last point they go on `length` along the run, turn toward `toward` and end `droop` to that side in a bulkhead block; `strap` is a plate under them from the block back that far, so a block hanging past the part's edge is still fixed to it (make it reach the part). Keep the loop outside what the next part sweeps. Every bend at least 6 diameters (plus half the bundle) or an error. Roles hose, tube, clamp, metal. Anchors: start, end, start_block, end_block (with loops). {"kind":"hose_run","points":[[0.3,0.09,0.2],[1.0,0.09,0.5],[1.8,0.09,0.3]],"normal":[0,1,0],"count":4,"end_loop":{"length":0.2,"droop":0.17,"toward":[0,0,1],"strap":0.14}}"#;
 
@@ -78,6 +78,7 @@ pub struct Boom {
     pub hose_count: usize,
     pub hose_diameter: Option<f64>,
     pub knee_plates: bool,
+    pub foot_swivel_y: Option<f64>,
 }
 
 impl Default for Boom {
@@ -106,6 +107,7 @@ impl Default for Boom {
             hose_count: 4,
             hose_diameter: None,
             knee_plates: true,
+            foot_swivel_y: None,
         }
     }
 }
@@ -969,6 +971,116 @@ fn add_hoses(run: &HoseRun, o: &mut Out) -> Result<(), String> {
     Ok(())
 }
 
+/// Hoses from the end of a clamped run out to a swivel block on a hinge
+/// pin's own axis: the hoses of the parts on both sides of the joint end
+/// in blocks on one axis, so they stay joined at every angle.
+struct Swivel {
+    /// The run's end at hose height, and the way it leaves the run.
+    from: Vec3,
+    leave: Vec3,
+    /// The way the run's surface faces (across the bundle = facing x run).
+    facing: Vec3,
+    pin: Vec2,
+    y: f32,
+    /// How far the hoses arch on the way, and to which side.
+    bow: Vec2,
+    count: usize,
+    d: f32,
+    /// A post under the block, back to this y (0 height = none).
+    post: Option<f32>,
+}
+
+impl Swivel {
+    /// The way the hoses come in to the block, on the pin's plane.
+    fn to(&self) -> Vec3 {
+        let c = xz(self.pin, self.y);
+        Vec3::new(c.x - self.from.x, 0.0, c.z - self.from.z).normalize_or(self.leave)
+    }
+
+    /// The hose `off` across the bundle from its middle.
+    fn line(&self, off: f32) -> (Vec<Vec3>, Vec3) {
+        let to = self.to();
+        let end = xz(self.pin, self.y) - to * 1.2 * self.d;
+        let len = self.from.distance(end);
+        let bow = xz(self.bow, 0.0);
+        let (t0, t1) = (
+            (self.leave * len + bow * 3.0) * 0.9,
+            (to * len - bow * 3.0) * 0.9,
+        );
+        let out = self.facing.normalize_or(Vec3::Y);
+        let s0 = out.cross(self.leave).normalize_or(Vec3::Z);
+        let mut s1 = (Vec3::Y * self.y.signum()).cross(to).normalize_or(s0);
+        if s1.dot(s0) < 0.0 {
+            s1 = -s1;
+        }
+        let (a, b) = (self.from + s0 * off, end + s1 * off);
+        let n = 22;
+        let line = (0..=n)
+            .map(|i| {
+                let u = i as f32 / n as f32;
+                let (u2, u3) = (u * u, u * u * u);
+                a * (2.0 * u3 - 3.0 * u2 + 1.0)
+                    + t0 * (u3 - 2.0 * u2 + u)
+                    + b * (3.0 * u2 - 2.0 * u3)
+                    + t1 * (u3 - u2)
+            })
+            .collect();
+        (line, to)
+    }
+
+    fn add(&self, o: &mut Out) {
+        let d = self.d;
+        let pitch = 1.7 * d;
+        let half = pitch * (self.count as f32 - 1.0) * 0.5;
+        let c = xz(self.pin, self.y);
+        let to = self.to();
+        let segs = if d < 0.02 { 8 } else { 10 };
+        for j in 0..self.count {
+            let off = (j as f32 - (self.count as f32 - 1.0) * 0.5) * pitch;
+            let (line, to) = self.line(off);
+            let n = line.len() - 1;
+            o.add("hose", g::sweep_r(&line, &vec![d * 0.5; line.len()], segs));
+            for (p, t) in [
+                (line[0] - self.leave * 1.1 * d, self.leave),
+                (line[n], (line[n - 1] - line[n]).normalize_or(-to)),
+            ] {
+                o.add(
+                    "metal",
+                    place(light_fitting(d), Quat::from_rotation_arc(Vec3::Z, t), p),
+                );
+            }
+        }
+        let across = 2.0 * half + 2.6 * d;
+        let q = Quat::from_mat3(&Mat3::from_cols(
+            to,
+            Vec3::Y.cross(to).normalize_or(Vec3::Z),
+            to.cross(Vec3::Y.cross(to)).normalize_or(Vec3::Y),
+        ));
+        let block = g::brick(Vec3::new(2.5 * d, across, 1.45 * d), 0.2 * d);
+        o.add("clamp", place(block, q, c));
+        if let Some(y0) = self.post {
+            let (a, b) = (y0.min(self.y), y0.max(self.y));
+            o.add("metal", rod_y(self.pin, 0.62 * d, a, b));
+        }
+    }
+}
+
+/// Adds a hose bundle with its roles named as the piece names them.
+fn add_swivel(sw: &Swivel, o: &mut Out) {
+    let mut h = Out::default();
+    sw.add(&mut h);
+    for (role, m) in h.0 {
+        o.add(if role == "metal" { "fitting" } else { &role }, m);
+    }
+}
+
+/// How far out from a joint's outermost pin face its hose swivel sits:
+/// the inner part's block, and the outer part's block on top of it.
+fn swivel_layers(pin_d: f32, d: f32) -> (f32, f32) {
+    let a = 0.55 * pin_d + 0.9 * d;
+    (a, a + 1.5 * d)
+}
+
 impl Boom {
     pub fn check(&self) -> Result<(), String> {
         let l = self.length;
@@ -1018,50 +1130,155 @@ impl Boom {
             return Err("width is too small for the stick cylinder's lug".into());
         }
         if self.hoses {
-            self.hose_run().check().map_err(|e| format!("hoses: {e}"))?;
+            for (sign, n) in self.sides() {
+                if n > 0 {
+                    self.side_run(sign, n)
+                        .check()
+                        .map_err(|e| format!("hoses: {e}"))?;
+                }
+            }
         }
+        opt("foot_swivel_y", self.foot_swivel_y, g.w as f64 * 0.5, l)?;
         Ok(())
     }
 
-    /// The standard hoses (`hoses`): along the +Y side under the top edge
-    /// in clamps, a loop at the foot hanging under the belly toward the
-    /// house and one at the tip standing over the top toward the stick,
-    /// each ending in a block on a strap.
+    fn hose_d(&self) -> f32 {
+        self.hose_diameter
+            .map(|v| v as f32)
+            .unwrap_or(0.005 * self.length as f32)
+    }
+
+    /// The hoses' swivel blocks on the tip pin and the foot pin, in y.
+    fn swivel_y(&self) -> (f32, f32) {
+        let g = BoomGeom::new(self);
+        let d = self.hose_d();
+        let tip = g.w * 0.5 + 0.003 * g.k + 0.3 * g.pin_d + swivel_layers(g.pin_d, d).0;
+        let foot = self
+            .foot_swivel_y
+            .map(|v| v as f32)
+            .unwrap_or(g.w * 0.5 + 0.0835 * g.k);
+        (tip, foot)
+    }
+
+    fn sides(&self) -> [(f32, usize); 2] {
+        let n = self.hose_count;
+        match self.style {
+            BoomStyle::UnderSlung => [(1.0, n.div_ceil(2)), (-1.0, n / 2)],
+            // The boom cylinders lie along both sides: one bundle.
+            BoomStyle::Twin => [(1.0, n), (-1.0, 0)],
+        }
+    }
+
+    /// The standard lines (`hoses`): steel tubes in clamps along the sides
+    /// under the top edge. On +Y they go on as hoses to a swivel on the tip
+    /// pin (for the stick's lines); on -Y they turn up over the top at the
+    /// stick cylinder's foot. At the foot both sides end in swivels on the
+    /// foot pin (twin booms: a loop under the belly).
     fn hose_run(&self) -> HoseRun {
+        self.side_run(1.0, self.sides()[0].1)
+    }
+
+    fn run_span(&self, sign: f32) -> (f32, f32) {
+        let g = BoomGeom::new(self);
+        let end = if sign > 0.0 {
+            0.78
+        } else {
+            self.stick_cylinder_lug_at as f32 - 0.07
+        };
+        (0.19 * g.total, end * g.total)
+    }
+
+    fn side_run(&self, sign: f32, count: usize) -> HoseRun {
         let g = BoomGeom::new(self);
         let l = self.length as f32;
-        let (s0, s1) = (0.15 * g.total, 0.76 * g.total);
-        let n = 7;
+        let (s0, s1) = self.run_span(sign);
+        let n = 9;
         let a3 = |v: Vec3| [v.x as f64, v.y as f64, v.z as f64];
         let points = (0..n)
-            .map(|i| a3(g.hose_at(s0 + (s1 - s0) * i as f32 / (n - 1) as f32, self.side_plates)))
+            .map(|i| {
+                let mut p = g.hose_at(s0 + (s1 - s0) * i as f32 / (n - 1) as f32, self.side_plates);
+                p.y *= sign;
+                a3(p)
+            })
             .collect();
-        let d = self.hose_diameter.map(|v| v as f32).unwrap_or(0.005 * l);
         let up = |s: f32, sign: f32| {
             let (_, _, n, _) = g.at(s);
             a3(xz(n * sign, 0.0))
         };
         let (out, back) = (0.028 * l, 0.016 * l);
+        let twin = self.style == BoomStyle::Twin;
         HoseRun {
             points,
-            normal: [0.0, 1.0, 0.0],
-            count: self.hose_count,
-            diameter: d as f64,
+            normal: [0.0, sign as f64, 0.0],
+            count,
+            diameter: self.hose_d() as f64,
             clamp_spacing: (0.13 * l) as f64,
-            start_loop: Some(HoseLoop {
+            steel: true,
+            ends: HoseEnds::Plain,
+            start_loop: twin.then(|| HoseLoop {
                 length: (0.075 * l) as f64,
                 droop: (g.depth(s0) - g.hose_drop(s0) + out) as f64,
                 toward: up(s0, -1.0),
                 strap: (out + back) as f64,
             }),
-            end_loop: Some(HoseLoop {
-                length: (0.085 * l) as f64,
-                droop: (g.hose_drop(s1) + 0.05 * l) as f64,
+            end_loop: (sign < 0.0).then(|| HoseLoop {
+                length: (0.06 * l) as f64,
+                droop: (g.hose_drop(s1) + 0.035 * l) as f64,
                 toward: up(s1, 1.0),
-                strap: (0.05 * l + back) as f64,
+                strap: (0.035 * l + back) as f64,
             }),
             ..Default::default()
         }
+    }
+
+    fn swivels(&self) -> Vec<Swivel> {
+        let g = BoomGeom::new(self);
+        let l = self.length as f32;
+        let d = self.hose_d();
+        let (yt, yf) = self.swivel_y();
+        let mut out = Vec::new();
+        for (sign, count) in self.sides() {
+            if count == 0 {
+                continue;
+            }
+            let (s0, s1) = self.run_span(sign);
+            let at = |s: f32| {
+                let mut p = g.hose_at(s, self.side_plates) + Vec3::Y * 0.8 * d;
+                p.y *= sign;
+                let (_, t, n, _) = g.at(s);
+                (p, xz(t, 0.0), n)
+            };
+            let facing = Vec3::Y * sign;
+            if sign > 0.0 {
+                let (from, leave, n) = at(s1);
+                out.push(Swivel {
+                    from,
+                    leave,
+                    facing,
+                    pin: Vec2::new(l, 0.0),
+                    y: yt,
+                    bow: n * 0.03 * l,
+                    count,
+                    d,
+                    post: Some(yt - swivel_layers(g.pin_d, d).0),
+                });
+            }
+            if self.style == BoomStyle::UnderSlung {
+                let (from, t, n) = at(s0);
+                out.push(Swivel {
+                    from,
+                    leave: -t,
+                    facing,
+                    pin: Vec2::ZERO,
+                    y: sign * yf,
+                    bow: n * 0.02 * l,
+                    count,
+                    d,
+                    post: None,
+                });
+            }
+        }
+        out
     }
 
     /// Points other parts connect to, in the boom's frame.
@@ -1091,9 +1308,13 @@ impl Boom {
         for (name, p) in self.hose_run().anchors() {
             match name {
                 "start_block" => v.push(("loop_foot", p)),
-                "end_block" => v.push(("loop_tip", p)),
-                _ => {}
+                _ => continue,
             }
+        }
+        let (yt, yf) = self.swivel_y();
+        v.push(("swivel_tip", [self.length, yt as f64, 0.0]));
+        if self.style == BoomStyle::UnderSlung {
+            v.push(("swivel_foot", [0.0, yf as f64, 0.0]));
         }
         v
     }
@@ -1283,7 +1504,14 @@ pub(crate) fn boom(b: &Boom, o: &mut Out) -> Result<(), String> {
         -ts,
     );
     if b.hoses {
-        add_hoses(&b.hose_run(), o)?;
+        for (sign, n) in b.sides() {
+            if n > 0 {
+                add_hoses(&b.side_run(sign, n), o)?;
+            }
+        }
+        for sw in b.swivels() {
+            add_swivel(&sw, o);
+        }
     }
     Ok(())
 }
@@ -1312,6 +1540,7 @@ pub struct Stick {
     pub hoses: bool,
     pub hose_count: usize,
     pub hose_diameter: Option<f64>,
+    pub swivel_y: Option<f64>,
 }
 
 impl Default for Stick {
@@ -1335,6 +1564,7 @@ impl Default for Stick {
             hoses: true,
             hose_count: 2,
             hose_diameter: None,
+            swivel_y: None,
         }
     }
 }
@@ -1495,6 +1725,7 @@ impl Stick {
         if self.hoses {
             self.hose_run().check().map_err(|e| format!("hoses: {e}"))?;
         }
+        opt("swivel_y", self.swivel_y, 0.5 * w, l)?;
         Ok(())
     }
 
@@ -1517,13 +1748,27 @@ impl Stick {
             diameter: d as f64,
             clamp_spacing: (0.2 * l) as f64,
             steel: true,
-            start_loop: Some(HoseLoop {
-                length: (0.115 * l) as f64,
-                droop: (0.095 * l) as f64,
-                toward: [0.0, 0.0, -1.0],
-                strap: 0.0,
-            }),
+            ends: HoseEnds::Plain,
             ..Default::default()
+        }
+    }
+
+    /// The hoses from the lines back to a swivel on the boom pin, outside
+    /// the boom's own.
+    fn swivel(&self) -> Swivel {
+        let g = StickGeom::new(self);
+        let d = self.hose_diameter.map(|v| v as f32).unwrap_or(0.0086 * g.l);
+        let y = self.swivel_y.map(|v| v as f32).unwrap_or(0.121 * g.l);
+        Swivel {
+            from: g.hose_point(0, 2, self.side_plates) + Vec3::Y * 0.8 * d,
+            leave: -Vec3::X,
+            facing: Vec3::Y,
+            pin: Vec2::ZERO,
+            y,
+            bow: Vec2::Y * 0.035 * g.l,
+            count: self.hose_count,
+            d,
+            post: None,
         }
     }
 
@@ -1542,14 +1787,7 @@ impl Stick {
             let p = g.hose_point(i, self.hose_points, self.side_plates);
             v.push((*name, [p.x as f64, p.y as f64, p.z as f64]));
         }
-        if let Some((_, p)) = self
-            .hose_run()
-            .anchors()
-            .into_iter()
-            .find(|(n, _)| *n == "start_block")
-        {
-            v.push(("loop_top", p));
-        }
+        v.push(("swivel", [0.0, self.swivel().y as f64, 0.0]));
         v
     }
 }
@@ -1639,6 +1877,7 @@ pub(crate) fn stick(s: &Stick, o: &mut Out) -> Result<(), String> {
     );
     if s.hoses {
         add_hoses(&s.hose_run(), o)?;
+        add_swivel(&s.swivel(), o);
     }
     Ok(())
 }
@@ -1910,6 +2149,41 @@ impl Bucket {
             ("cutting_edge", bucket_frame(g.e + f * 0.06 * g.r, 0.0)),
             ("lifting_eye", bucket_frame(g.eye_centre(), 0.0)),
         ]
+    }
+}
+
+impl Bucket {
+    /// The lip and floor cut the ground.
+    pub(crate) fn rub(&self) -> vs_scene::Rub {
+        let g = BucketGeom::new(self);
+        let (f, up) = g.lip();
+        let v = |p: Vec2| bucket_frame(p, 0.0).map(|c| c as f32);
+        vs_scene::Rub {
+            node: 0,
+            origin: v(g.e),
+            along: v(f),
+            up: v(up),
+            reach: 0.95 * g.r,
+            height: 0.75 * g.r,
+            bed: None,
+        }
+    }
+}
+
+impl DozerBlade {
+    /// The bottom edge cuts the ground.
+    pub(crate) fn rub(&self) -> vs_scene::Rub {
+        let g = BladeGeom::new(self);
+        let p = g.path[0];
+        vs_scene::Rub {
+            node: 0,
+            origin: [p.x, 0.0, p.y],
+            along: [0.0, 0.0, -1.0],
+            up: [-1.0, 0.0, 0.0],
+            reach: 0.75 * self.height as f32,
+            height: 0.8 * self.height as f32,
+            bed: None,
+        }
     }
 }
 
@@ -2366,6 +2640,9 @@ pub struct SwingBracket {
     pub swing_pin_diameter: Option<f64>,
     pub swing_lug: Option<[f64; 3]>,
     pub plate: Option<f64>,
+    pub hoses: bool,
+    pub hose_diameter: Option<f64>,
+    pub swivel_y: Option<f64>,
 }
 
 impl Default for SwingBracket {
@@ -2380,6 +2657,9 @@ impl Default for SwingBracket {
             swing_pin_diameter: None,
             swing_lug: None,
             plate: None,
+            hoses: true,
+            hose_diameter: None,
+            swivel_y: None,
         }
     }
 }
@@ -2466,10 +2746,36 @@ impl SwingBracket {
                 [self.cylinder_base[0], 0.0, self.cylinder_base[1]],
             ),
         ];
+        if self.hoses {
+            out.push((
+                "swivel",
+                [self.boom_foot[0], self.swivel_y() as f64, self.boom_foot[1]],
+            ));
+        }
         if let Some(lug) = self.swing_lug {
             out.push(("swing_cylinder_lug", lug));
         }
         out
+    }
+}
+
+impl SwingBracket {
+    fn hose_d(&self) -> f32 {
+        self.hose_diameter
+            .map(|v| v as f32)
+            .unwrap_or(0.012 * BracketGeom::new(self).k)
+    }
+
+    /// The hose swivels' blocks on the boom foot pin, outside the boom's.
+    fn swivel_y(&self) -> f32 {
+        let g = BracketGeom::new(self);
+        self.swivel_y.map(|v| v as f32).unwrap_or(
+            g.gap * 0.5
+                + g.tc
+                + 0.3 * g.pin_d
+                + swivel_layers(g.pin_d, self.hose_d()).0
+                + 1.5 * self.hose_d(),
+        )
     }
 }
 
@@ -2575,6 +2881,32 @@ pub(crate) fn swing_bracket(b: &SwingBracket, o: &mut Out) -> Result<(), String>
         "fitting",
         nipple(xz(g.foot + Vec2::Y * rb * 0.98, y1 + bl * 0.5), Vec3::Z, af),
     );
+    // Hoses each side: from a bulkhead on the cheek up to the swivel on
+    // the boom foot pin, where the boom's own hoses begin.
+    if b.hoses {
+        let d = b.hose_d();
+        let foot = Vec2::new(0.35 * rs, -0.45 * zc);
+        for s in [-1.0f32, 1.0] {
+            let y = s * (y1 + 0.9 * d);
+            let back = g::brick(Vec3::new(2.4 * d, 2.4 * d, 4.4 * d), 0.2 * d);
+            o.add("clamp", place(back, Quat::IDENTITY, xz(foot, y)));
+            // The pair is one over the other across the bracket.
+            add_swivel(
+                &Swivel {
+                    from: Vec3::new(foot.x + 2.0 * d, y, foot.y),
+                    leave: Vec3::X,
+                    facing: Vec3::Y * s,
+                    pin: g.foot,
+                    y: s * b.swivel_y(),
+                    bow: Vec2::new(0.09 * k, -0.05 * k),
+                    count: 2,
+                    d,
+                    post: None,
+                },
+                o,
+            );
+        }
+    }
     // Boom cylinder base lug, on the front of the web.
     let r = g.r_c;
     clevis(
@@ -3529,7 +3861,7 @@ mod tests {
         (r#"{"kind":"boom","length":1.6,"rise":0.3}"#, 19_000, 0.06),
         (
             r#"{"kind":"boom","length":9.0,"rise":1.7,"style":"twin","side_plates":"proud"}"#,
-            20_000,
+            22_000,
             0.5,
         ),
         (r#"{"kind":"boom","hoses":false}"#, 14_000, 0.08),
@@ -3558,7 +3890,7 @@ mod tests {
             3_400,
             0.1,
         ),
-        (r#"{"kind":"swing_bracket"}"#, 8_500, 0.06),
+        (r#"{"kind":"swing_bracket"}"#, 9_800, 0.06),
         (r#"{"kind":"dozer_blade"}"#, 9_000, 0.07),
         (
             r#"{"kind":"dozer_blade","width":2.4,"height":0.5,"reach":1.0,"drop":0.3,"arm_spacing":0.9,"edge_segments":3}"#,
@@ -3730,9 +4062,20 @@ mod tests {
             let r = tightest(&p.path);
             assert!(r >= 0.99 * (6.0 * dia + half_w), "{json}: bends to {r} m");
             assert!(m.iter().any(|(r, _)| r == "hose"), "{json}");
-            // Each loop's block: its strap or seat reaches the body.
+            // The hoses on to the swivels bend gently too.
+            let swivels = match &d {
+                g::Detail::Boom(b) => b.swivels(),
+                g::Detail::Stick(s) => vec![s.swivel()],
+                _ => unreachable!(),
+            };
+            for sw in swivels {
+                let r = tightest(&sw.line(0.0).0);
+                assert!(r >= 6.0 * dia, "{json}: a swivel hose bends to {r} m");
+            }
+            // Each loop's or swivel's block is there; a loop's strap
+            // reaches the body.
             for (name, at) in anchors(&d).unwrap() {
-                if !name.starts_with("loop_") {
+                if !name.starts_with("loop_") && !name.starts_with("swivel") {
                     continue;
                 }
                 let at = g::v3(at);
@@ -3748,16 +4091,7 @@ mod tests {
                     near("clamp") < half_w + 3.0 * dia,
                     "{json}: no block at {name}"
                 );
-                if name == "loop_top" {
-                    // On the stick's side face: inside its outline.
-                    let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
-                    for (_, mesh) in m.iter().filter(|(r, _)| r == "body") {
-                        for q in &mesh.positions {
-                            lo = lo.min(Vec3::from(*q));
-                            hi = hi.max(Vec3::from(*q));
-                        }
-                    }
-                    assert!(at.cmpgt(lo).all() && at.cmplt(hi).all(), "{json}: {at}");
+                if name.starts_with("swivel") {
                     continue;
                 }
                 let strap = run
@@ -3776,7 +4110,7 @@ mod tests {
         // Without `hoses` nothing is drawn, and the anchors stay.
         let (d, m) = expand(r#"{"kind":"boom","hoses":false}"#);
         assert!(!m.iter().any(|(r, _)| r == "hose"));
-        assert!(anchors(&d).unwrap().iter().any(|(n, _)| *n == "loop_tip"));
+        assert!(anchors(&d).unwrap().iter().any(|(n, _)| *n == "swivel_tip"));
     }
 
     #[test]

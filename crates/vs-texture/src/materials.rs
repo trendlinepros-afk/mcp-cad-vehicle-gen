@@ -34,6 +34,10 @@ pub struct Ctx {
     /// Ambient occlusion, small radius (cavities) and large (under parts).
     pub ao: f32,
     pub ao_far: f32,
+    /// Rubbed by soil and rock (0..1), and the point across, up from and
+    /// along the scratches (metres).
+    pub rub: f32,
+    pub rub_c: Vec3,
     /// Position inside this chart's box, 0..1 (+y up), and the box size.
     pub chart_uv: Vec2,
     pub chart_size: Vec2,
@@ -384,8 +388,8 @@ pub fn shade(r: &Recipe, ctx: &Ctx) -> Texel {
             // Edge wear and impact chips through the paint.
             // Only some stretches of an edge are chipped, more as it ages.
             let along = crate::noise::fbm3(ctx.p * 9.0, 3, r.seed ^ 41);
-            let exposed = smoothstep(0.62 - 0.35 * c, 0.75 - 0.3 * c, along);
-            let edges = edge_wear(ctx, 0.0015 + 0.012 * c, r.seed)
+            let exposed = smoothstep(0.66 - 0.28 * c, 0.8 - 0.26 * c, along);
+            let edges = edge_wear(ctx, 0.001 + 0.007 * c, r.seed)
                 * exposed
                 * l.chips
                 * (0.5 + 1.2 * c)
@@ -438,6 +442,34 @@ pub fn shade(r: &Recipe, ctx: &Ctx) -> Texel {
             t.albedo = mix(t.albedo, rust_col, rust.clamp(0.0, 0.95));
             t.metal *= 1.0 - rust.clamp(0.0, 1.0);
             t.rough = lerp(t.rough, 0.9, rust);
+            // Scraped by the ground: streaks of bare steel along the way
+            // the part cuts, solid at the edge, broken further back.
+            if ctx.rub > 0.0 {
+                let s = ctx.rub_c;
+                let fine = fbm3(Vec3::new(s.x * 85.0, s.y * 85.0, s.z * 3.5), 4, r.seed ^ 51);
+                let broad = fbm3(Vec3::new(s.x * 14.0, s.y * 14.0, s.z * 3.0), 3, r.seed ^ 52);
+                let aged = smoothstep(0.02, 0.35, c) * (0.75 + 0.35 * wear) * l.chips.min(1.3);
+                let worn = ctx.rub * aged * 1.3 + (fine - 0.5) * 0.9 + (broad - 0.5) * 0.7;
+                let bare = smoothstep(0.6, 0.72, worn) * smoothstep(0.0, 0.1, l.chips);
+                let grain = fbm3(
+                    Vec3::new(s.x * 420.0, s.y * 420.0, s.z * 9.0),
+                    3,
+                    r.seed ^ 53,
+                );
+                let steel = Vec3::new(0.27, 0.265, 0.26) * (0.6 + 0.8 * grain);
+                t.albedo = mix(t.albedo, steel, bare);
+                t.metal = lerp(t.metal, 0.85, bare);
+                t.rough = lerp(t.rough, 0.34 + 0.2 * grain, bare);
+                t.height += bare * ((grain - 0.5) * 0.00006 - 0.0001);
+                // Soil smeared on just behind the bare steel.
+                let soil = smoothstep(0.2, 0.55, ctx.rub)
+                    * smoothstep(0.45, 0.75, broad * 0.7 + fine * 0.35)
+                    * (1.0 - bare)
+                    * (0.35 + 0.6 * c)
+                    * l.mud.min(1.5);
+                t.albedo = mix(t.albedo, Vec3::new(0.2, 0.145, 0.1), soil.clamp(0.0, 0.8));
+                t.rough = lerp(t.rough, 0.95, soil.clamp(0.0, 1.0));
+            }
             // Sun fade on top faces.
             let grey = Vec3::splat(luminance(t.albedo) * 1.1 + 0.02);
             t.albedo = mix(t.albedo, grey, up * c * 0.15 * l.fade);
@@ -468,7 +500,7 @@ pub fn shade(r: &Recipe, ctx: &Ctx) -> Texel {
             t.metal *= 1.0 - patches.clamp(0.0, 0.8);
             t.rough = lerp(t.rough, 0.9, patches);
             // Polished where it rubs: sharp edges.
-            let polish = edge_wear(ctx, 0.012, r.seed) * 0.8;
+            let polish = edge_wear(ctx, 0.004, r.seed) * 0.6;
             t.albedo = mix(t.albedo, Vec3::new(0.5, 0.49, 0.47), polish);
             t.rough = lerp(t.rough, 0.25, polish);
             t.metal = lerp(t.metal, 0.95, polish);
@@ -609,8 +641,10 @@ pub fn shade(r: &Recipe, ctx: &Ctx) -> Texel {
         t.albedo *= 1.0 - streak * 0.5;
         // Dust on top faces.
         let dust_n = fbm2(ctx.q * 7.0, r.seed ^ 17);
-        let dust = (smoothstep(0.25, 0.75, up * 0.7 + dust_n * 0.55) * up * grime * l.dust)
-            .clamp(0.0, 0.85);
+        // It gathers in corners and patches; open panels are wiped clean by
+        // rain, wind and hands.
+        let settled = smoothstep(0.4, 0.95, dust_n * 0.75 + (1.0 - ctx.ao) * 0.9);
+        let dust = (settled * up * up * grime * l.dust).clamp(0.0, 0.8);
         t.albedo = mix(t.albedo, Vec3::new(0.38, 0.34, 0.27), dust);
         t.rough = lerp(t.rough, 0.95, dust);
         t.metal *= 1.0 - dust;

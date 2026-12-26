@@ -86,7 +86,10 @@ pub fn scene_hash(scene: &Scene, choices: &Choices) -> String {
     let mut c: Vec<_> = choices.iter().collect();
     c.sort();
     eat(format!("{c:?}").as_bytes());
-    eat(b"v1");
+    eat(serde_json::to_string(&scene.rubs)
+        .unwrap_or_default()
+        .as_bytes());
+    eat(b"v2");
     format!("{h:016x}")
 }
 
@@ -419,6 +422,41 @@ fn dilate(maps: &mut [&mut Vec<u8>], valid: &mut [bool], size: usize, steps: usi
     }
 }
 
+/// How much a point is rubbed by soil (0..1), and where it is across,
+/// up from and along the scratches (metres).
+fn rubbed(rubs: &[vs_scene::Rub], node: usize, p: Vec3, n: Vec3) -> (f32, Vec3) {
+    let mut best = (0.0f32, Vec3::ZERO);
+    for r in rubs.iter().filter(|r| r.node == node) {
+        let (along, up) = (Vec3::from(r.along), Vec3::from(r.up));
+        let d = p - Vec3::from(r.origin);
+        let (s, h) = (d.dot(along), d.dot(up));
+        let k = match r.bed {
+            None => {
+                let back = (1.0 + s / r.reach.max(1e-3)).clamp(0.0, 1.0);
+                back * (1.0 - 0.75 * (h / r.height.max(1e-3)).clamp(0.0, 1.0))
+            }
+            Some([lo, hi]) => {
+                let (lo, hi) = (Vec3::from(lo), Vec3::from(hi));
+                let slack = Vec3::splat(0.03);
+                let within = p.cmpge(lo - slack).all() && p.cmple(hi + slack).all();
+                // Facing the middle of the bed: its inside skin.
+                let mid = Vec3::new(p.x, p.y, 0.0) - (lo + hi) * 0.5 * Vec3::new(1.0, 1.0, 0.0);
+                let inward = n.z > 0.7 && p.z < hi.z - 0.15 * (hi.z - lo.z)
+                    || n.z.abs() < 0.7 && n.dot(mid) < -0.2 * mid.length();
+                if within && inward {
+                    1.0 - 0.6 * (h / r.height.max(1e-3)).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                }
+            }
+        };
+        if k > best.0 {
+            best = (k, Vec3::new(d.dot(along.cross(up)), h, s));
+        }
+    }
+    best
+}
+
 struct Job<'a> {
     node: usize,
     surface: usize,
@@ -672,6 +710,7 @@ pub fn bake(
                 let span = (bmax - bmin).max(Vec2::splat(1e-6));
                 let local = (uv - bmin) / span;
                 let (a1, a2) = ao_at(x, y);
+                let (rub, rub_c) = rubbed(&scene.rubs, job.node, g.p[i], g.n[i]);
                 let ctx = Ctx {
                     p: g.p[i],
                     pw: job.world.transform_point3(g.p[i]),
@@ -682,6 +721,8 @@ pub fn bake(
                     edge: edges.distance(g.p[i]),
                     ao: a1,
                     ao_far: a2,
+                    rub,
+                    rub_c,
                     chart_uv: Vec2::new(local.x, 1.0 - local.y),
                     chart_size: span * m_per_uv,
                     scale,

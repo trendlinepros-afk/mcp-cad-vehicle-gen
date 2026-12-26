@@ -24,12 +24,12 @@ pub const DOC: &str = r#"BODY PIECES: large ready-made details, used like any de
 - house_shell: excavator upper body, origin = slew centre on the bearing face (z=0 sits on the undercarriage's turntable). Covers: counterweight band round the tail, engine cover above it, a side tower beside the operator, a seat base, a floor sill with a tread plate. width (1.5), front (0.66 slew centre to front face), rear (0.77 tail swing radius), tail_round (1 = round in plan as a zero-tail mini, 0 = square as a large machine), corner (0.06 front corners), height (0.8 engine cover top), counterweight_height (0.36; 0 = no band, use a separate counterweight), engine_front (-0.36 x of the engine cover's front edge), tower_width (0.4), tower_height (0.72), tower_split (none; x of a second split in the tower), seat_base_front (0.12), seat_base_height (0.52), floor_height (0.27), boom_slot (0; a trough between tower and operator bay for a large machine's boom foot), operator_side left|right, crown (0.012), shoulder (0.045 top edge radius), gap (0.008 between covers), floor_pattern studs|ribs|plain, swing_mount (true: two hinge plates for a boom swing bracket at the front), swing_pin_x (front+0.06), boom_y (0), skirt_radius (0.42), skirt_height (0.05), frame_height (0.055 dark underframe showing between the skirt and the covers; 0 = none), band_gap (0.02 shadow gap between counterweight band and engine cover), band_step (0.02 the engine cover stands in from the band), rear_lamps (2 lamp clusters set in the counterweight's tail; 0 = none), entry_step (true: a studded step out of the underframe below the entry sill), grilles (default set; else [{"on": tail|tower|sill|seat_front, "along": 0.5, "up": 0.5, "size": [w,h], "slats": 6, "door": true, "latch": true}]). Roles paint, counterweight, grille, dark, floor (tread plates: dark painted or bare steel), gap, trim, metal (underframe, slew skirt, hinge plates: dark), lens (rear lamps: red). It draws its own filler cap at `filler`, grilles, door seams and rear lamps: add no filler_cap there (the exhaust, beacon and rails are yours to add at their anchors). Anchors: slew_centre, operator_floor, seat_mount, canopy_foot_fl/fr/rl/rr, canopy_centre, swing_pin_bottom/top, exhaust, filler, tower_top, entry_step.
 - counterweight: separate cast counterweight, origin = centre of its front (mounting) face at the bottom, tail toward -X. width (2.7), depth (0.75), height (1.0), tail_round (0.5), radius (0.09 edge), crown (0.02), draft (0.02), lifting_eyes (2), recess (true: pockets with tie-down bars). Roles counterweight, metal, dark. Anchors: mount_top_l/r, mount_bottom_l/r, lift_eye_0.., tail.
 - canopy: ROPS/TOPS frame of bent tube with a moulded roof, origin = on the floor midway between the front feet line and rear feet line. style four_post|two_post, width (0.96 between post centres), rear_width (same), depth (1.05 front feet to rear feet), height (1.62 floor to roof top), rear_rise (0; rear feet higher than the front by this), post_diameter (0.06), post_lean_deg (6 front posts lean back), roof_overhang (0.07), roof_thickness (0.06), roof_crown (0.015), guard_bar (false: bar across the front posts), foot_bolts (4), lights (2 twin-LED work lights under the roof's front edge beside the posts; 0 = none), mirrors (2 on stalks from the front posts; 1 = left only, 0 = none), mirror_reach (0.3 stalk length, outward and forward), mirror_size [w,h] ([0.11,0.17]), grab_handle left|right|both|none (left: on the outside of that front post). It draws its own lights, mirrors and handle: add work_light / mirror details only for extra ones (light_l/r, mirror_l/r, rear_light stay free for them). Roles tube, roof, foot (feet, light and mirror housings), bolt, lens, glass. Anchors: foot_fl/fr/rl/rr, roof_centre, light_l/r, mirror_l/r, rear_light.
-- cab_shell: closed pressed-steel cab, open inside, origin = floor centre at the bottom. width (1.0), depth (1.5), height (1.65), front_rake_deg (8), pillar (0.07), corner (0.07 pillar radius), door_side left|right, both_doors (false; true: a door each side), hinges rear|front (rear: an excavator's door, handle at the front edge; front: a road vehicle's), lower_front_pane (true), door_half_pane (true), rear_window (true), roof_crown (0.03), roof_overhang (0.03), sill (0.75 waist: lower edge of the main windows), handle_height (0.9). The door is a panel in its own gap with two hinges and a latch. The defaults are an excavator's; for a truck: both_doors true, hinges front, lower_front_pane false, door_half_pane false, with your own grille and lamps on the nose. Roles paint, glass, seal, trim, floor. Anchors: seat_mount, door_handle, wiper_pivot, mirror_l/r, roof_light_l/r, roof_centre, beacon.
+- cab_shell: closed pressed-steel cab, open inside, origin = floor centre at the bottom. width (1.0), depth (1.5), height (1.65), front_rake_deg (8), pillar (0.07), corner (0.07 pillar radius), door_side left|right, both_doors (false; true: a door each side), hinges rear|front (rear: an excavator's door, handle at the front edge; front: a road vehicle's), lower_front_pane (true), door_half_pane (true), rear_window (true), roof_crown (0.03), roof_overhang (0.03), sill (0.75 waist: lower edge of the main windows), handle_height (0.9). The door is a panel in its own gap with two hinges and a latch. door_length (0 = 0.56 x depth, at most 0.85; a long door, e.g. depth - 0.45, has one big window and drops the small one behind it), lining (false; true: trim panels inside on walls, pillars, roof and door cards, 11 mm thick; map role lining to a dark plastic or fabric. Without it the inside is bare paint, so set it on any cab one can look into). The defaults are an excavator's; for a truck: both_doors true, hinges front, lower_front_pane false, door_half_pane false, lining true and a long door, with your own grille and lamps on the nose. Roles paint, glass, seal, trim, floor, lining. Anchors: seat_mount, door_handle, wiper_pivot, mirror_l/r, roof_light_l/r, roof_centre, beacon.
 - operator_station: seat on a pedestal, a console pod each side (dark deck, role frame, over a deep body, role console) with a joystick in a boot, armrests on the seat back, travel levers and pedals, blade lever, throttle, display on an arm from the console, red safety lever, pilot hoses from the console noses down to the floor, floor mat. Origin = on the seat mount surface under the seat, facing +X; the floor is floor_drop below and must reach 0.15 past the console noses (x = console_length - 0.14). seat_width (0.48), seat_height (0.22 cushion top above the mount), back_height (0.55), headrest (true), armrests (true), console_length (0.55), console_width (0.16), safety_lever left|right|both|none (left: on that console's outer side), floor_drop (0.25), lever_reach (0.52 x of the travel levers), travel_levers (2; 0 = none), lever_height (0.52), pedals (true), blade_lever (true), throttle (true), display (true), display_side left|right, hoses (true), mat [length,width] ([0.5,0.6]; 0 = none), suspension (true: boot under the seat). Roles cushion, frame, console, grip, boot, lever, rubber, metal, screen, mat, safety (red). Anchors: seat_reference, eye, joystick_l, joystick_r, travel_l, travel_r, blade, throttle, display, safety_lever.
 - hood: engine hood, origin = centre of the rear (cab-side) face at the bottom, nose toward +X. length (1.4), width (1.1), height (0.75), front_width (0.85 of width), drop (0.08 the top falls to the front), crown (0.03), shoulder (0.09), corner (0.12 nose corners in plan), grille [w,h] ([0.55,0.4]), slats (7), slats_along horizontal|vertical, lamps none|round|square, lamp_size (0.13), side_louvres (5; 0 = none), split (0.5; 0 = none: a panel gap across). Roles paint, grille, dark, lens, trim, gap. Anchors: grille_centre, lamp_l/r, top_rear, exhaust, hinge_l/r.
 - fender: round-topped wheel guard, origin = wheel centre, wheel axis Y, front end +X, rolled edge on +Y, stays run out 0.1 past the -Y edge to the frame; side left|right (right: mirrored for the machine's right side, the flap still behind; don't turn it 180, which puts the flap in front). radius (0.62 inside), width (0.4), arc_deg (150), flat_top (0), tilt_deg (0 the arc's middle leans forward by this), thickness (0.006), lip (0.03 rolled edge), stays (2), flap (false). Roles paint, stay, rubber. Anchors: stay_0.., top, front_end, rear_end.
-- dump_body: tipper body, origin = underside of its sills at the front centre, body runs toward -X (cab guard toward +X). length (4.2), width (2.3), height (0.9), floor_rake_deg (0 floor rising to the rear), ribs (6 per side), rib_style box|flat|none, top_rail (0.09), cab_guard (0.5 length over the cab; 0 = none), headboard_extra (0.25 above the sides), mid_rail (true), hinge_x (length-0.5), hoist_x (1.4 from the front), sill (0.14 depth of the sills under the floor). Outer surfaces, for what you mount on it: side sheets' outside at y = ±width/2, posts out to width/2 + 0.075 and the top rail to + 0.07; floor top at z = sill + 0.012 (at the front, before any rake), side top at sill + 0.012 + height; inside width = width - 0.024. Keep tyres, fenders and lamps clear of the posts, not of the sheet. The hoist is a cylinder of the machine from the frame to hoist_lug (this also stands for a scissor hoist, whose folding arms have no piece); draw a trailer's or truck's rod with its barrel on the frame or on the body as room allows. Roles paint, metal. Anchors: tip_pin_l/r, hoist_lug, tailgate_pivot_l/r, tailgate_latch_l/r, floor_centre.
-- tailgate: for dump_body, its own part on a hinge about Y through the pivots; origin = midpoint of the top pivot line, hangs down -Z, outside face -X. width (2.3), height (0.9), ribs (2 uprights), rails (2). Outer surfaces: the frame's outside at x = -0.039, its inside sheet at x = 0.024, y = ±(width/2 - 0.008), from z = 0.04 down to -(height + 0.04); trunnions and latch pins run out to y = ±(width/2 + 0.092). Place its part at the middle of dump_body's tailgate_pivot_l/r and declare the four pins as contacts. Roles paint, metal. Anchors: pivot_l/r, latch_l/r."#;
+- dump_body: tipper body, origin = underside of its sills at the front centre, body runs toward -X (cab guard toward +X). length (4.2), width (2.3), height (0.9), floor_rake_deg (0 floor rising to the rear), ribs (6 per side), rib_style box|flat|none, top_rail (0.09), cab_guard (0.5 length over the cab; 0 = none), headboard_extra (0.25 above the sides), mid_rail (true), hinge_x (length-0.5), hoist_x (1.4 from the front), sill (0.14 depth of the sills under the floor). Outer surfaces, for what you mount on it: side sheets' outside at y = ±width/2, posts out to width/2 + 0.075 and the top rail to + 0.07; floor top at z = sill + 0.012 (at the front, before any rake), side top at sill + 0.012 + height; inside width = width - 0.024. Keep tyres, fenders and lamps clear of the posts, not of the sheet. The hoist is a cylinder of the machine from the frame to hoist_lug (this also stands for a scissor hoist, whose folding arms have no piece); draw a trailer's or truck's rod with its barrel on the frame or on the body as room allows. Roles paint, metal, inside (the load side of floor, sides and headboard: map it to a worn bare steel on a used body). Anchors: tip_pin_l/r, hoist_lug, tailgate_pivot_l/r, tailgate_latch_l/r, floor_centre.
+- tailgate: for dump_body, its own part on a hinge about Y through the pivots; origin = midpoint of the top pivot line, hangs down -Z, outside face -X. width (2.3), height (0.9), ribs (2 uprights), rails (2). Outer surfaces: the frame's outside at x = -0.039, its inside sheet at x = 0.024, y = ±(width/2 - 0.008), from z = 0.04 down to -(height + 0.04); trunnions and latch pins run out to y = ±(width/2 + 0.092). Place its part at the middle of dump_body's tailgate_pivot_l/r and declare the four pins as contacts. Roles paint, metal, inside (its load side). Anchors: pivot_l/r, latch_l/r."#;
 
 // ---------------------------------------------------------------------------
 // Output and small helpers
@@ -2430,7 +2430,7 @@ impl Canopy {
             0.5 * self.width as f32,
             0.5 * self.rear_width.unwrap_or(self.width) as f32,
         );
-        let roof_z1 = h - self.roof_crown as f32;
+        let roof_z1 = h - self.roof_crown as f32 - ROOF_STEP;
         let roof_z0 = roof_z1 - self.roof_thickness as f32;
         let zrail = roof_z0 - 0.012 - r;
         let lean = (self.post_lean_deg as f32).to_radians().tan();
@@ -2485,7 +2485,7 @@ impl Canopy {
             Vec3::new(
                 0.5 * (l.roof_x.0 + l.roof_x.1),
                 0.0,
-                l.roof_z1 + self.roof_crown as f32,
+                l.roof_z1 + self.roof_crown as f32 + ROOF_STEP,
             ),
         ));
         let lx = l.roof_x.1 - 0.5 * self.roof_thickness as f32 - 0.05;
@@ -2513,6 +2513,8 @@ impl Canopy {
     }
 }
 
+/// Height of the raised panel pressed into the canopy roof.
+const ROOF_STEP: f32 = 0.014;
 /// Depth of the liner under the canopy roof.
 const LINER: f32 = 0.014;
 
@@ -2843,6 +2845,41 @@ pub(crate) fn canopy(c: &Canopy) -> Vec<(String, MeshData)> {
     };
     let (rm, rb) = roof.build(&[]);
     o.add("roof", rm);
+    // A raised panel pressed into it, with two swages along each side.
+    let (rx0, rx1, rhy) = (l.roof_x.0 + 0.1, l.roof_x.1 - 0.1, l.roof_hy - 0.1);
+    if rx1 - rx0 > 0.3 && rhy > 0.12 {
+        let raised = |x0: f32, x1: f32, y0: f32, y1: f32, z0: f32, z1: f32, rr: f32| {
+            Slab {
+                top_r: 0.011,
+                bot_r: 0.002,
+                crown: c.roof_crown as f32 * 0.6,
+                ..Slab::new(rrect(x0, x1, y0, y1, rr), z0, z1)
+            }
+            .build(&[])
+            .0
+        };
+        let zt = l.roof_z1 + c.roof_crown as f32 * 0.4 + ROOF_STEP;
+        let in_y = 0.62 * rhy;
+        o.add(
+            "roof",
+            raised(rx0, rx1, -in_y, in_y, l.roof_z1 - 0.01, zt, 0.6 * rc),
+        );
+        for sy in [1.0f32, -1.0] {
+            let (a, b) = (sy * (in_y + 0.05), sy * (rhy + 0.012));
+            o.add(
+                "roof",
+                raised(
+                    rx0 + 0.04,
+                    rx1 - 0.04,
+                    a.min(b),
+                    a.max(b),
+                    l.roof_z1 - 0.01,
+                    l.roof_z1 + 0.007,
+                    0.03,
+                ),
+            );
+        }
+    }
     // A liner under it, set in from the rim: the edge reads as two steps.
     let li = 0.4 * c.roof_thickness as f32 + 0.012;
     o.add(
@@ -3302,6 +3339,73 @@ fn boot16(r0: f32, r1: f32, h: f32, folds: usize, depth: f32) -> MeshData {
     m
 }
 
+/// A console's moulded body under its deck: full depth at the hip, its
+/// underside sweeping up to a slim nose, sides swelling a little, every
+/// edge round.
+fn pod_body(x0: f32, x1: f32, yc: f32, hw: f32, z0: f32, z1: f32) -> MeshData {
+    let (nx, nc) = (22usize, 7usize);
+    let deep = z1 - z0;
+    let slim = (0.26 * deep).max(0.05).min(deep);
+    let step = |a: f32, b: f32, t: f32| {
+        let u = ((t - a) / (b - a)).clamp(0.0, 1.0);
+        u * u * (3.0 - 2.0 * u)
+    };
+    let mut m = MeshData::default();
+    let ring = 4 * (nc + 1);
+    for i in 0..=nx {
+        let t = i as f32 / nx as f32;
+        // Closer stations at both rounded ends.
+        let u = 0.5 - 0.5 * (PI * t).cos();
+        let x = x0 + (x1 - x0) * u;
+        let d = (x - x0).min(x1 - x);
+        let round = |r: f32| {
+            let k = (d / r).clamp(0.0, 1.0);
+            r * (1.0 - (1.0 - (1.0 - k).powi(2)).max(0.0).sqrt())
+        };
+        let w = hw * (1.0 - 0.14 * step(0.45, 1.0, u)) - round(0.05).min(0.55 * hw);
+        let h = deep - (deep - slim) * step(0.3, 0.92, u) - round(0.03).min(0.3 * slim);
+        let (zb, zt) = (z1 - h, z1);
+        let r = (0.034f32).min(0.45 * h).min(0.6 * w);
+        for (q, (sy, sz)) in [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)]
+            .into_iter()
+            .enumerate()
+        {
+            let rr = if sz > 0.0 { 0.008 } else { r };
+            for k in 0..=nc {
+                let a = FRAC_PI_2 * (q as f32 + k as f32 / nc as f32);
+                let z = if sz > 0.0 { zt - rr } else { zb + rr } + rr * a.sin();
+                // Sides swell toward the middle of the height.
+                let v = ((z - zb) / h.max(1e-3)).clamp(0.0, 1.0);
+                let swell = 0.007 * (PI * v).sin();
+                let y = sy * (w - rr) + rr * a.cos() + sy * swell;
+                m.positions.push([x, yc + y, z]);
+            }
+        }
+    }
+    for i in 0..nx {
+        for k in 0..ring {
+            let (a, b) = ((i * ring + k) as u32, (i * ring + (k + 1) % ring) as u32);
+            let (c, d) = (a + ring as u32, b + ring as u32);
+            m.indices.extend([a, b, d, a, d, c]);
+        }
+    }
+    for (i, flip) in [(0usize, true), (nx, false)] {
+        let base = (i * ring) as u32;
+        let mid = (0..ring).fold(Vec3::ZERO, |s, k| {
+            s + Vec3::from(m.positions[base as usize + k])
+        }) / ring as f32;
+        let c = m.positions.len() as u32;
+        m.positions.push(mid.into());
+        for k in 0..ring {
+            let (a, b) = (base + k as u32, base + ((k + 1) % ring) as u32);
+            m.indices.extend(if flip { [c, b, a] } else { [c, a, b] });
+        }
+    }
+    m.normals = vec![[0.0; 3]; m.positions.len()];
+    smooth::smooth_normals(&mut m);
+    m
+}
+
 pub(crate) fn operator_station(s: &OperatorStation) -> Vec<(String, MeshData)> {
     let l = s.lay();
     let mut o = Out::default();
@@ -3339,23 +3443,17 @@ pub(crate) fn operator_station(s: &OperatorStation) -> Vec<(String, MeshData)> {
         };
         let (pm, pb) = pod.build(&[]);
         o.add("frame", pm);
-        let body = Slab {
-            top_r: 0.004,
-            bot_r: 0.028,
-            crown: 0.0,
-            ..Slab::new(
-                rrect4(
-                    l.cx0 + 0.02,
-                    l.cx1 - 0.075,
-                    y - 0.5 * cw + 0.012,
-                    y + 0.5 * cw - 0.012,
-                    [0.04, 0.04, 0.025, 0.025],
-                ),
+        o.add(
+            "console",
+            pod_body(
+                l.cx0 + 0.012,
+                l.cx1 - 0.03,
+                y,
+                0.5 * cw - 0.008,
                 body_z,
                 deck_z + 0.012,
-            )
-        };
-        o.add("console", body.build(&[]).0);
+            ),
+        );
         // Screws along the body's outer side.
         for k in 0..3 {
             let x = l.cx0 + 0.07 + k as f32 * 0.5 * (l.cx1 - l.cx0 - 0.2);
@@ -4761,6 +4859,26 @@ impl DumpBody {
     }
 }
 
+impl DumpBody {
+    /// The load slides along the floor and rubs the inside walls.
+    pub(crate) fn rub(&self) -> vs_scene::Rub {
+        let (l, hw) = (self.length as f32, 0.5 * self.width as f32);
+        let (z0, z1) = (self.floor_z(0.0).min(self.floor_z(-l)), self.top_z());
+        vs_scene::Rub {
+            node: 0,
+            origin: [-0.5 * l, 0.0, self.floor_z(-0.5 * l)],
+            along: [-1.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            reach: l,
+            height: z1 - z0,
+            bed: Some([[-l, -hw, z0], [0.0, hw, z1]]),
+        }
+    }
+}
+
+/// The part of a body plate's thickness that is its load side.
+const LOAD: f32 = 0.004;
+
 pub(crate) fn dump_body(d: &DumpBody) -> Vec<(String, MeshData)> {
     let mut o = Out::default();
     let (l, w, hw) = (d.length as f32, d.width as f32, 0.5 * d.width as f32);
@@ -4769,22 +4887,27 @@ pub(crate) fn dump_body(d: &DumpBody) -> Vec<(String, MeshData)> {
     let rk = d.rake();
     let fz = |x: f32| d.floor_z(x);
     let v2 = Vec2::new;
-    // Floor plate.
-    o.add(
-        "paint",
-        xz(
-            &[
-                v2(0.0, hs),
-                v2(-l, fz(-l) - PLATE),
-                v2(-l, fz(-l)),
-                v2(0.0, hs + PLATE),
-            ],
-            &[],
-            0.0,
-            w,
-            0.003,
-        ),
-    );
+    // Floor plate: painted below, its load side a role of its own.
+    for (role, a, b, e) in [
+        ("paint", 0.0, PLATE - LOAD, 0.0),
+        ("inside", PLATE - LOAD - 0.001, PLATE, 0.0015),
+    ] {
+        o.add(
+            role,
+            xz(
+                &[
+                    v2(-e, hs + a),
+                    v2(-l + e, fz(-l) - PLATE + a),
+                    v2(-l + e, fz(-l) - PLATE + b),
+                    v2(-e, hs + b),
+                ],
+                &[],
+                0.0,
+                w - 2.0 * e,
+                0.001,
+            ),
+        );
+    }
     // Longitudinal sills (deeper at the rear when the floor rakes).
     let sy = d.sill_y();
     for s in [1.0f32, -1.0] {
@@ -4838,22 +4961,27 @@ pub(crate) fn dump_body(d: &DumpBody) -> Vec<(String, MeshData)> {
         let yi = s * (hw - PLATE);
         let yo = s * hw;
         let ord = |a: f32, b: f32| (a.min(b), a.max(b));
-        // Side sheet.
-        o.add(
-            "paint",
-            xz(
-                &[
-                    v2(0.0, hs + 0.002),
-                    v2(-l, fz(-l) - PLATE + 0.002),
-                    v2(-l, top),
-                    v2(0.0, top),
-                ],
-                &[],
-                0.5 * (yi + yo),
-                PLATE,
-                0.002,
-            ),
-        );
+        // Side sheet, its load side a role of its own.
+        for (role, a, b, e) in [
+            ("paint", yo, yi + s * LOAD, 0.0),
+            ("inside", yi + s * (LOAD + 0.001), yi, 0.0015),
+        ] {
+            o.add(
+                role,
+                xz(
+                    &[
+                        v2(-e, hs + 0.002 + e),
+                        v2(-l + e, fz(-l) - PLATE + 0.002 + e),
+                        v2(-l + e, top - e),
+                        v2(-e, top - e),
+                    ],
+                    &[],
+                    0.5 * (a + b),
+                    (a - b).abs(),
+                    0.001,
+                ),
+            );
+        }
         let (y0, y1) = ord(yo - s * 0.004, yo + s * rd);
         // Top rail and bottom rub rail.
         o.add(
@@ -4970,6 +5098,22 @@ pub(crate) fn dump_body(d: &DumpBody) -> Vec<(String, MeshData)> {
                 0.008,
             ),
         );
+        // Flange beside the tailgate's edge: no daylight round it. The
+        // blocks at the pivot and the latch take the pins.
+        let (f0, f1) = ord(yo + s * 0.002, yo + s * 0.016);
+        for (z0, z1) in [
+            (fz(-l) - PLATE - 0.028, fz(-l) + 0.03),
+            (fz(-l) + 0.09, top - 0.055),
+        ] {
+            o.add(
+                "paint",
+                boxed(
+                    Vec3::new(-l - 0.06, f0, z0),
+                    Vec3::new(-l + 0.004, f1, z1),
+                    0.003,
+                ),
+            );
+        }
         let piv = Vec3::new(-l - 0.045, yo + s * 0.03, top + 0.03);
         o.add(
             "paint",
@@ -5033,14 +5177,19 @@ pub(crate) fn dump_body(d: &DumpBody) -> Vec<(String, MeshData)> {
     }
     // Headboard with uprights and the cab guard.
     let hb_top = top + d.headboard_extra as f32;
-    o.add(
-        "paint",
-        boxed(
-            Vec3::new(-PLATE, -hw + 0.002, hs + 0.002),
-            Vec3::new(0.0, hw - 0.002, hb_top),
-            0.002,
-        ),
-    );
+    for (role, a, b, e) in [
+        ("inside", -PLATE, LOAD + 0.001 - PLATE, 0.0015),
+        ("paint", LOAD - PLATE, 0.0, 0.0),
+    ] {
+        o.add(
+            role,
+            boxed(
+                Vec3::new(a, -hw + 0.002 + e, hs + 0.002 + e),
+                Vec3::new(b, hw - 0.002 - e, hb_top - e),
+                0.001,
+            ),
+        );
+    }
     o.add(
         "paint",
         boxed(
@@ -5190,14 +5339,19 @@ pub(crate) fn tailgate(t: &Tailgate) -> Vec<(String, MeshData)> {
     let (hw, h) = (0.5 * t.width as f32 - 0.008, t.height as f32);
     // Sheet just behind the pivot line, frame and ribs on the outside (-X).
     let xs = 0.012;
-    o.add(
-        "paint",
-        boxed(
-            Vec3::new(xs, -hw + 0.004, -h - 0.03),
-            Vec3::new(xs + PLATE, hw - 0.004, 0.02),
-            0.002,
-        ),
-    );
+    for (role, a, b, e) in [
+        ("paint", 0.0, PLATE - LOAD, 0.0),
+        ("inside", PLATE - LOAD - 0.001, PLATE, 0.0015),
+    ] {
+        o.add(
+            role,
+            boxed(
+                Vec3::new(xs + a, -hw + 0.004 + e, -h - 0.03 + e),
+                Vec3::new(xs + b, hw - 0.004 - e, 0.02 - e),
+                0.001,
+            ),
+        );
+    }
     let fd = 0.055;
     let x0 = xs + 0.004 - fd;
     // Frame: top tube carrier, bottom, sides.
@@ -5320,6 +5474,11 @@ pub struct CabShell {
     // Height of the waist (lower edge of the main windows).
     pub sill: f64,
     pub handle_height: f64,
+    // Length of the door opening (0 = from the depth). A long one leaves no
+    // room for the small window behind it.
+    pub door_length: f64,
+    // Trim panels on the inside: walls, pillars, roof, door cards.
+    pub lining: bool,
 }
 
 impl Default for CabShell {
@@ -5341,6 +5500,8 @@ impl Default for CabShell {
             roof_overhang: 0.03,
             sill: 0.75,
             handle_height: 0.9,
+            door_length: 0.0,
+            lining: false,
         }
     }
 }
@@ -5384,13 +5545,21 @@ impl CabShell {
         within("roof_crown", self.roof_crown, 0.0, 0.1)?;
         within("roof_overhang", self.roof_overhang, 0.0, 0.2)?;
         within("sill", self.sill, 0.3, self.height - 0.6)?;
+        if self.door_length != 0.0 {
+            let most = self.depth - 2.0 * self.corner - 1.2 * self.pillar - 0.06;
+            within("door_length", self.door_length, 0.45, most)?;
+        }
         within("handle_height", self.handle_height, 0.3, self.height - 0.3)
     }
 
     fn lay(&self) -> CabLay {
         let a = (self.front_rake_deg as f32).to_radians();
         let (hd, h) = (0.5 * self.depth as f32, self.height as f32);
-        let door = (0.56 * self.depth as f32).clamp(0.55, 0.85);
+        let door = if self.door_length > 0.0 {
+            self.door_length as f32
+        } else {
+            (0.56 * self.depth as f32).clamp(0.55, 0.85)
+        };
         CabLay {
             hw: 0.5 * self.width as f32,
             hd,
@@ -5502,6 +5671,79 @@ fn glazing(hole: &[Vec2], r: f32) -> (MeshData, MeshData) {
     )
 }
 
+/// Thickness of the trim panels inside a cab.
+const LINE_T: f32 = 0.012;
+
+/// A trim panel on the inside of a wall (same plane as `glazing`: w = 0 at
+/// the wall's middle), with a surround running out to the seal of each
+/// window.
+fn lining(outline: &[Vec2], holes: &[Vec<Vec2>], panes: &[Vec<Vec2>], r: f32) -> MeshData {
+    let w = -0.5 * WALL - 0.5 * LINE_T + 0.001;
+    let mut m = gen::at(
+        crate::profile::prism(outline, holes, LINE_T, 0.003),
+        Vec3::new(0.0, 0.0, w),
+    );
+    for p in panes {
+        let ring = crate::profile::prism(
+            &round_convex(&offset_convex(p, 0.012), r + 0.012),
+            &[round_convex(
+                &offset_convex(p, -0.009),
+                (r - 0.009).max(0.005),
+            )],
+            0.008,
+            0.003,
+        );
+        merge(&mut m, gen::at(ring, Vec3::new(0.0, 0.0, w - 0.008)));
+        let reveal = crate::profile::prism(
+            &round_convex(&offset_convex(p, -0.0015), (r - 0.0015).max(0.005)),
+            &[round_convex(
+                &offset_convex(p, -0.0085),
+                (r - 0.0085).max(0.004),
+            )],
+            0.032,
+            0.001,
+        );
+        merge(&mut m, gen::at(reveal, Vec3::new(0.0, 0.0, -0.0165)));
+    }
+    m
+}
+
+/// A trim cover on the cab side of a round corner pillar: a slice of a
+/// slightly larger post, from `a` to `b` (horizontal sections), facing
+/// (dx, dy).
+fn pillar_cover(a: Vec3, b: Vec3, r: f32, dx: f32, dy: f32) -> MeshData {
+    let n = 14;
+    let mid = dy.atan2(dx);
+    let ring = |c: Vec3| -> Vec<Vec3> {
+        (0..=n)
+            .map(|i| {
+                let t = mid + (i as f32 / n as f32 - 0.5) * 1.15 * PI;
+                c + Vec3::new(t.cos(), t.sin(), 0.0) * r
+            })
+            .collect()
+    };
+    let (ra, rb) = (ring(a), ring(b));
+    let mut m = MeshData::default();
+    m.positions
+        .extend(ra.iter().chain(&rb).map(|p| p.to_array()));
+    let k = (n + 1) as u32;
+    for i in 0..k {
+        let j = (i + 1) % k;
+        m.indices.extend([i, j, j + k, i, j + k, i + k]);
+    }
+    for i in 1..k - 1 {
+        m.indices.extend([0, i + 1, i]);
+        m.indices.extend([k, k + i, k + i + 1]);
+    }
+    m.normals = (0..2 * k)
+        .map(|i| {
+            let t = mid + ((i % k) as f32 / n as f32 - 0.5) * 1.15 * PI;
+            [t.cos(), t.sin(), 0.0]
+        })
+        .collect();
+    m
+}
+
 pub(crate) fn cab_shell(c: &CabShell) -> Vec<(String, MeshData)> {
     let l = c.lay();
     let mut o = Out::default();
@@ -5549,6 +5791,7 @@ pub(crate) fn cab_shell(c: &CabShell) -> Vec<(String, MeshData)> {
         let mut seal = MeshData::default();
         let mut glass = MeshData::default();
         let mut trim = MeshData::default();
+        let mut line = MeshData::default();
         let mut holes: Vec<Vec<Vec2>> = Vec::new();
         let mut panes: Vec<Vec<Vec2>> = Vec::new();
         if has_quarter {
@@ -5568,6 +5811,12 @@ pub(crate) fn cab_shell(c: &CabShell) -> Vec<(String, MeshData)> {
                 yw,
             ),
         );
+        if c.lining {
+            merge(
+                &mut line,
+                to_side(lining(&side_outline, &holes, &panes, rw), yw),
+            );
+        }
         for pn in &panes {
             let (s, g) = glazing(pn, rw);
             merge(&mut seal, to_side(s, yw));
@@ -5613,6 +5862,27 @@ pub(crate) fn cab_shell(c: &CabShell) -> Vec<(String, MeshData)> {
                 merge(&mut seal, to_side(s, yw));
                 merge(&mut glass, to_side(g, yw));
             }
+            if c.lining {
+                // The door's own card, clear of the opening's edge.
+                let card = round_convex(&offset_convex(&door_open, -0.009), 0.03);
+                merge(&mut line, to_side(lining(&card, &dh, &dp, rw * 0.8), yw));
+                if c.hinges == DoorHinges::Front {
+                    // Armrest and a pocket below it.
+                    let (xa, xb) = (l.xb + 0.14, fe(l.waist) - 0.12);
+                    let yi = -(l.hw - WALL - LINE_T + 0.002);
+                    if xb - xa > 0.25 && l.waist > 0.6 {
+                        for (z0, z1, d, x0) in [
+                            (l.waist - 0.2, l.waist - 0.13, 0.06, xa),
+                            (0.12, 0.3, 0.045, 0.5 * (xa + xb) - 0.05),
+                        ] {
+                            merge(
+                                &mut line,
+                                boxed(Vec3::new(x0, yi, z0), Vec3::new(xb, yi + d, z1), 0.012),
+                            );
+                        }
+                    }
+                }
+            }
             // Two hinges on one edge, a handle near the other.
             let hinge_x = |z: f32| match c.hinges {
                 DoorHinges::Rear => l.xb + 0.5 * gap,
@@ -5644,7 +5914,7 @@ pub(crate) fn cab_shell(c: &CabShell) -> Vec<(String, MeshData)> {
             }
         }
         if side == Side::Left {
-            for m in [&mut paint, &mut seal, &mut glass, &mut trim] {
+            for m in [&mut paint, &mut seal, &mut glass, &mut trim, &mut line] {
                 mirror_y(m);
             }
         }
@@ -5652,6 +5922,9 @@ pub(crate) fn cab_shell(c: &CabShell) -> Vec<(String, MeshData)> {
         o.add("seal", seal);
         o.add("glass", glass);
         o.add("trim", trim);
+        if c.lining {
+            o.add("lining", line);
+        }
     }
     // ---- Front wall, in its own raked plane: u across (+Y), v up the
     // rake, outside toward +w.
@@ -5686,11 +5959,6 @@ pub(crate) fn cab_shell(c: &CabShell) -> Vec<(String, MeshData)> {
             0.006,
         )),
     );
-    for pn in &fpanes {
-        let (s, g) = glazing(pn, rw);
-        o.add("seal", to_front(s));
-        o.add("glass", to_front(g));
-    }
     // ---- Rear wall: u across (-Y), v up, outside toward -X.
     let qr = Quat::from_mat3(&glam::Mat3::from_cols(Vec3::NEG_Y, Vec3::Z, Vec3::NEG_X));
     let to_rear = |m: MeshData| place(m, qr, Vec3::new(-l.hd + 0.5 * WALL, 0.0, 0.0));
@@ -5705,6 +5973,81 @@ pub(crate) fn cab_shell(c: &CabShell) -> Vec<(String, MeshData)> {
         ];
         rholes.push(round_convex(&rwin, rw));
         rpanes.push(rwin);
+    }
+    if c.lining {
+        o.add(
+            "lining",
+            to_front(lining(
+                &[v2(-fy, 0.0), v2(fy, 0.0), v2(fy, slant), v2(-fy, slant)],
+                &fholes,
+                &fpanes,
+                rw,
+            )),
+        );
+        o.add(
+            "lining",
+            to_rear(lining(
+                &[v2(-fy, 0.0), v2(fy, 0.0), v2(fy, l.zt), v2(-fy, l.zt)],
+                &rholes,
+                &rpanes,
+                rw,
+            )),
+        );
+        // Pillars and the roof.
+        let rp = l.r + 0.006;
+        for sy in [1.0f32, -1.0] {
+            let y = sy * (l.hw - l.r);
+            let (zl, zh) = (0.012, l.zt - 0.004);
+            o.add(
+                "lining",
+                pillar_cover(
+                    Vec3::new(fx(zl) - back, y, zl),
+                    Vec3::new(fx(zh) - back, y, zh),
+                    rp,
+                    -1.0,
+                    -sy,
+                ),
+            );
+            o.add(
+                "lining",
+                pillar_cover(
+                    Vec3::new(-l.hd + l.r, y, zl),
+                    Vec3::new(-l.hd + l.r, y, zh),
+                    rp,
+                    1.0,
+                    -sy,
+                ),
+            );
+        }
+        let zr = l.h - c.roof_crown as f32 - ROOF_T;
+        o.add("lining", {
+            // Its corners are cut off just clear of the pillars.
+            let (xa, xb) = (-l.hd + 0.5 * WALL, fx(zr) - 0.5 * WALL);
+            let y = l.hw - 0.5 * WALL;
+            let cut = (rp + 0.002) * std::f32::consts::SQRT_2 + 2.0 * l.r - WALL;
+            let slack = back - l.r + 0.012 * l.tan;
+            gen::bevel_prism(
+                &[
+                    v2(xa + cut, -y),
+                    v2(xb - cut - slack, -y),
+                    v2(xb, -y + cut + slack),
+                    v2(xb, y - cut - slack),
+                    v2(xb - cut - slack, y),
+                    v2(xa + cut, y),
+                    v2(xa, y - cut),
+                    v2(xa, -y + cut),
+                ],
+                zr - 0.012,
+                zr + 0.006,
+                0.0,
+                0.003,
+            )
+        });
+    }
+    for pn in &fpanes {
+        let (s, g) = glazing(pn, rw);
+        o.add("seal", to_front(s));
+        o.add("glass", to_front(g));
     }
     o.add(
         "paint",
@@ -5985,7 +6328,7 @@ mod tests {
         vec![
             (Detail::HouseShell(HouseShell::default()), 30_000),
             (Detail::Counterweight(Counterweight::default()), 6_000),
-            (Detail::Canopy(Canopy::default()), 14_000),
+            (Detail::Canopy(Canopy::default()), 17_000),
             (Detail::CabShell(CabShell::default()), 25_000),
             (Detail::OperatorStation(OperatorStation::default()), 30_000),
             (Detail::Hood(Hood::default()), 12_000),
