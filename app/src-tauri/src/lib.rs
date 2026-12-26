@@ -1,6 +1,9 @@
 //! Vehicle Studio desktop shell. The UI talks to the core through the
 //! commands below; each returns structured data or a readable error string.
 
+mod bundle;
+mod report;
+
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -20,6 +23,8 @@ struct AppState {
     research: Mutex<std::collections::HashMap<PathBuf, ResearchJob>>,
     /// Projects whose chat run is going right now (this session).
     chat_running: Mutex<std::collections::HashSet<PathBuf>>,
+    /// The problem report saved last, for "Show the file".
+    last_report: Mutex<Option<PathBuf>>,
 }
 
 /// Runs that didn't end because the app closed (power cut, crash).
@@ -217,6 +222,17 @@ fn project_usage(path: PathBuf) -> vs_project::usage::Summary {
     vs_project::usage::summary(&path)
 }
 
+/// The most one chat message may spend for this project (USD).
+#[tauri::command]
+fn chat_limit(path: PathBuf) -> f64 {
+    vs_project::usage::chat_limit(&path)
+}
+
+#[tauri::command]
+fn set_chat_limit(path: PathBuf, usd: f64) -> Result<f64, String> {
+    vs_project::usage::set_chat_limit(&path, usd)
+}
+
 // ---- Pins -------------------------------------------------------------------
 
 #[tauri::command]
@@ -251,32 +267,251 @@ struct McpInfo {
     command: Option<PathBuf>,
     claude_desktop_config: String,
     claude_code_command: String,
+    /// For the ChatGPT desktop app's `config.toml` (shared with Codex).
+    chatgpt_config: String,
 }
+
+/// The MCP server installed beside the app, if it's there.
+fn mcp_exe() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let server = exe.parent()?.join(MCP_EXE);
+    server.is_file().then_some(server)
+}
+
+const MCP_EXE: &str = if cfg!(windows) {
+    "vehicle-studio-mcp.exe"
+} else {
+    "vehicle-studio-mcp"
+};
 
 /// How to connect Claude Desktop or Claude Code to this app over MCP.
 #[tauri::command]
 fn mcp_info() -> McpInfo {
-    let name = if cfg!(windows) {
-        "vehicle-studio-mcp.exe"
-    } else {
-        "vehicle-studio-mcp"
-    };
-    let command = std::env::current_exe()
-        .ok()
-        .and_then(|e| e.parent().map(|d| d.join(name)))
-        .filter(|p| p.is_file());
+    let command = mcp_exe();
     let shown = command
         .as_ref()
         .map(|p| p.display().to_string())
-        .unwrap_or_else(|| format!("<install folder>\\{name}"));
+        .unwrap_or_else(|| format!("<install folder>\\{MCP_EXE}"));
     McpInfo {
         claude_desktop_config: serde_json::to_string_pretty(&serde_json::json!({
             "mcpServers": { "vehicle-studio": { "command": shown } }
         }))
         .unwrap_or_default(),
         claude_code_command: format!("claude mcp add vehicle-studio -- \"{shown}\""),
+        // A JSON string is a valid TOML string too. Baking textures takes
+        // minutes, longer than a tool may take by default.
+        chatgpt_config: format!(
+            "[mcp_servers.vehicle-studio]\ncommand = {}\ntool_timeout_sec = 900\n",
+            serde_json::json!(shown)
+        ),
         command,
     }
+}
+
+/// Make the Claude Desktop extension from the installed files and open it:
+/// Claude Desktop then asks whether to install it. Returns its path.
+#[tauri::command]
+async fn add_to_claude(app: tauri::AppHandle) -> Result<String, String> {
+    let version = app.package_info().version.to_string();
+    let file = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("vehicle-studio.mcpb");
+    tauri::async_runtime::spawn_blocking(move || {
+        let server = mcp_exe().ok_or(
+            "The connector is missing from the install folder. Install Vehicle Studio again.",
+        )?;
+        let bytes = bundle::mcpb(server.parent().ok_or("no install folder")?, &version)?;
+        if let Some(dir) = file.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        std::fs::write(&file, bytes).map_err(|e| format!("couldn't save the extension: {e}"))?;
+        open_with_system(&file, false)?;
+        Ok(file.display().to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Open a file with its own program, or show it in its folder.
+fn open_with_system(file: &std::path::Path, show: bool) -> Result<(), String> {
+    let mut cmd;
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd = std::process::Command::new("explorer.exe");
+        if show {
+            cmd.raw_arg(format!("/select,\"{}\"", file.display()));
+        } else {
+            cmd.arg(file);
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        cmd = std::process::Command::new(if cfg!(target_os = "macos") {
+            "open"
+        } else {
+            "xdg-open"
+        });
+        cmd.arg(if show {
+            file.parent().unwrap_or(file)
+        } else {
+            file
+        });
+    }
+    cmd.spawn()
+        .map(|_| ())
+        .map_err(|e| format!("couldn't open {}: {e}", file.display()))
+}
+
+/// Start the connector and look at the AI apps' settings: what works and
+/// what doesn't, in plain words.
+#[tauri::command]
+async fn test_connection(app: tauri::AppHandle) -> Result<Vec<vs_mcp::connect::Check>, String> {
+    let root = app.state::<AppState>().projects_root.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        vs_mcp::connect::test(
+            mcp_exe().as_deref(),
+            &root,
+            &vs_mcp::connect::Places::on_this_pc(),
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+// ---- Licences and problem reports ---------------------------------------------
+
+/// The licence texts shipped beside the app, built in so they always open.
+#[tauri::command]
+fn licence_text(which: String) -> Result<&'static str, String> {
+    Ok(match which.as_str() {
+        "third-party" => include_str!("../../../THIRD-PARTY-LICENSES.md"),
+        "lgpl" => include_str!("../licenses/LICENSE_LGPL_21.txt"),
+        "occt-exception" => include_str!("../licenses/OCCT_LGPL_EXCEPTION.txt"),
+        other => return Err(format!("no licence text `{other}`")),
+    })
+}
+
+/// What the window knows for a problem report.
+#[derive(serde::Deserialize)]
+struct WindowFacts {
+    /// "Label: value" lines (browser engine, graphics card, screen).
+    about: Vec<String>,
+    /// Errors shown since the app started.
+    errors: Vec<String>,
+    note: String,
+}
+
+#[derive(Serialize)]
+struct SavedReport {
+    path: PathBuf,
+    text: String,
+}
+
+fn windows_version() -> String {
+    #[cfg(windows)]
+    {
+        let v = windows_version::OsVersion::current();
+        // Windows 11 still calls itself 10; its builds start at 22000.
+        let name = if v.build >= 22000 {
+            "11"
+        } else {
+            "10 or older"
+        };
+        format!("Windows {name} ({}.{}.{})", v.major, v.minor, v.build)
+    }
+    #[cfg(not(windows))]
+    std::env::consts::OS.to_string()
+}
+
+/// Save a problem report the user can read (on the desktop, else in the
+/// projects folder). Sends nothing.
+#[tauri::command]
+async fn save_problem_report(
+    app: tauri::AppHandle,
+    window: WindowFacts,
+) -> Result<SavedReport, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let root = state.projects_root.clone();
+        let paths = app.path();
+        let now = vs_project::photos::now();
+        let mut versions = vec![
+            format!("Vehicle Studio: {}", app.package_info().version),
+            format!("System: {} ({})", windows_version(), std::env::consts::ARCH),
+            format!(
+                "WebView2: {}",
+                tauri::webview_version().unwrap_or_else(|e| format!("unknown ({e})"))
+            ),
+        ];
+        let worker = match state.worker.try_lock() {
+            Ok(w) => w
+                .last_problem
+                .clone()
+                .unwrap_or_else(|| "no problem".into()),
+            Err(_) => "busy".into(),
+        };
+        versions.push(format!("CAD engine: {worker}"));
+        versions.extend(window.about.into_iter().take(20));
+        let connection = vs_mcp::connect::test(
+            mcp_exe().as_deref(),
+            &root,
+            &vs_mcp::connect::Places::on_this_pc(),
+        )
+        .into_iter()
+        .map(|c| format!("{} [{:?}]: {}", c.title, c.state, c.message))
+        .collect();
+        let short = |e: &String| e.chars().take(600).collect::<String>();
+        let facts = report::Facts {
+            made: now.format("%Y-%m-%d %H:%M UTC").to_string(),
+            versions,
+            connection,
+            errors: window
+                .errors
+                .iter()
+                .rev()
+                .take(50)
+                .rev()
+                .map(short)
+                .collect(),
+            crashes: paths
+                .app_local_data_dir()
+                .map(|d| report::crashes(&d))
+                .unwrap_or_default(),
+            note: window.note.chars().take(4000).collect(),
+        };
+        let scrub = report::Scrubber::for_this_pc(&root, paths.home_dir().ok());
+        let text = report::write(&facts, &scrub);
+        let name = format!("vehicle-studio-problem-{}.txt", now.format("%Y%m%d-%H%M%S"));
+        // Windows line ends, so any editor shows it right.
+        let bytes = text.replace('\n', "\r\n");
+        let folders = [paths.desktop_dir().ok(), Some(root)];
+        let mut last = "no folder to save it in".to_string();
+        for dir in folders.into_iter().flatten().filter(|d| d.is_dir()) {
+            let path = dir.join(&name);
+            match std::fs::write(&path, &bytes) {
+                Ok(()) => {
+                    if let Ok(mut l) = state.last_report.lock() {
+                        *l = Some(path.clone());
+                    }
+                    return Ok(SavedReport { path, text });
+                }
+                Err(e) => last = e.to_string(),
+            }
+        }
+        Err(format!("couldn't save the report: {last}"))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Show the report saved last in its folder.
+#[tauri::command]
+fn show_problem_report(state: tauri::State<'_, AppState>) -> Result<(), String> {
+    let path = state.last_report.lock().ok().and_then(|p| p.clone());
+    open_with_system(&path.ok_or("no report saved yet")?, true)
 }
 
 // ---- Spec research ----------------------------------------------------------
@@ -1102,6 +1337,9 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .setup(|app| {
+            if let Ok(dir) = app.path().app_local_data_dir() {
+                report::keep_crashes(dir);
+            }
             // Same folder as the MCP server uses: VEHICLE_STUDIO_PROJECTS, else
             // Documents, else the user data folder.
             let projects_root = match std::env::var_os("VEHICLE_STUDIO_PROJECTS") {
@@ -1120,6 +1358,7 @@ pub fn run() {
                 tools: Mutex::new(None),
                 research: Mutex::new(Default::default()),
                 chat_running: Mutex::new(Default::default()),
+                last_report: Mutex::new(None),
             });
             Ok(())
         })
@@ -1142,6 +1381,13 @@ pub fn run() {
             load_spec,
             project_stamp,
             mcp_info,
+            add_to_claude,
+            test_connection,
+            licence_text,
+            save_problem_report,
+            show_problem_report,
+            chat_limit,
+            set_chat_limit,
             list_pins,
             add_pin,
             update_pin,
