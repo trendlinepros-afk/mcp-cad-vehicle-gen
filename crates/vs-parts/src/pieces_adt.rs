@@ -298,9 +298,15 @@ pub(crate) fn hauler_frame(f: &HaulerFrame, o: &mut Out) {
         rod(
             o,
             "rubber",
-            &[v3(-0.4, y, h1 - 0.02), v3(-0.935, y, h1 - 0.02)],
+            &[
+                v3(-0.4, y, h1 - 0.02),
+                v3(-0.52, y, h1 - 0.02),
+                v3(-0.66, y, h1 + 0.03),
+                v3(-0.8, y, h1 - 0.02),
+                v3(-0.935, y, h1 - 0.02),
+            ],
             0.0125,
-            0.0,
+            0.1,
         );
     }
     o_block(
@@ -308,7 +314,7 @@ pub(crate) fn hauler_frame(f: &HaulerFrame, o: &mut Out) {
         "dark",
         (-0.68, -0.64),
         (-0.15, 0.15),
-        (h1 - 0.045, h1 - 0.022),
+        (h1 - 0.014, h1 + 0.01),
     );
     both_sides(o, |o| {
         let s = f.steer.map(|v| v as f32);
