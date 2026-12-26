@@ -4,10 +4,11 @@
 
 - [Design document](docs/DESIGN.md)
 - [Design review notes](docs/DESIGN-REVIEW.md)
+- [Free public version: what is done and open](docs/FREE-RELEASE.md)
 
 ## Download
 
-Every push to `main` builds a Windows installer on GitHub Actions and publishes it as the [latest release](https://github.com/trendlinepros-afk/mcp-cad-vehicle-gen/releases/latest). Run the `-setup.exe`. Installed copies check for a new release on start-up and offer **Update and restart**.
+Every push to `main` builds a Windows installer on GitHub Actions and publishes it as the [latest release](https://github.com/trendlinepros-afk/mcp-cad-vehicle-gen/releases/latest). Run the `-setup.exe`. Installed copies check for a new release on start-up and offer **Download and install**.
 
 ## Layout
 
@@ -30,10 +31,10 @@ Every push to `main` builds a Windows installer on GitHub Actions and publishes 
 | `.github/workflows/release.yml` | Test, then build and publish the Windows installer on every push to `main` |
 | `.github/workflows/ci.yml` | Tests on pull requests and other branches |
 
-## Use with Claude
+## Use with Claude or ChatGPT
 
-- **Over MCP (no API key):** in the app, open Settings and copy the Claude Desktop config or the Claude Code command. Then ask Claude, for example: "Make a project for this pump skid from these photos", or "Research the specs for a <make> <model> excavator and build it".
-- **Over the API:** add your key in Settings. The Research button on each machine then looks up its specs.
+- **With your own Claude or ChatGPT (no API key):** in the app, open Settings. **Add to Claude Desktop** installs the connector in Claude; the guides there cover Claude and the ChatGPT desktop app, and **Test connection** says what is wrong. Then ask, for example: "Make a project for this pump skid from these photos", or "Research the specs for a <make> <model> excavator and build it".
+- **With a Claude API key (optional, costs money):** add your key in Settings. The chat box on each machine then answers directly, and the Research button looks up specs. Each run stops at a spending limit you set.
 
 ## Develop
 
@@ -47,7 +48,7 @@ cargo test --workspace   # from the repo root; renders land in target/renders/
 
 ## One-time setup: signed auto-update
 
-Tauri's updater only installs releases signed with your own key. Until the key is set, releases still publish installers, but installed apps can't update themselves.
+The app updates itself from this repository's latest release over https, without checking a signature. Tauri's own updater checks one, but needs your key. This makes signed releases; the app's update button still has to be switched to it (see [FREE-RELEASE.md](docs/FREE-RELEASE.md)).
 
 1. On any machine with Node: `npx @tauri-apps/cli signer generate -w vehicle-studio.key` (choose a password).
 2. In the repo on GitHub, go to **Settings → Secrets and variables → Actions**:

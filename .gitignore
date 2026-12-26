@@ -6,3 +6,6 @@ node_modules/
 .DS_Store
 /app/src/viewport/pkg
 .claude/worktrees/
+/app/src-tauri/binaries
+/app/src-tauri/occt
+/app/src-tauri/licenses/THIRD-PARTY-LICENSE-TEXTS.txt

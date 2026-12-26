@@ -1,0 +1,115 @@
+# Free public version: where it stands
+
+Checked on 26 December 2026. **Done** means built and tested here (on Linux, with the app's window in a browser and a stand-in backend). **Not tried on Windows** means exactly that. These changes reach players only with the next release.
+
+## Decide first
+
+1. **The repository and its releases are already public.** Anyone can find and download the app today, although the brief wants nothing public yet. Making the repository private also stops the update check and the download link, which use its public releases (see Updates).
+2. **A commit shows a private e-mail address.** One commit (`3f317c7`, made on GitHub's website) has a personal Gmail address as its author. Only rewriting history removes it, and copies may exist already. To stop it happening again: GitHub, Settings, Emails, "Keep my email addresses private".
+3. **Try the installer on a clean Windows 10 and a clean Windows 11.** Nobody has. The list is at the end.
+
+## No costs or keys of ours
+
+| Line of the brief | State | Notes |
+| --- | --- | --- |
+| Works fully with the player's own Claude or ChatGPT | Done, not tried with the real apps | Creating, building, checking, painting and exporting need no key. The chat box without a key keeps the message for the connected AI to answer. |
+| No feature needs a key or account of the owner's | Done | The only key the app can use is one the player types in. |
+| Paid research is off without the player's own key | Done | |
+| Say what it costs before it runs | Done | Research and chat say beside the button that they spend the player's money and where they stop, and ask once before the first run. |
+| Spending limit for the chat | Done | $3.00 per message to begin with, changed under the chat box. It is checked before every request, so the last request can go somewhat over. Research works the same way. Amounts are estimates from list prices. |
+| A good machine without research | Done as built, quality not judged here | The class guide gives typical sizes for each kind of machine. |
+| Search source, history and installer for keys, tokens, e-mail and private paths | Done | Source and all 84 commits: no keys or tokens. E-mail: the commit above, otherwise only no-reply addresses. Paths: six lines in old commits name a temporary folder of the build session, with no person's name. Installer v0.1.32: no keys or tokens; the programs contain only the build machine's paths and an OpenSSL author's address. |
+| The update check carries no token | Done | It asks GitHub's public address without signing in. |
+| Updates need a public place | Works today, **needs owner** if the repository goes private | Then downloads need a public home, for example a second repository that holds only releases. |
+
+## Connecting
+
+| Line of the brief | State | Notes |
+| --- | --- | --- |
+| Claude: one click | Done, not tried in Claude on Windows | "Add to Claude Desktop" makes an `.mcpb` extension from the installed files and opens it; Claude asks to install it. The release workflow also packs one with the official tool (2.1.2), which accepted the manifest. Claude doesn't update such extensions by itself, so the guide says to click the button again after an update. |
+| ChatGPT: check what it accepts | Done, from search results | OpenAI's sites are blocked from the build session, so their pages were read through a search engine's extracts, not directly. Someone should read [the MCP page](https://learn.chatgpt.com/docs/extend/mcp) before release. See the next section. |
+| No tunnel by default | Done | None was built. |
+| Local server: this PC only, secret, origin check | Not needed | The server opens no port at all. The AI app starts it and talks to it directly, so a web page has nothing to reach. This changes if a web address is ever added. |
+| Tools touch only the projects folder | Done, one exception | `add_photo` copies a picture from any place the AI names (pictures only, checked). That is how a player says "use the photo on my desktop". |
+| No tool runs commands | Done | |
+| Web pictures only from public https addresses | Done | For the AI's tools and for paid research, at every redirect. Tested with home-network addresses. |
+| One-page guide per AI | Done | In Settings: "Guide: Claude", "Guide: ChatGPT" (`app/src/guides`). |
+| With pictures | **Open** | Real screenshots need Claude and ChatGPT on a Windows PC. None were made up. |
+| "Test connection" in plain words | Done | It starts the connector and asks for its tools, tests the projects folder, and reads the settings of Claude Desktop and ChatGPT for typing mistakes, a wrong path, an old copy or a switched-off entry. It can't see an extension added with the button, and says so. |
+
+### ChatGPT: the options
+
+What OpenAI's pages say: the **ChatGPT desktop app** can start a program on the PC as an MCP server (Settings, MCP servers, Add server, STDIO). It shares that setting with Codex, which OpenAI says is in every plan including Free. The **website and phone app** can't reach a PC; they need a server with a public https address or OpenAI's tunnel.
+
+| Option | Cost | Risk | State |
+| --- | --- | --- | --- |
+| **A. ChatGPT desktop app (recommended)** | Nothing extra; the player's plan sets the usage | Lowest: nothing leaves the PC except what the AI is shown | Guide and test built |
+| B. OpenAI's Secure MCP Tunnel | No price found; needs an OpenAI Platform account, a tunnel and an API key for each player | Medium: a program must keep running and a key must be kept; too hard for most players | Not built |
+| C. A relay run by the owner | A server every month, plus sign-in, support and abuse handling | High: strangers' work passes through the owner's server, and a fault lets others into players' projects | Not built; not advised |
+| D. A tunnel on the player's PC (ngrok, Cloudflare) | Free to a few dollars a month | High: puts the player's PC on a public address; needs a secret and an origin check first | Not built; not advised |
+
+B, C and D would add only the website and the phone. Full MCP with changes, not only reading, may also need a Business or Enterprise plan there; the pages found disagree.
+
+One limit with A: ChatGPT stops waiting for a step after 60 seconds, and painting a large machine takes longer. The guide shows the setting for 15 minutes.
+
+## Rights
+
+| Line of the brief | State | Notes |
+| --- | --- | --- |
+| Every library and its licence in the app | Done | Settings, About this beta, Licences. The installer also gets the full licence texts, collected at build time; 12 packages come without a text and are named in the file. |
+| Open CASCADE's conditions | Done, first proven by the next release build | LGPL 2.1 with its exception: used as separate DLLs that can be replaced, with both texts in the installer and in the app and the source named. The texts are in this repository, so a cached OCCT build doesn't matter. This is not legal advice. |
+| Reference photos never go into an export | Done | Exports are made from the model and the app's own baked maps. A test puts a photo in a project and looks for it in the exported model. |
+| No-branding check on export: packs | Done | |
+| No-branding check on the plain model export | Done | Refuses part and material names with a maker's name or the project's make or model. If the project's name has one, the file is called `machine.glb`. |
+| ... and pictures | **Open** | Pictures come only from the app's own patterns, or CC0 scans if a project turns them on. Nothing reads letters shaped in the model itself. |
+
+## A normal player's PC
+
+| Line of the brief | State | Notes |
+| --- | --- | --- |
+| Test on clean Windows 10 and 11, and uninstall | **Needs owner** | See the list below. |
+| Starts without developer tools | Fixed, first proven by the next release build | In v0.1.32 the connector (`vehicle-studio-mcp.exe`) needed `VCRUNTIME140.dll`, which a clean PC may not have, so Claude could not have started it. It is now built in, and the workflow checks. The app itself never needed it; the CAD engine has its own copy. |
+| Signed installer | **Needs owner** | See below. |
+| Lowest memory and graphics card | Estimate only | 64-bit Windows 10 or 11, about 8 GB of memory, a graphics card with DirectX 12. Measured here: painting the default excavator took 600 MB and one minute on 4 shared cores. No other figure is measured. |
+| PC without a good graphics card | Done, with a limit | A message says why and what to do; the rest of the app works. **Open:** the older drawing method (WebGL 2) crashes in the renderer ("Tex storage 2D multisample is not supported"), so every PC without WebGPU gets the message. A fix belongs in `crates/vs-render`. |
+| A blank window | Done | A crash of the interface shows a page with "Reopen" and the problem report. |
+| No usage data without asking | Done | None is sent. The app asks GitHub for a newer version when it starts, which shows GitHub the PC's address like any download. Settings says so. |
+| Says it's beta | Done | Beside the name, and in Settings. |
+| "Report a problem" | Done, not tried on Windows | Saves a text file on the desktop and shows all of it. Key, photos, models, user name, folders, project files, e-mail and web pages are taken out (tested). It sends nothing. **Needs owner:** where players should send it. |
+| Never deletes a project by itself | Done | The app has no delete button. An AI's delete needs the project's name and moves the folder to `_deleted`. |
+
+## Signing: two different things
+
+### The installer (Windows' "unknown publisher" warning)
+
+Costs money and proves the owner's identity, so only the owner can do it. Choose one:
+
+- **Azure Artifact Signing**, about $10 a month. Needs a paid Azure subscription and an identity check. Microsoft lists individuals in the USA and Canada, and organisations with three years of tax history; some reports say new individuals are on hold.
+- **An OV certificate** from a certificate company, about $150 to $500 a year, with the key on a hardware token or in their cloud.
+
+Neither removes the warning at once: Microsoft says it fades after some weeks and hundreds of clean installs. Afterwards: add the signing login as GitHub Actions secrets and a sign command to the workflow. Until then players see "Windows protected your PC" and must click **More info**, then **Run anyway**.
+
+### Updates
+
+Today the app looks up the newest release on GitHub, downloads its installer over https from this repository only, and starts it. It doesn't check a signature. Whoever got into the GitHub account could therefore send any program to every player.
+
+Tauri's own updater can check one, but its public key in `tauri.conf.json` is empty, so it isn't used. The owner has to:
+
+1. Make the key pair on their own PC: `npx @tauri-apps/cli signer generate -w vehicle-studio.key`.
+2. Add the GitHub secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and the variable `TAURI_UPDATER_PUBKEY`.
+3. Keep the private key and password safe and out of the repository. If they are lost, installed copies can never accept another update.
+
+The workflow then signs releases. **Open after that:** the app's update button must use Tauri's checked updater instead of its own download. Until then the signature exists but nobody checks it. Do this before many people have the app. Turn on two-factor sign-in for the GitHub account now.
+
+## To try on Windows
+
+On a clean Windows 10 and a clean Windows 11, without developer tools:
+
+1. Download and run the installer. Note every warning.
+2. Create a machine. Does the 3D view work?
+3. Settings, Test connection: the first two lines should be ticks.
+4. Add to Claude Desktop, then ask Claude for a small machine. Take the screenshots for the guide here.
+5. The same with the ChatGPT desktop app.
+6. Export, save a problem report, and read it.
+7. Update from the version before.
+8. Uninstall. The projects in Documents should stay. An API key stays in the Windows credential store until it's removed in Settings.
