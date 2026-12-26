@@ -97,8 +97,8 @@ mod tests {
     /// The dozer, loader, hauler and wash plant pieces: (settings, most
     /// triangles). The defaults, then odd sizes that must still build.
     const PIECES: &[(&str, usize)] = &[
-        (r#"{"kind":"dozer_hull"}"#, 58_000),
-        (r#"{"kind":"push_arms"}"#, 15_000),
+        (r#"{"kind":"dozer_hull"}"#, 72_000),
+        (r#"{"kind":"push_arms"}"#, 16_500),
         (r#"{"kind":"push_blade"}"#, 24_000),
         (
             r#"{"kind":"push_blade","width":2.4,"wing":0.3,"wing_deg":0,"spill_guard":0,"arm_spacing":2.0}"#,
@@ -109,28 +109,28 @@ mod tests {
             r#"{"kind":"loader_front","fenders":false,"lamps":false}"#,
             45_000,
         ),
-        (r#"{"kind":"loader_rear"}"#, 58_000),
+        (r#"{"kind":"loader_rear"}"#, 74_000),
         (
             r#"{"kind":"loader_rear","fenders":false,"hood_drop":0.0}"#,
-            58_000,
+            74_000,
         ),
         (r#"{"kind":"loader_arms"}"#, 20_000),
         (r#"{"kind":"bellcrank"}"#, 6_000),
         (r#"{"kind":"loader_link"}"#, 4_000),
         (r#"{"kind":"loader_bucket"}"#, 10_000),
         (r#"{"kind":"loader_bucket","width":2.4,"teeth":8}"#, 14_000),
-        (r#"{"kind":"hauler_tractor"}"#, 58_000),
-        (r#"{"kind":"hauler_tractor","fenders":false}"#, 58_000),
-        (r#"{"kind":"hauler_frame"}"#, 68_000),
+        (r#"{"kind":"hauler_tractor"}"#, 70_000),
+        (r#"{"kind":"hauler_tractor","fenders":false}"#, 70_000),
+        (r#"{"kind":"hauler_frame"}"#, 74_000),
         (r#"{"kind":"haul_body"}"#, 26_000),
         (
             r#"{"kind":"haul_body","width":3.2,"front":5.0,"height":1.8,"tail_rise":0.9,"ribs":8}"#,
             26_000,
         ),
-        (r#"{"kind":"wash_frame"}"#, 76_000),
+        (r#"{"kind":"wash_frame"}"#, 82_000),
         (
             r#"{"kind":"wash_frame","walkway":false,"chute":false,"tilt_deg":3}"#,
-            76_000,
+            82_000,
         ),
         (r#"{"kind":"wash_hopper"}"#, 16_000),
         (

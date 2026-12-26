@@ -734,7 +734,13 @@ pub fn shade(r: &Recipe, ctx: &Ctx) -> Texel {
             .map(|s| s.color * 0.55)
             .unwrap_or(Vec3::new(0.14, 0.11, 0.07));
         let mud_n = fbm3(ctx.pw * Vec3::new(9.0, 9.0, 4.0), 5, r.seed ^ 19);
-        let body = smoothstep(0.42, 0.75, low * 1.15 + mud_n * 0.55 - 0.3);
+        // Clods and films in corners first; open faces only in patches, and
+        // edges knock it off.
+        let body = smoothstep(
+            0.42,
+            0.85,
+            low * 0.6 + mud_n * 0.85 + (1.0 - ctx.ao) * 0.75 - 0.52,
+        ) * (1.0 - edge_wear(ctx, 0.012, r.seed ^ 5).clamp(0.0, 1.0) * 0.85);
         let (d1, _, id) = worley2(ctx.q * 40.0, r.seed ^ 23);
         let splat = (1.0 - smoothstep(0.1, 0.25, d1)) * (unit(id) < 0.35 * low) as i32 as f32;
         // Soil packs into corners and lies on ledges near the ground, however
