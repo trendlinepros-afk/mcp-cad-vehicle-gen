@@ -3,6 +3,7 @@
 //! Claude Code) or over the Claude API (in-app chat).
 
 pub mod agent;
+pub mod connect;
 pub mod review;
 pub mod tools;
 

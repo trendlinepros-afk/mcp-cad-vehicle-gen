@@ -33,3 +33,7 @@ reqwest = { version = "0.13", default-features = false, features = ["native-tls"
 chrono.workspace = true
 base64 = "0.22"
 dirs = "6"
+toml = "1"
+
+[build-dependencies]
+static_vcruntime = "3"
