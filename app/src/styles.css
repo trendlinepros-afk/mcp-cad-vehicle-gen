@@ -300,3 +300,35 @@ button:disabled { opacity: 0.5; cursor: default; }
 .activity li.bad { color: #ffb4a8; }
 .spinner { width: 10px; height: 10px; border-radius: 50%; border: 2px solid #4a5568; border-top-color: #f5a524; display: inline-block; animation: spin 0.8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* Beta badge, connection test, guides, problem report */
+.sidebar h1 { white-space: nowrap; }
+.sidebar header { gap: 6px; }
+.beta { font-size: 10px; font-weight: 700; letter-spacing: 0.06em; padding: 1px 6px; border-radius: 999px; background: var(--accent); color: #1a1a1a; vertical-align: middle; cursor: help; }
+.settings .row.wrap { flex-wrap: wrap; margin-bottom: 10px; }
+.settings .path { word-break: break-all; }
+.settings.guide > button { align-self: flex-start; }
+.settings.guide li { margin: 5px 0; line-height: 1.5; }
+.settings.guide p { line-height: 1.5; }
+.settings .panel p { margin: 0 0 10px; }
+.settings .panel .small:not(.muted) { color: var(--text); }
+.settings .panel p.error-text { color: var(--danger); }
+.checks { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.checks li { display: grid; grid-template-columns: 22px 1fr; gap: 8px; line-height: 1.45; overflow-wrap: anywhere; }
+.checks .mark { width: 20px; height: 20px; line-height: 20px; text-align: center; border-radius: 50%; font-weight: 700; font-size: 12px; background: var(--panel-2); color: var(--muted); }
+.checks .ok .mark { background: #1f3a22; color: #b8e6bd; }
+.checks .warn .mark { background: #5a3e0a; color: #fff; }
+.checks .bad .mark { background: #5a1f1c; color: #fff; }
+.copyable { position: relative; }
+.copyable .code { margin: 6px 0; padding-right: 76px; }
+.copyable button { position: absolute; top: 6px; right: 6px; padding: 3px 10px; font-size: 12px; }
+.build-card p { margin: 0; }
+.report-note { width: 100%; resize: vertical; font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid #36404f; border-radius: 6px; padding: 7px 10px; margin-bottom: 8px; }
+.report-text, .licence { max-height: 320px; overflow: auto; word-break: normal; overflow-wrap: anywhere; }
+.crash h3 { margin-top: 26px; }
+.report-note + .row { margin-bottom: 10px; }
+.crash { max-width: 720px; margin: 10vh auto; padding: 0 20px; }
+.vp-dead { position: absolute; inset: 46px auto auto 10px; max-width: min(560px, 60%); max-height: calc(100% - 90px); overflow-y: auto; background: var(--panel); border: 1px solid var(--accent); border-radius: 10px; padding: 16px 18px; line-height: 1.5; z-index: 4; }
+.vp-dead ul { padding-left: 20px; margin: 8px 0; }
+.chat-cost { grid-column: span 2; }
+.chat-cost input { width: 4.6em; padding: 1px 4px; font-size: 12px; }

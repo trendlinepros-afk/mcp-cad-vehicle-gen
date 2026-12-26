@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api, type ChatMessage, type Pin, type RunMarker } from "./api";
 import { clipboardImages } from "./Photos";
+import { agreeToPay } from "./paid";
 
 /** One logged step, readable: "edit_custom_machine (parts boom): Saved..." */
 function stepText(s: string): string {
@@ -115,6 +116,14 @@ export function Chat({
   /** A run the app closed in the middle of, offered for resuming. */
   const [interrupted, setInterrupted] = useState<RunMarker | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  /** The most one message may spend (USD), with an API key. */
+  const [limit, setLimit] = useState(3);
+  useEffect(() => {
+    api.chatLimit(path).then(setLimit).catch(() => {});
+  }, [path]);
+  const saveLimit = (v: string) => {
+    if (Number(v) > 0) api.setChatLimit(path, Number(v)).then(setLimit).catch((e) => setError(String(e)));
+  };
 
   const addShots = async (blobs: Blob[]) => {
     try {
@@ -241,6 +250,8 @@ export function Chat({
     const images = override ? [] : shots;
     if ((!body && images.length === 0) || busy) return;
     setError(null);
+    const paid = await api.apiKeyStatus().catch(() => false);
+    if (paid && !agreeToPay("chat", limit)) return;
     try {
       const names = await Promise.all(images.map((d) => api.saveChatImage(path, d)));
       await api.postChat(path, body, override ? [] : attached, names);
@@ -248,9 +259,8 @@ export function Chat({
       setAttached([]);
       if (!override) setShots([]);
       setMessages(await api.loadChat(path));
-      const key = await api.apiKeyStatus();
-      setHasKey(key);
-      if (key) {
+      setHasKey(paid);
+      if (paid) {
         setBusy("Thinking…");
         await api.runChat(path);
         setMessages(await api.loadChat(path));
@@ -300,7 +310,7 @@ export function Chat({
     >
       <header>
         <strong>Chat</strong>
-        <span className="muted small">{hasKey ? "Claude API" : "via Claude over MCP"}</span>
+        <span className="muted small">{hasKey ? "your API key" : "your connected AI"}</span>
         <button className="link" onClick={async () => {
           await api.clearChat(path);
           setMessages([]);
@@ -353,8 +363,8 @@ export function Chat({
         )}
         {!busy && waiting && !hasKey && (
           <div className="muted small chat-wait">
-            Waiting for Claude. In Claude Desktop or Claude Code (connected over MCP), say: "answer the Vehicle Studio chat".
-            Or add an API key in Settings to chat here directly.
+            Saved. Your message waits here for your own AI: in Claude or ChatGPT (connected in Settings), say "answer the
+            Vehicle Studio chat". Its answer appears here.
           </div>
         )}
         {interrupted && !busy && (
@@ -417,6 +427,21 @@ export function Chat({
               </span>
             ))}
           </div>
+        )}
+        {hasKey && (
+          <label className="chat-cost muted small" title="Counted from Anthropic's list prices; the last step can go a little over.">
+            Spends your own money (Claude API key). Stops at about ${" "}
+            <input
+              key={limit}
+              type="number"
+              min="0.1"
+              step="0.5"
+              defaultValue={limit}
+              onBlur={(e) => saveLimit(e.target.value)}
+              onKeyDown={(e) => e.stopPropagation()}
+            />{" "}
+            per message.
+          </label>
         )}
         <textarea
           value={text}

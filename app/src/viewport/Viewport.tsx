@@ -1,6 +1,8 @@
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
 import init, { Viewport as WasmViewport } from "./pkg/vs_viewport_web.js";
+import { noteError, viewCrash } from "../errors";
+import { graphics, type Graphics } from "../gpu";
 import type { BakeIndex, PickHit, Pin, PinStatus, PinView } from "../api";
 
 interface Joint {
@@ -80,6 +82,25 @@ export function Viewport({ sceneJson, pins = [], focus, onDropPin, onSelectPin, 
   pinsRef.current = pins;
   hitRef.current = hit;
   const [error, setError] = useState<string | null>(null);
+  /** Why there is no 3D view at all (no usable graphics, or it was lost). */
+  const [dead, setDead] = useState<{ lost: boolean; detail: string } | null>(null);
+  const deadRef = useRef(false);
+  const [card, setCard] = useState<Graphics | null>(null);
+  useEffect(() => {
+    graphics().then(setCard);
+  }, []);
+  const die = (lost: boolean, detail: string) => {
+    if (deadRef.current) return; // the first reason is the real one
+    deadRef.current = true;
+    noteError("3D view", detail);
+    setDead({ lost, detail });
+  };
+  /** Something went wrong in the viewport. A crash inside it ends the 3D
+   * view (it can't be called again); anything else is only shown. */
+  const fail = (e: unknown) => {
+    if (e instanceof WebAssembly.RuntimeError) die(false, viewCrash() ?? e.message);
+    else setError(String(e));
+  };
   const [info, setInfo] = useState({ backend: "", triangles: 0 });
   const [joints, setJoints] = useState<Joint[]>([]);
   const [pose, setPose] = useState<Record<number, number>>({});
@@ -93,9 +114,15 @@ export function Viewport({ sceneJson, pins = [], focus, onDropPin, onSelectPin, 
       const dpr = window.devicePixelRatio || 1;
       canvas.width = Math.max(1, Math.round(canvas.clientWidth * dpr));
       canvas.height = Math.max(1, Math.round(canvas.clientHeight * dpr));
-      vpRef.current?.resize(canvas.width, canvas.height);
+      if (!deadRef.current) vpRef.current?.resize(canvas.width, canvas.height);
       dirty.current = true;
     };
+    // The graphics driver restarted, or Windows took the card away.
+    const lost = (e: Event) => {
+      e.preventDefault();
+      die(true, "the graphics driver stopped (context lost)");
+    };
+    canvas.addEventListener("webglcontextlost", lost);
     fit();
     const observer = new ResizeObserver(fit);
     observer.observe(canvas);
@@ -105,10 +132,13 @@ export function Viewport({ sceneJson, pins = [], focus, onDropPin, onSelectPin, 
       .then((vp) => {
         if (disposed) return vp.free();
         vpRef.current = vp;
-        setInfo((i) => ({ ...i, backend: vp.backend() }));
+        // Read now: React runs the update later, when the viewport may be gone.
+        const backend = vp.backend();
+        setInfo((i) => ({ ...i, backend }));
         fit();
         let last = performance.now();
         const loop = (now: number) => {
+          if (deadRef.current) return;
           const vp = vpRef.current;
           if (vp && vp.tick((now - last) / 1000)) dirty.current = true;
           last = now;
@@ -117,7 +147,8 @@ export function Viewport({ sceneJson, pins = [], focus, onDropPin, onSelectPin, 
             try {
               vp.render();
             } catch (e) {
-              setError(String(e));
+              fail(e);
+              if (deadRef.current) return;
             }
             placeOverlays();
           }
@@ -125,12 +156,16 @@ export function Viewport({ sceneJson, pins = [], focus, onDropPin, onSelectPin, 
         };
         raf = requestAnimationFrame(loop);
       })
-      .catch((e) => setError(`The 3D viewport couldn't start: ${e}`));
+      .catch((e) => {
+        if (!disposed) die(false, e instanceof Error ? e.message : String(e));
+      });
     return () => {
       disposed = true;
+      canvas.removeEventListener("webglcontextlost", lost);
       cancelAnimationFrame(raf);
       observer.disconnect();
-      vpRef.current?.free();
+      // A crashed viewport can't be freed; its memory goes with the page.
+      if (!deadRef.current) vpRef.current?.free();
       vpRef.current = null;
     };
   }, []);
@@ -138,6 +173,7 @@ export function Viewport({ sceneJson, pins = [], focus, onDropPin, onSelectPin, 
   // Load a new scene (the pose is kept when only parameters changed).
   useEffect(() => {
     const load = () => {
+      if (deadRef.current) return true;
       const vp = vpRef.current;
       if (!vp) return false;
       {
@@ -145,14 +181,15 @@ export function Viewport({ sceneJson, pins = [], focus, onDropPin, onSelectPin, 
           // No model: an empty scene clears the view.
           vp.set_scene_json(sceneJson ?? '{"nodes":[],"materials":[]}');
         } catch (e) {
-          setError(String(e));
+          fail(e);
           return true;
         }
         const js: Joint[] = JSON.parse(vp.joints_json());
         setTexSeq((n) => n + 1);
         setJoints(js);
         setPose(Object.fromEntries(js.map((j) => [j.node, vp.joint_value(j.node)])));
-        setInfo((i) => ({ ...i, triangles: vp.triangle_count() }));
+        const triangles = vp.triangle_count();
+        setInfo((i) => ({ ...i, triangles }));
         dirty.current = true;
       }
       return true;
@@ -168,7 +205,7 @@ export function Viewport({ sceneJson, pins = [], focus, onDropPin, onSelectPin, 
   const loading = useRef<Map<string, Promise<void>>>(new Map());
   useEffect(() => {
     const vp = vpRef.current;
-    if (!vp || !textures) return;
+    if (!vp || !textures || deadRef.current) return;
     let live = true;
     const keys = [...new Set(textures.index.entries.map((e) => e.key))];
     let done = 0;
@@ -225,14 +262,14 @@ export function Viewport({ sceneJson, pins = [], focus, onDropPin, onSelectPin, 
   // Show pins as balls in 3D too.
   useEffect(() => {
     const vp = vpRef.current;
-    if (!vp) return;
+    if (!vp || deadRef.current) return;
     const list = pins
       .map((p) => ({ node: vp.node_index(p.part), local: p.local, color: PIN_COLOURS[p.status].rgb }))
       .filter((p) => p.node >= 0);
     try {
       vp.set_pins_json(JSON.stringify(list));
     } catch (e) {
-      setError(String(e));
+      fail(e);
     }
     dirty.current = true;
   }, [pins, sceneJson]);
@@ -240,7 +277,7 @@ export function Viewport({ sceneJson, pins = [], focus, onDropPin, onSelectPin, 
   // Fly to a pin when asked.
   useEffect(() => {
     const vp = vpRef.current;
-    if (!vp || !focus) return;
+    if (!vp || !focus || deadRef.current) return;
     const node = vp.node_index(focus.pin.part);
     if (node < 0) return;
     const d = focus.pin.view ? Math.min(focus.pin.view.distance, 4) : 3;
@@ -249,7 +286,7 @@ export function Viewport({ sceneJson, pins = [], focus, onDropPin, onSelectPin, 
   }, [focus]);
 
   const act = (f: (vp: WasmViewport) => void) => {
-    if (vpRef.current) {
+    if (vpRef.current && !deadRef.current) {
       f(vpRef.current);
       dirty.current = true;
     }
@@ -265,7 +302,7 @@ export function Viewport({ sceneJson, pins = [], focus, onDropPin, onSelectPin, 
   const onPointerUp = (e: React.PointerEvent) => {
     const d = drag.current;
     drag.current = null;
-    if (!d || d.button !== 0 || d.moved > 4 || !vpRef.current) return;
+    if (!d || d.button !== 0 || d.moved > 4 || !vpRef.current || deadRef.current) return;
     const rect = (e.target as HTMLElement).getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
     const found: PickHit | null = JSON.parse(vpRef.current.pick((e.clientX - rect.left) * dpr, (e.clientY - rect.top) * dpr));
@@ -409,7 +446,36 @@ export function Viewport({ sceneJson, pins = [], focus, onDropPin, onSelectPin, 
         {info.triangles.toLocaleString()} triangles{texState ? ` · ${texState}` : ""} · drag: orbit · right-drag or Shift-drag: pan · wheel: zoom · click: select a
         spot · double-click: fit
       </div>
-      {error && <div className="vp-error">{error}</div>}
+      {error && !dead && <div className="vp-error">{error}</div>}
+      {dead && (
+        <div className="vp-dead">
+          <h3>{dead.lost ? "The 3D view stopped" : "The 3D view can't start on this PC"}</h3>
+          {dead.lost ? (
+            <p>Windows restarted the graphics driver, or another program took all of the graphics memory. Your machine is safe.</p>
+          ) : card?.works ? (
+            <p>Windows offers the graphics it needs, but starting it failed. Graphics found: {card.name}.</p>
+          ) : (
+            <p>
+              It needs a graphics card with DirectX 12 and an up-to-date driver, and Windows isn't offering one here. Graphics
+              found: {card?.name ?? "looking…"}.
+            </p>
+          )}
+          {!dead.lost && (
+            <ul>
+              <li>Update the graphics driver: Windows Update, then Advanced options, then Optional updates, or your card maker's site.</li>
+              <li>If you're connected by remote desktop, or this is a virtual PC, try on the PC itself.</li>
+              <li>A PC that has only "Microsoft Basic Display Adapter" needs its real driver installed.</li>
+            </ul>
+          )}
+          <p className="muted">
+            Everything else still works: your AI can build and check machines, and you can export them.
+          </p>
+          <button className="primary" onClick={() => location.reload()}>
+            Try again
+          </button>
+          <p className="muted small">{dead.detail}</p>
+        </div>
+      )}
       {children}
     </div>
   );

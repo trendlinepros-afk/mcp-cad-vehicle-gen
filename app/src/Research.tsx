@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type MachineSpec, type Project, type ResearchJob, type RunMarker } from "./api";
+import { agreeToPay } from "./paid";
 
 /** Real-machine identity and researched specs. Research runs through the
  * Claude API when a key is set; over MCP, Claude fills the spec itself. */
@@ -63,6 +64,7 @@ export function Research({
 
   const saveIdentity = () => api.setIdentity(project.path, identity.make, identity.model, identity.variant);
   const research = async () => {
+    if (!agreeToPay("research", limit ?? 3)) return;
     setError(null);
     try {
       await saveIdentity();
@@ -86,6 +88,12 @@ export function Research({
         Photos alone are enough. With a make and model, the exact specifications are looked up and used. Names stay in the
         project only: they never appear on the model.
       </p>
+      {named && hasKey && (
+        <p className="small muted">
+          Optional. Research spends your own money: it uses your Claude API key and stops at about ${(limit ?? 3).toFixed(2)}{" "}
+          per run.
+        </p>
+      )}
       {named &&
         (hasKey ? (
           <div className="row">
@@ -109,7 +117,8 @@ export function Research({
           </div>
         ) : (
           <p className="small">
-            No API key: ask Claude over MCP to "research the specs for this machine", or add a key in Settings.
+            Free: ask your connected Claude or ChatGPT to "research the specs for {project.meta.name} in Vehicle Studio". Or
+            skip this: the app has typical sizes for every kind of machine.
           </p>
         ))}
       {spec && spec.values.length > 0 && (

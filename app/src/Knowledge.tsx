@@ -1,63 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "./api";
+import { Markdown } from "./Markdown";
 
 type Entry = { id: string; title: string; summary: string };
-
-/** Minimal Markdown rendering: headings, lists, tables, paragraphs, bold. */
-function Markdown({ text }: { text: string }) {
-  const blocks = useMemo(() => text.split(/\n{2,}/), [text]);
-  const inline = (s: string) =>
-    s.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
-      part.startsWith("**") ? <strong key={i}>{part.slice(2, -2)}</strong> : <span key={i}>{part}</span>,
-    );
-  return (
-    <div className="md">
-      {blocks.map((b, i) => {
-        const t = b.trim();
-        if (t.startsWith("|")) {
-          const rows = t.split("\n").filter((r) => !/^\|\s*-/.test(r));
-          return (
-            <table key={i}>
-              <tbody>
-                {rows.map((r, j) => (
-                  <tr key={j}>
-                    {r.split("|").slice(1, -1).map((c, k) =>
-                      j === 0 ? <th key={k}>{inline(c.trim())}</th> : <td key={k}>{inline(c.trim())}</td>,
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          );
-        }
-        const h = t.match(/^(#{1,4})\s+(.*)/);
-        if (h && !t.includes("\n")) {
-          const level = h[1].length;
-          return level <= 1 ? <h2 key={i}>{h[2]}</h2> : level === 2 ? <h3 key={i}>{h[2]}</h3> : <h4 key={i}>{h[2]}</h4>;
-        }
-        if (/^[-*] /m.test(t) && t.split("\n").every((l) => /^\s*([-*] |\d+\. )/.test(l) || l.startsWith("  "))) {
-          return (
-            <ul key={i}>
-              {t.split(/\n(?=\s*[-*] |\d+\. )/).map((l, j) => (
-                <li key={j}>{inline(l.replace(/^\s*([-*]|\d+\.)\s+/, ""))}</li>
-              ))}
-            </ul>
-          );
-        }
-        if (h) {
-          const [first, ...rest] = t.split("\n");
-          return (
-            <div key={i}>
-              <h3>{first.replace(/^#+\s+/, "")}</h3>
-              <p>{inline(rest.join(" "))}</p>
-            </div>
-          );
-        }
-        return <p key={i}>{inline(t.replace(/\n/g, " "))}</p>;
-      })}
-    </div>
-  );
-}
 
 function CylinderCalc() {
   const [v, setV] = useState({ bore: 120, rod: 85, pressure: 35, flow: 205 });
