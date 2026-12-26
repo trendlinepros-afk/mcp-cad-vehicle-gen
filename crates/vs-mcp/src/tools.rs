@@ -2617,7 +2617,8 @@ pub const CUSTOM_MACHINE_DOC: &str = "Design the machine from scratch, part by p
 type, excavators included: there are no templates). Replaces the project's machine. Metres, X forward, Y left, Z up. \
 materials: [{name, color (sRGB 0-1), roughness, metallic, opacity, wear, finish}]. \
 parts (parents listed before children): {name, parent?, position (in the parent's frame), rotation_deg [x,y,z] (turned about \
-the parent's X first, then its Y, then its Z: matrix Rz*Ry*Rx; the same for shapes, details and pieces), material, \
+the parent's X first, then its Y, then its Z: matrix Rz*Ry*Rx; the same for shapes, details and pieces; a part's own turns only its `shape`, not its `shapes`, details or the parts on it: \
+turn those one by one), material, \
 fillet (edge radius), shape?, shapes?: [{shape, position (offset in the part), rotation_deg, material?, fillet}], \
 hinge?: {axis, min_deg, max_deg, default_deg}, spins_with?: {track, axis (default Y), radius}, \
 contacts?: [{with, kind: pin{point,radius} | slides | meshes}] (real-life overlaps only)}. \

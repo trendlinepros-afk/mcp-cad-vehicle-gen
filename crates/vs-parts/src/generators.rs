@@ -799,7 +799,7 @@ impl Detail {
             if v.is_finite() && v >= lo && v <= hi {
                 Ok(())
             } else {
-                Err(format!("{what} must be {lo} to {hi} m (got {v})"))
+                Err(format!("{what} must be {lo:.3} to {hi:.3} m (got {v})"))
             }
         }
         fn count(what: &str, v: usize, lo: usize, hi: usize) -> Result<(), String> {

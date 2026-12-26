@@ -378,7 +378,9 @@ pub fn draft(
             .iter()
             .find(|p| has(p, &["cab"]))
             .and_then(|p| node(&p.name));
-        if let Some(n) = seat.or(cab) {
+        // (A seat inside a part says better where it is than the cab does.)
+        let inside = detail(&|d| matches!(d, Detail::OperatorStation(_) | Detail::Seat(_)));
+        if let Some(n) = seat.or(cab.filter(|_| inside.is_none())) {
             let c = world[n].transform_point3(Vec3::ZERO);
             let body = m
                 .parts
@@ -436,11 +438,23 @@ pub fn draft(
                 d.position[2] as f32,
             ));
             match d.kind.name() {
-                "operator_station" | "seat" if kind != Kind::Trailer && spec.seat.is_none() => {
+                // (Of two seats the left one is the driver's.)
+                "operator_station" | "seat"
+                    if kind != Kind::Trailer
+                        && spec
+                            .seat
+                            .as_ref()
+                            .is_none_or(|s| at.y > 0.1 && s.point[1] < -0.1) =>
+                {
                     let side = if at.y >= 0.0 { 1.0 } else { -1.0 };
+                    // The top of the cushion.
+                    let up = match &d.kind {
+                        Detail::Seat(s) => s.height as f32,
+                        _ => 0.12,
+                    };
                     spec.seat = Some(Seat {
-                        point: [round(at.x), round(at.y), round(at.z + 0.12)],
-                        camera: [round(at.x + 0.05), round(at.y), round(at.z + 0.78)],
+                        point: [round(at.x), round(at.y), round(at.z + up)],
+                        camera: [round(at.x + 0.05), round(at.y), round(at.z + up + 0.68)],
                         exit: [round(at.x + 0.2), round(at.y + side * 1.15), 0.0],
                         body: body.clone(),
                     });
