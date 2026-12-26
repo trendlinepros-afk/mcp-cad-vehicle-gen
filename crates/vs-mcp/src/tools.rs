@@ -178,7 +178,7 @@ pub fn list() -> Vec<Value> {
         ),
         tool(
             "set_texture",
-            "The texture step: paint and weather the finished model to match the photos. textures: \"own\" (the default: only the app's own procedural patterns, nothing downloaded; game packs need this) or \"library\" (also scanned CC0 textures from search_textures, per material in `library`). Per material slot (names from get_texture): color (sRGB 0-1, sampled from the photos under neutral light), roughness, metallic, finish (paint, bare_steel, glass, rubber, chrome), wear (0 clean..1 filthy), and layers {chips, rust, dust, mud, fade, streaks} (0 none, 1 normal, up to 3). condition sets overall age (0 new, 0.35 working, 0.7 worn, 1 derelict). Entries merge by name unless replace is true. Say what you based it on in notes.",
+            "The texture step: paint and weather the finished model to match the photos. textures: \"own\" (the default: only the app's own procedural patterns, nothing downloaded; game packs need this) or \"library\" (also scanned CC0 textures from search_textures, per material in `library`). Per material slot (names from get_texture): color (sRGB 0-1, sampled from the photos under neutral light), roughness, metallic, finish (paint, bare_steel, cast_iron, glass, rubber, chrome, leather, fabric, plastic, floor_mat, tread_plate, screen), wear (0 clean..1 filthy), and layers {chips, rust, dust, mud, fade, streaks} (0 none, 1 normal, up to 3). condition sets overall age (0 new, 0.35 working, 0.7 worn, 1 derelict). Entries merge by name unless replace is true. Say what you based it on in notes.",
             json!({ "project": p, "condition": { "type": "number" }, "notes": { "type": "string" }, "replace": { "type": "boolean" },
                     "textures": { "type": "string", "enum": ["own", "library"] },
                     "materials": { "type": "array", "items": { "type": "object", "properties": {
@@ -842,15 +842,18 @@ impl Server {
                 let slots: Vec<Value> = scene.materials.iter().map(|m| json!({
                     "name": m.name,
                     "color": m.base_color.map(vs_scene::texture::linear_to_srgb).map(|c| (c * 1000.0).round() / 1000.0),
-                    "roughness": m.roughness, "metallic": m.metallic, "finish": m.finish, "wear": m.wear,
+                    "roughness": (m.roughness * 100.0).round() / 100.0, "metallic": (m.metallic * 100.0).round() / 100.0, "finish": m.finish, "wear": (m.wear * 100.0).round() / 100.0,
                 })).collect();
                 let current: Option<TextureSet> =
                     vs_project::read_json(&p.path.join(TEXTURE_FILE)).ok();
                 let defaults: Vec<Value> = scene.materials.iter().map(|m| json!({
                     "material": m.name, "default_library_texture": vs_texture::library::default_for(m.finish),
                 })).collect();
+                let library = current
+                    .as_ref()
+                    .is_some_and(|c| c.textures != Default::default());
                 Ok(text(pretty(&json!({
-                    "library_defaults": defaults,
+                    "library_defaults": if library { json!(defaults) } else { Value::Null },
                     "baked": vs_texture::bake::load_index(&vs_build::project::textures_dir(&p.path)).map(|i| json!({ "seconds": i.seconds, "sources": i.sources })),
                     "textured": current.is_some(),
                     "texture": current,
@@ -1692,13 +1695,16 @@ impl Server {
                 sharp.iter().take(5).cloned().collect::<Vec<_>>().join("; ")
             ));
         }
+        if !p.path.join(TEXTURE_FILE).is_file() {
+            return done("first make sure every stage of get_class_guide is in, the last one too (hoses, lights, mirrors, handles, steps, exhaust, beacon). Then the texture step, so the review sees the machine as it will look: get_texture, then set_texture (each material's colour, finish and wear; condition for overall age), then bake_textures.");
+        }
         let version = vs_project::versions::latest(&p.path).map(|v| v.n as u64);
         let reviews = crate::review::Reviews::load(&p.path);
         if !reviews.done(version) {
             let open = reviews.open();
             let latest_on_this = reviews.passes.last().is_some_and(|l| l.version == version);
             return done(&if reviews.passes.is_empty() {
-                "first make sure every stage of get_class_guide is in, the last one too (hoses, lights, mirrors, handles, steps, exhaust, beacon). Then the first review pass: review_machine shows the pictures and what to judge. A machine takes about three passes.".to_string()
+                "the first review pass: review_machine shows the pictures and what to judge. A machine takes at least two passes; it is reviewed when a pass names nothing but faults marked cannot_fix.".to_string()
             } else if open.iter().any(|f| !f.cannot_fix) && latest_on_this {
                 format!(
                     "fix the {} fault(s) of review pass {} (edit_custom_machine), worst first: {}. Then review_machine again.",
@@ -1714,9 +1720,6 @@ impl Server {
                     crate::review::MIN_PASSES
                 )
             });
-        }
-        if !p.path.join(TEXTURE_FILE).is_file() {
-            return done("the texture step. get_texture, then set_texture: each material's colour and finish (own textures), then bake_textures and render_view.");
         }
         if !p.path.join(vs_pack::GAME_FILE).is_file() {
             return done("the game block. get_game_spec drafts it; check every estimate against get_class_guide and the real machine, and save it with set_game_spec.");
