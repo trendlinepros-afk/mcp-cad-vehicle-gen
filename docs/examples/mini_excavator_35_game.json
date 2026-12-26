@@ -1,0 +1,173 @@
+{
+ "id": "mini_excavator_35",
+ "name": "3.5 t Mini Excavator",
+ "kind": "tracked",
+ "controls": "excavator",
+ "shelf": "excavator",
+ "price": 52000,
+ "fuel_tank_l": 45,
+ "bodies": {
+  "Chassis": {
+   "mass_kg": 1150,
+   "parts": [
+    "undercarriage"
+   ]
+  },
+  "Upper": {
+   "mass_kg": 1650
+  },
+  "SwingBracket": {
+   "mass_kg": 70
+  },
+  "Boom": {
+   "mass_kg": 190
+  },
+  "Stick": {
+   "mass_kg": 95
+  },
+  "Bucket": {
+   "mass_kg": 90
+  },
+  "Blade": {
+   "mass_kg": 160
+  }
+ },
+ "com": [
+  -0.15,
+  0.0,
+  0.62
+ ],
+ "machine": {
+  "engine": {
+   "power": 18000.0,
+   "governed_rpm": 2400.0,
+   "idle_rpm": 1100.0,
+   "travel_kmh": [
+    2.6,
+    4.6
+   ],
+   "tractive_kn": 30.0,
+   "travel_kw": 14.0
+  }
+ },
+ "motors": {
+  "Upper": {
+   "lever": "swing",
+   "deg_per_s": 54,
+   "torque_nm": 6000,
+   "flow_m3s": 0.0005
+  },
+  "SwingBracket": {
+   "lever": "aux1",
+   "deg_per_s": 25,
+   "torque_nm": 3500,
+   "flow_m3s": 0.0003
+  }
+ },
+ "cylinders": {
+  "boom_cylinder": {
+   "bore": 0.08,
+   "rod": 0.045,
+   "lever": "boom"
+  },
+  "stick_cylinder": {
+   "bore": 0.07,
+   "rod": 0.04,
+   "lever": "stick"
+  },
+  "bucket_cylinder": {
+   "bore": 0.065,
+   "rod": 0.035,
+   "lever": "bucket"
+  },
+  "blade_cylinder": {
+   "bore": 0.08,
+   "rod": 0.045,
+   "lever": "blade"
+  }
+ },
+ "system_pressure": 24500000,
+ "pump_flow": 0.0015,
+ "seat": {
+  "body": "Upper",
+  "camera": [
+   -0.07,
+   0.202,
+   1.807
+  ],
+  "exit": [
+   0.08,
+   1.352,
+   0.0
+  ],
+  "point": [
+   -0.12,
+   0.202,
+   1.147
+  ]
+ },
+ "lamps": [
+  {
+   "aim": [
+    1.0,
+    0.0,
+    -0.25
+   ],
+   "body": "Upper",
+   "group": null,
+   "kind": "work",
+   "name": "UpperLight1",
+   "point": [
+    0.447,
+    0.487,
+    2.277
+   ]
+  },
+  {
+   "aim": [
+    1.0,
+    0.0,
+    -0.25
+   ],
+   "body": "Upper",
+   "group": null,
+   "kind": "work",
+   "name": "UpperLight2",
+   "point": [
+    0.447,
+    -0.079,
+    2.277
+   ]
+  },
+  {
+   "aim": null,
+   "body": "Upper",
+   "group": null,
+   "kind": "beacon",
+   "name": "UpperBeacon3",
+   "point": [
+    -0.036,
+    0.204,
+    2.396
+   ]
+  }
+ ],
+ "sheet": {
+  "levers": {
+   "blade": {
+    "label": "Dozer blade"
+   },
+   "aux1": {
+    "label": "Boom swing"
+   }
+  }
+ },
+ "estimated": [
+  "bodies",
+  "com",
+  "machine.engine",
+  "motors.Upper",
+  "cylinders",
+  "pump_flow"
+ ]
+}

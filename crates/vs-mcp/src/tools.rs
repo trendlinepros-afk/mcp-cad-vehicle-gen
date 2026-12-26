@@ -84,7 +84,7 @@ pub fn list() -> Vec<Value> {
         tool(
             "get_schema",
             "The format of anything you send, with notes and a worked example: custom_machine (read first), pieces (large ready-made pieces: booms, cabs, bodies, tracks...), details (small ready-made details: bolts, hoses, lights...), part, shape, detail, hinge, game_spec, texture.",
-            json!({ "of": { "type": "string", "enum": SCHEMAS } }),
+            json!({ "of": { "type": "string", "enum": SCHEMAS }, "full": { "type": "boolean" } }),
             &["of"],
         ),
         tool(
@@ -131,12 +131,15 @@ pub fn list() -> Vec<Value> {
         ),
         tool(
             "review_machine",
-            "The review loop; a machine isn't finished without it. Without `faults`: returns the pictures (studio and low sun) with the list of areas to judge and what the last pass found. With `faults`: records this pass's ten worst differences from the real machine. Fix them, then call again; repeat until a pass finds nothing (at least two passes).",
+            "The review loop; a machine isn't finished without it. Without `faults`: returns the pictures (studio and low sun) with the list of areas to judge and what the last pass found. With `faults`: records this pass's ten worst differences from the real machine. Fix them, then call again, saying in `fixed` how each earlier fault was put right; repeat until a pass finds nothing (at least two passes).",
             json!({ "project": p, "faults": { "type": "array", "maxItems": 10, "items": { "type": "object", "properties": {
                 "area": { "type": "string", "enum": ["silhouette", "cab", "front", "wheels_tracks", "arm", "hoses", "handles_steps", "underside", "paint", "wear"] },
                 "part": { "type": "string", "description": "The part's name in the model." },
-                "fault": { "type": "string", "description": "What differs from the real machine and what it should be." } },
-                "required": ["area", "part", "fault"] } } }),
+                "fault": { "type": "string", "description": "What differs from the real machine and what it should be." },
+                "cannot_fix": { "type": "boolean", "description": "Only for a fault the app's tools can't put right; say why in `fault`." } },
+                "required": ["area", "part", "fault"] } },
+                "fixed": { "type": "array", "description": "For each fault of the last pass that this list leaves out: its part and how it was fixed.", "items": { "type": "object", "properties": {
+                    "part": { "type": "string" }, "how": { "type": "string" } }, "required": ["part", "how"] } } }),
             &["project"],
         ),
         tool(
@@ -159,9 +162,11 @@ pub fn list() -> Vec<Value> {
         ),
         tool(
             "render_view",
-            "Render the machine as a PNG to compare with the photos. yaw 0 looks from the front (+X), 90 from the left; pitch is degrees above the horizon. pose sets joints by name (degrees, or metres for track travel). show \"collision\": the game's convex collision shapes as the pack would export them, a colour per body over a ghost of the model (check a bucket's inside is empty, decks and floors flat).",
+            "Render the machine as a picture to compare with the photos. yaw 0 looks from the front (+X), 90 from the left; pitch is degrees above the horizon. pose sets joints by name (degrees, or metres for track travel). For a close-up give look_at (a part's name; the camera turns about its middle, `distance` in metres from it) or target [x,y,z] with distance; eye [x,y,z] looks out from a point (the operator's eyes; yaw_deg 0 = forward). show \"collision\": the game's convex collision shapes as the pack would export them, a colour per body over a ghost of the model (check a bucket's inside is empty, decks and floors flat).",
             json!({ "project": p, "yaw_deg": { "type": "number" }, "pitch_deg": { "type": "number" }, "zoom": { "type": "number" },
                     "width": { "type": "integer" }, "height": { "type": "integer" }, "pose": { "type": "object" },
+                    "look_at": { "type": "string" }, "distance": { "type": "number" },
+                    "target": { "type": "array", "items": { "type": "number" } }, "eye": { "type": "array", "items": { "type": "number" } },
                     "show": { "type": "string", "enum": ["model", "collision"] } }),
             &["project"],
         ),
@@ -393,7 +398,7 @@ impl Server {
                 .map(|v| v.value)
         };
         let known = vs_pack::draft::Known {
-            operating_weight_t: value("operating_weight"),
+            operating_weight_t: value("operating_weight").or_else(|| tonnes_in(&p.meta.name)),
             engine_kw: value("engine_power"),
             fuel_l: value("fuel_tank_capacity"),
             class: format!("{:?}", p.meta.machine_class).to_lowercase(),
@@ -822,6 +827,9 @@ impl Server {
                 }))))
             }
             "set_texture" => {
+                if args.get("texture").is_some() {
+                    return Err("set_texture takes condition, textures and materials directly, not inside `texture`.".into());
+                }
                 let mut p = self.project(args)?;
                 let m = self.machine(&p)?;
                 let (json, _) = self.build(&m)?;
@@ -1197,12 +1205,35 @@ impl Server {
                 if faults.len() > 10 {
                     return Err("At most ten faults a pass: the ten worst.".into());
                 }
-                if faults.is_empty() && r.passes.is_empty() {
+                if faults.iter().all(|f| f.cannot_fix) && r.passes.is_empty() {
                     return Err("A first pass with nothing to fix isn't believed: look again at each area in the list, beside the real machine, and name the worst differences.".into());
+                }
+                // Every fault of the last pass is either named again or
+                // accounted for.
+                let fixed: Vec<String> = args["fixed"]
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .filter(|f| f["how"].as_str().is_some_and(|h| h.trim().len() >= 8))
+                            .filter_map(|f| f["part"].as_str().map(|s| s.trim().to_lowercase()))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let unaccounted: Vec<String> = r
+                    .dropped(&faults)
+                    .into_iter()
+                    .filter(|f| !fixed.contains(&f.part.trim().to_lowercase()))
+                    .map(|f| format!("[{}] {}: {}", f.area, f.part, f.fault))
+                    .collect();
+                if !unaccounted.is_empty() {
+                    return Err(format!(
+                        "The last pass named these and this list leaves them out. Look at each in the new pictures: if it is fixed, add {{part, how}} to `fixed`; if not, list it again; if the tools can't fix it, list it with \"cannot_fix\": true and the reason.\n- {}",
+                        unaccounted.join("\n- ")
+                    ));
                 }
                 if r.passes
                     .last()
-                    .is_some_and(|l| l.version == version && !l.faults.is_empty())
+                    .is_some_and(|l| l.version == version && l.faults.iter().any(|f| !f.cannot_fix))
                 {
                     return Err(format!(
                         "The model hasn't changed since pass {} (still version {}). Fix that pass's faults first, then look at fresh pictures (review_machine without `faults`).",
@@ -1226,7 +1257,7 @@ impl Server {
                 }
                 if r.done(version) {
                     s.push_str("\nThe review is complete. next_step says what remains.");
-                } else if open.is_empty() {
+                } else if open.iter().all(|f| f.cannot_fix) {
                     s.push_str(&format!("\nNothing open, but a machine needs {} passes: look once more (review_machine without `faults`).", crate::review::MIN_PASSES));
                 } else {
                     s.push_str("\nFix them (edit_custom_machine; worst first), then call review_machine again without `faults` for fresh pictures.");
@@ -1244,11 +1275,21 @@ impl Server {
                     "game_spec" => GAME_SPEC_DOC,
                     _ => "",
                 };
-                Ok(text(format!(
-                    "{notes}\n\nEXAMPLE\n{}\n\nSCHEMA\n{}",
-                    serde_json::to_string(&example).unwrap_or_default(),
-                    serde_json::to_string(&schema).unwrap_or_default()
-                )))
+                // The largest schemas run to tens of kilobytes: the notes
+                // and the example are enough to write from.
+                let big = matches!(of, "custom_machine" | "part" | "detail");
+                let full = args.get("full").and_then(Value::as_bool).unwrap_or(false);
+                let example = serde_json::to_string(&example).unwrap_or_default();
+                Ok(text(if big && !full {
+                    format!(
+                        "{notes}\n\nEXAMPLE\n{example}\n\nMore: get_schema of `shape` (every shape type), `hinge`, `pieces` and `details` (ready-made parts in words). The complete JSON schema of `{of}` is long (tens of kB); ask for it with \"full\": true only if a save is refused for its format."
+                    )
+                } else {
+                    format!(
+                        "{notes}\n\nEXAMPLE\n{example}\n\nSCHEMA\n{}",
+                        serde_json::to_string(&schema).unwrap_or_default()
+                    )
+                }))
             }
             "next_step" => {
                 let p = self.project(args)?;
@@ -1614,8 +1655,8 @@ impl Server {
             let open = reviews.open();
             let latest_on_this = reviews.passes.last().is_some_and(|l| l.version == version);
             return done(&if reviews.passes.is_empty() {
-                "the first review pass: review_machine shows the pictures and what to judge. A machine takes about three passes.".to_string()
-            } else if !open.is_empty() && latest_on_this {
+                "first make sure every stage of get_class_guide is in, the last one too (hoses, lights, mirrors, handles, steps, exhaust, beacon). Then the first review pass: review_machine shows the pictures and what to judge. A machine takes about three passes.".to_string()
+            } else if open.iter().any(|f| !f.cannot_fix) && latest_on_this {
                 format!(
                     "fix the {} fault(s) of review pass {} (edit_custom_machine), worst first: {}. Then review_machine again.",
                     open.len(),
@@ -1781,7 +1822,7 @@ impl Server {
             let c = seat.camera.map(|x| x as f32);
             views.push((
                 "operator",
-                json!({ "eye": c, "yaw_deg": 0, "pitch_deg": -10, "fov_deg": 75 }),
+                json!({ "eye": c, "yaw_deg": 0, "pitch_deg": -26, "fov_deg": 88 }),
             ));
         }
         // The busiest hinge: most part origins close by.
@@ -1871,19 +1912,18 @@ impl Server {
         args: &Value,
     ) -> Result<Vec<Value>, String> {
         let (rgba, info) = self.render_rgba(p, w, h, focus, args)?;
-        let mut png = Vec::new();
-        image::write_buffer_with_format(
-            &mut std::io::Cursor::new(&mut png),
-            &rgba,
-            w,
-            h,
-            image::ExtendedColorType::Rgba8,
-            image::ImageFormat::Png,
-        )
-        .map_err(|e| e.to_string())?;
-        let data = base64::engine::general_purpose::STANDARD.encode(&png);
+        // A JPEG: a tenth of the PNG's size in the answer, and an AI sees
+        // the same.
+        let rgb = image::RgbaImage::from_raw(w, h, rgba)
+            .map(|i| image::DynamicImage::ImageRgba8(i).to_rgb8())
+            .ok_or("the picture came out the wrong size")?;
+        let mut jpg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpg, 88)
+            .encode_image(&rgb)
+            .map_err(|e| e.to_string())?;
+        let data = base64::engine::general_purpose::STANDARD.encode(&jpg);
         Ok(vec![
-            json!({ "type": "image", "data": data, "mimeType": "image/png" }),
+            json!({ "type": "image", "data": data, "mimeType": "image/jpeg" }),
             json!({ "type": "text", "text": info }),
         ])
     }
@@ -1969,7 +2009,37 @@ impl Server {
             camera.pitch = -b;
         } else if let Some(target) = v3(&args["target"]) {
             camera.target = target;
-            camera.distance = args["distance"].as_f64().unwrap_or(3.0).max(0.2) as f32;
+            camera.distance = args["distance"].as_f64().unwrap_or(3.0).max(0.2) as f32
+        } else if let Some(part) = args["look_at"].as_str() {
+            // A close-up: the camera turns about the middle of one part.
+            let node = node_of(part).ok_or_else(|| {
+                format!(
+                    "look_at: no part `{part}`. Parts: {}",
+                    scene
+                        .nodes
+                        .iter()
+                        .map(|n| n.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            })?;
+            let mut lo = glam::Vec3::splat(f32::MAX);
+            let mut hi = glam::Vec3::splat(f32::MIN);
+            for s in &scene.nodes[node].surfaces {
+                for q in &s.mesh.positions {
+                    let q = world[node].transform_point3(glam::Vec3::from(*q));
+                    lo = lo.min(q);
+                    hi = hi.max(q);
+                }
+            }
+            if lo.x <= hi.x {
+                camera.target = (lo + hi) * 0.5;
+                let size = (hi - lo).length().max(0.1);
+                camera.distance = args["distance"]
+                    .as_f64()
+                    .map(|d| d.max(0.2) as f32)
+                    .unwrap_or(size * 1.6);
+            }
         }
         // Pins as markers, coloured by status.
         let extent = scene
@@ -2285,7 +2355,7 @@ pub const SCHEMAS: [&str; 9] = [
 ];
 
 /// The large ready-made pieces, in words (filled in from each module).
-pub const PIECES_DOC: &str = "PIECES: large ready-made pieces, used like details: in a part's \"details\": [{\"kind\": K, ...settings, \"position\": [x,y,z], \"rotation_deg\": [rx,ry,rz], \"materials\": {role: material}}]. piece_anchors gives the exact points other parts connect to (pins, lugs, mounts) for the settings you chose.";
+pub const PIECES_DOC: &str = "PIECES: large ready-made pieces, used like details: in a part's \"details\": [{\"kind\": K, ...settings, \"position\": [x,y,z], \"rotation_deg\": [rx,ry,rz], \"materials\": {role: material}}]. piece_anchors gives the exact points other parts connect to (pins, lugs, mounts) for the settings you chose. A role you leave out of `materials` takes the part's material, so map lenses, glass, rubber, keepers and bare steel to their own. Wheels (sprocket, idler, track_roller, tyre) have an inner and an outer face: on the machine's right side (-y) turn them with rotation_deg [0,0,180]. The pieces' defaults fit each other for a 3 to 4 tonne machine; scale the sizes together for another class.";
 
 /// A format's schema (from the types themselves) and an example of it.
 pub fn schema_of(of: &str) -> Result<(Value, Value), String> {
@@ -2338,6 +2408,27 @@ pub fn schema_of(of: &str) -> Result<(Value, Value), String> {
         "texture" => (to(schemars::schema_for!(TextureSet)), texture),
         _ => return Err(format!("of: one of {}", SCHEMAS.join(", "))),
     })
+}
+
+/// A weight in a project's name: "3.5 t", "3.5 tonne", "20t".
+fn tonnes_in(name: &str) -> Option<f64> {
+    let low = name.to_lowercase().replace(',', ".");
+    let words: Vec<&str> = low
+        .split(|c: char| c.is_whitespace() || c == '-' || c == '_')
+        .collect();
+    let unit = |w: &str| matches!(w, "t" | "ton" | "tons" | "tonne" | "tonnes");
+    for (i, w) in words.iter().enumerate() {
+        // "3.5t" in one word, or "3.5" followed by the unit.
+        let digits = w.trim_end_matches(|c: char| c.is_alphabetic());
+        let rest = &w[digits.len()..];
+        if let Ok(v) = digits.parse::<f64>() {
+            let next = words.get(i + 1).copied().unwrap_or("");
+            if (unit(rest) || (rest.is_empty() && unit(next))) && (0.3..=600.0).contains(&v) {
+                return Some(v);
+            }
+        }
+    }
+    None
 }
 
 /// Joints moved together: where an arm reaches the rest of the machine.

@@ -1,0 +1,1359 @@
+{
+ "materials": [
+  {
+   "name": "Paint",
+   "color": [
+    0.28,
+    0.35,
+    0.185
+   ],
+   "finish": "paint",
+   "roughness": 0.3,
+   "metallic": 0.0,
+   "opacity": 1.0,
+   "wear": 0.2
+  },
+  {
+   "name": "Cast",
+   "color": [
+    0.25,
+    0.335,
+    0.155
+   ],
+   "finish": "paint",
+   "roughness": 0.42,
+   "metallic": 0.0,
+   "opacity": 1.0,
+   "wear": 0.2
+  },
+  {
+   "name": "FrameDark",
+   "color": [
+    0.075,
+    0.075,
+    0.08
+   ],
+   "finish": "paint",
+   "roughness": 0.5,
+   "metallic": 0.0,
+   "opacity": 1.0,
+   "wear": 0.5
+  },
+  {
+   "name": "Steel",
+   "color": [
+    0.5,
+    0.5,
+    0.52
+   ],
+   "finish": "bare_steel",
+   "roughness": 0.38,
+   "metallic": 0.9,
+   "opacity": 1.0,
+   "wear": 0.4
+  },
+  {
+   "name": "Black",
+   "color": [
+    0.03,
+    0.03,
+    0.03
+   ],
+   "finish": "paint",
+   "roughness": 0.8,
+   "metallic": 0.0,
+   "opacity": 1.0,
+   "wear": 0.2
+  },
+  {
+   "name": "Silver",
+   "color": [
+    0.72,
+    0.73,
+    0.74
+   ],
+   "finish": "bare_steel",
+   "roughness": 0.35,
+   "metallic": 0.8,
+   "opacity": 1.0,
+   "wear": 0.2
+  },
+  {
+   "name": "Seat",
+   "color": [
+    0.06,
+    0.06,
+    0.065
+   ],
+   "finish": "fabric",
+   "roughness": 0.85,
+   "metallic": 0.0,
+   "opacity": 1.0,
+   "wear": 0.2
+  },
+  {
+   "name": "Plastic",
+   "color": [
+    0.16,
+    0.16,
+    0.17
+   ],
+   "finish": "plastic",
+   "roughness": 0.6,
+   "metallic": 0.0,
+   "opacity": 1.0,
+   "wear": 0.2
+  },
+  {
+   "name": "Rubber",
+   "color": [
+    0.045,
+    0.045,
+    0.045
+   ],
+   "finish": "rubber",
+   "roughness": 0.85,
+   "metallic": 0.0,
+   "opacity": 1.0,
+   "wear": 0.5
+  },
+  {
+   "name": "Roof",
+   "color": [
+    0.86,
+    0.86,
+    0.84
+   ],
+   "finish": "plastic",
+   "roughness": 0.45,
+   "metallic": 0.0,
+   "opacity": 1.0,
+   "wear": 0.2
+  },
+  {
+   "name": "Lens",
+   "color": [
+    0.95,
+    0.95,
+    0.9
+   ],
+   "finish": "glass",
+   "roughness": 0.05,
+   "metallic": 0,
+   "opacity": 0.6,
+   "wear": 0.2
+  },
+  {
+   "name": "Amber",
+   "color": [
+    0.95,
+    0.55,
+    0.05
+   ],
+   "finish": "glass",
+   "roughness": 0.1,
+   "metallic": 0,
+   "opacity": 0.7,
+   "wear": 0.2
+  },
+  {
+   "name": "Chrome",
+   "color": [
+    0.92,
+    0.92,
+    0.92
+   ],
+   "finish": "chrome",
+   "roughness": 0.08,
+   "metallic": 1.0,
+   "opacity": 1.0,
+   "wear": 0.1
+  },
+  {
+   "name": "Grey",
+   "color": [
+    0.17,
+    0.17,
+    0.18
+   ],
+   "finish": "plastic",
+   "roughness": 0.55,
+   "metallic": 0.0,
+   "opacity": 1.0,
+   "wear": 0.2
+  },
+  {
+   "name": "Screen",
+   "color": [
+    0.05,
+    0.12,
+    0.18
+   ],
+   "finish": "glass",
+   "roughness": 0.05,
+   "metallic": 0,
+   "opacity": 1.0,
+   "wear": 0.2
+  },
+  {
+   "name": "Wheel",
+   "color": [
+    0.33,
+    0.33,
+    0.34
+   ],
+   "finish": "bare_steel",
+   "roughness": 0.5,
+   "metallic": 0.7,
+   "opacity": 1.0,
+   "wear": 0.7
+  },
+  {
+   "name": "CastIron",
+   "color": [
+    0.2,
+    0.2,
+    0.205
+   ],
+   "finish": "cast_iron",
+   "roughness": 0.7,
+   "metallic": 0.3,
+   "opacity": 1.0,
+   "wear": 0.5
+  },
+  {
+   "name": "RedLens",
+   "color": [
+    0.75,
+    0.05,
+    0.04
+   ],
+   "finish": "glass",
+   "roughness": 0.1,
+   "metallic": 0,
+   "opacity": 0.85,
+   "wear": 0.1
+  },
+  {
+   "name": "SafetyRed",
+   "color": [
+    0.72,
+    0.06,
+    0.05
+   ],
+   "finish": "plastic",
+   "roughness": 0.45,
+   "metallic": 0.0,
+   "opacity": 1.0,
+   "wear": 0.2
+  },
+  {
+   "name": "Tread",
+   "color": [
+    0.13,
+    0.13,
+    0.135
+   ],
+   "finish": "tread_plate",
+   "roughness": 0.55,
+   "metallic": 0.5,
+   "opacity": 1.0,
+   "wear": 0.5
+  },
+  {
+   "name": "PodGrey",
+   "color": [
+    0.105,
+    0.105,
+    0.11
+   ],
+   "finish": "plastic",
+   "roughness": 0.6,
+   "metallic": 0.0,
+   "opacity": 1.0,
+   "wear": 0.2
+  },
+  {
+   "name": "Tooth",
+   "color": [
+    0.4,
+    0.4,
+    0.41
+   ],
+   "finish": "bare_steel",
+   "roughness": 0.3,
+   "metallic": 1.0,
+   "opacity": 1.0,
+   "wear": 0.6
+  }
+ ],
+ "parts": [
+  {
+   "name": "undercarriage",
+   "material": "FrameDark",
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "details": [
+    {
+     "kind": "carbody",
+     "gauge": 1.25,
+     "materials": {
+      "ring": "Steel",
+      "metal": "Steel"
+     }
+    },
+    {
+     "kind": "track_frame",
+     "length": 1.62,
+     "sprocket_diameter": 0.401,
+     "idler_diameter": 0.33,
+     "roller_diameter": 0.11,
+     "rollers": 4,
+     "carriers": 1,
+     "carrier_diameter": 0.07,
+     "shoe_pitch": 0.09,
+     "shoe_height": 0.032,
+     "materials": {
+      "metal": "Steel",
+      "housing": "CastIron"
+     },
+     "side": "left",
+     "position": [
+      0,
+      0.625,
+      0
+     ]
+    },
+    {
+     "kind": "track_frame",
+     "length": 1.62,
+     "sprocket_diameter": 0.401,
+     "idler_diameter": 0.33,
+     "roller_diameter": 0.11,
+     "rollers": 4,
+     "carriers": 1,
+     "carrier_diameter": 0.07,
+     "shoe_pitch": 0.09,
+     "shoe_height": 0.032,
+     "materials": {
+      "metal": "Steel",
+      "housing": "CastIron"
+     },
+     "side": "right",
+     "position": [
+      0,
+      -0.625,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "sprocket_l",
+   "parent": "undercarriage",
+   "material": "Wheel",
+   "position": [
+    -0.81,
+    0.625,
+    0.2325
+   ],
+   "spins_with": {
+    "track": "track_l",
+    "radius": 0.2005
+   },
+   "details": [
+    {
+     "kind": "sprocket",
+     "diameter": 0.401,
+     "teeth": 14,
+     "width": 0.04,
+     "hub_width": 0.1,
+     "tooth_height": 0.004,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation_deg": [
+      0,
+      0,
+      0
+     ],
+     "materials": {
+      "metal": "Steel"
+     }
+    }
+   ]
+  },
+  {
+   "name": "idler_l",
+   "parent": "undercarriage",
+   "material": "Wheel",
+   "position": [
+    0.81,
+    0.625,
+    0.2204
+   ],
+   "spins_with": {
+    "track": "track_l",
+    "radius": 0.1884
+   },
+   "details": [
+    {
+     "kind": "idler",
+     "diameter": 0.33,
+     "width": 0.18,
+     "holes": 6,
+     "groove": 0.108,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation_deg": [
+      0,
+      0,
+      0
+     ],
+     "materials": {
+      "metal": "Steel"
+     }
+    }
+   ]
+  },
+  {
+   "name": "roller_l1",
+   "parent": "undercarriage",
+   "material": "Wheel",
+   "position": [
+    -0.511,
+    0.625,
+    0.1104
+   ],
+   "spins_with": {
+    "track": "track_l",
+    "radius": 0.0784
+   },
+   "details": [
+    {
+     "kind": "track_roller",
+     "diameter": 0.11,
+     "width": 0.2,
+     "groove": 0.108,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation_deg": [
+      0,
+      0,
+      0
+     ],
+     "materials": {
+      "metal": "Steel"
+     }
+    }
+   ]
+  },
+  {
+   "name": "roller_l2",
+   "parent": "undercarriage",
+   "material": "Wheel",
+   "position": [
+    -0.153,
+    0.625,
+    0.1104
+   ],
+   "spins_with": {
+    "track": "track_l",
+    "radius": 0.0784
+   },
+   "details": [
+    {
+     "kind": "track_roller",
+     "diameter": 0.11,
+     "width": 0.2,
+     "groove": 0.108,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation_deg": [
+      0,
+      0,
+      0
+     ],
+     "materials": {
+      "metal": "Steel"
+     }
+    }
+   ]
+  },
+  {
+   "name": "roller_l3",
+   "parent": "undercarriage",
+   "material": "Wheel",
+   "position": [
+    0.2051,
+    0.625,
+    0.1104
+   ],
+   "spins_with": {
+    "track": "track_l",
+    "radius": 0.0784
+   },
+   "details": [
+    {
+     "kind": "track_roller",
+     "diameter": 0.11,
+     "width": 0.2,
+     "groove": 0.108,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation_deg": [
+      0,
+      0,
+      0
+     ],
+     "materials": {
+      "metal": "Steel"
+     }
+    }
+   ]
+  },
+  {
+   "name": "roller_l4",
+   "parent": "undercarriage",
+   "material": "Wheel",
+   "position": [
+    0.5631,
+    0.625,
+    0.1104
+   ],
+   "spins_with": {
+    "track": "track_l",
+    "radius": 0.0784
+   },
+   "details": [
+    {
+     "kind": "track_roller",
+     "diameter": 0.11,
+     "width": 0.2,
+     "groove": 0.108,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation_deg": [
+      0,
+      0,
+      0
+     ],
+     "materials": {
+      "metal": "Steel"
+     }
+    }
+   ]
+  },
+  {
+   "name": "carrier_l",
+   "parent": "undercarriage",
+   "material": "Wheel",
+   "position": [
+    0.0,
+    0.625,
+    0.3625
+   ],
+   "spins_with": {
+    "track": "track_l",
+    "radius": 0.05840000000000001
+   },
+   "details": [
+    {
+     "kind": "track_roller",
+     "diameter": 0.07,
+     "width": 0.16,
+     "groove": 0.108,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation_deg": [
+      0,
+      0,
+      0
+     ],
+     "materials": {
+      "metal": "Steel"
+     }
+    }
+   ]
+  },
+  {
+   "name": "sprocket_r",
+   "parent": "undercarriage",
+   "material": "Wheel",
+   "position": [
+    -0.81,
+    -0.625,
+    0.2325
+   ],
+   "spins_with": {
+    "track": "track_r",
+    "radius": 0.2005
+   },
+   "details": [
+    {
+     "kind": "sprocket",
+     "diameter": 0.401,
+     "teeth": 14,
+     "width": 0.04,
+     "hub_width": 0.1,
+     "tooth_height": 0.004,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation_deg": [
+      0,
+      0,
+      180
+     ],
+     "materials": {
+      "metal": "Steel"
+     }
+    }
+   ]
+  },
+  {
+   "name": "idler_r",
+   "parent": "undercarriage",
+   "material": "Wheel",
+   "position": [
+    0.81,
+    -0.625,
+    0.2204
+   ],
+   "spins_with": {
+    "track": "track_r",
+    "radius": 0.1884
+   },
+   "details": [
+    {
+     "kind": "idler",
+     "diameter": 0.33,
+     "width": 0.18,
+     "holes": 6,
+     "groove": 0.108,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation_deg": [
+      0,
+      0,
+      180
+     ],
+     "materials": {
+      "metal": "Steel"
+     }
+    }
+   ]
+  },
+  {
+   "name": "roller_r1",
+   "parent": "undercarriage",
+   "material": "Wheel",
+   "position": [
+    -0.511,
+    -0.625,
+    0.1104
+   ],
+   "spins_with": {
+    "track": "track_r",
+    "radius": 0.0784
+   },
+   "details": [
+    {
+     "kind": "track_roller",
+     "diameter": 0.11,
+     "width": 0.2,
+     "groove": 0.108,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation_deg": [
+      0,
+      0,
+      180
+     ],
+     "materials": {
+      "metal": "Steel"
+     }
+    }
+   ]
+  },
+  {
+   "name": "roller_r2",
+   "parent": "undercarriage",
+   "material": "Wheel",
+   "position": [
+    -0.153,
+    -0.625,
+    0.1104
+   ],
+   "spins_with": {
+    "track": "track_r",
+    "radius": 0.0784
+   },
+   "details": [
+    {
+     "kind": "track_roller",
+     "diameter": 0.11,
+     "width": 0.2,
+     "groove": 0.108,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation_deg": [
+      0,
+      0,
+      180
+     ],
+     "materials": {
+      "metal": "Steel"
+     }
+    }
+   ]
+  },
+  {
+   "name": "roller_r3",
+   "parent": "undercarriage",
+   "material": "Wheel",
+   "position": [
+    0.2051,
+    -0.625,
+    0.1104
+   ],
+   "spins_with": {
+    "track": "track_r",
+    "radius": 0.0784
+   },
+   "details": [
+    {
+     "kind": "track_roller",
+     "diameter": 0.11,
+     "width": 0.2,
+     "groove": 0.108,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation_deg": [
+      0,
+      0,
+      180
+     ],
+     "materials": {
+      "metal": "Steel"
+     }
+    }
+   ]
+  },
+  {
+   "name": "roller_r4",
+   "parent": "undercarriage",
+   "material": "Wheel",
+   "position": [
+    0.5631,
+    -0.625,
+    0.1104
+   ],
+   "spins_with": {
+    "track": "track_r",
+    "radius": 0.0784
+   },
+   "details": [
+    {
+     "kind": "track_roller",
+     "diameter": 0.11,
+     "width": 0.2,
+     "groove": 0.108,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation_deg": [
+      0,
+      0,
+      180
+     ],
+     "materials": {
+      "metal": "Steel"
+     }
+    }
+   ]
+  },
+  {
+   "name": "carrier_r",
+   "parent": "undercarriage",
+   "material": "Wheel",
+   "position": [
+    0.0,
+    -0.625,
+    0.3625
+   ],
+   "spins_with": {
+    "track": "track_r",
+    "radius": 0.05840000000000001
+   },
+   "details": [
+    {
+     "kind": "track_roller",
+     "diameter": 0.07,
+     "width": 0.16,
+     "groove": 0.108,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation_deg": [
+      0,
+      0,
+      180
+     ],
+     "materials": {
+      "metal": "Steel"
+     }
+    }
+   ]
+  },
+  {
+   "name": "blade",
+   "parent": "undercarriage",
+   "material": "Paint",
+   "position": [
+    0.52,
+    0.0,
+    0.21
+   ],
+   "hinge": {
+    "axis": "y",
+    "min_deg": -22,
+    "max_deg": 18,
+    "default_deg": 0
+   },
+   "details": [
+    {
+     "kind": "dozer_blade",
+     "width": 1.55,
+     "height": 0.34,
+     "arm_spacing": 0.4,
+     "reach": 0.74,
+     "cylinder_radius": 0.036,
+     "materials": {
+      "edge": "Silver",
+      "bolt": "FrameDark",
+      "pin": "Steel",
+      "keeper": "Black"
+     }
+    }
+   ]
+  },
+  {
+   "name": "upper",
+   "parent": "undercarriage",
+   "material": "Paint",
+   "position": [
+    0.0,
+    0.0,
+    0.5
+   ],
+   "hinge": {
+    "axis": "z",
+    "min_deg": -180,
+    "max_deg": 180,
+    "default_deg": 0
+   },
+   "details": [
+    {
+     "kind": "house_shell",
+     "width": 1.5,
+     "materials": {
+      "paint": "Paint",
+      "counterweight": "Cast",
+      "grille": "Silver",
+      "dark": "Black",
+      "floor": "Tread",
+      "lens": "RedLens",
+      "gap": "FrameDark",
+      "trim": "Plastic",
+      "metal": "FrameDark"
+     }
+    },
+    {
+     "kind": "canopy",
+     "width": 0.942,
+     "rear_width": 0.511,
+     "depth": 1.085,
+     "rear_rise": 0.5415,
+     "height": 1.62,
+     "position": [
+      0.04249999999999998,
+      0.20400000000000001,
+      0.276
+     ],
+     "materials": {
+      "tube": "FrameDark",
+      "roof": "Roof",
+      "foot": "FrameDark",
+      "bolt": "Steel",
+      "lens": "Lens",
+      "glass": "Chrome"
+     }
+    },
+    {
+     "kind": "operator_station",
+     "floor_drop": 0.2512,
+     "mat": [
+      0.42,
+      0.56
+     ],
+     "lever_reach": 0.53,
+     "position": [
+      -0.12,
+      0.202,
+      0.5272
+     ],
+     "materials": {
+      "cushion": "Seat",
+      "frame": "FrameDark",
+      "console": "PodGrey",
+      "safety": "SafetyRed",
+      "grip": "Black",
+      "boot": "Rubber",
+      "lever": "Steel",
+      "rubber": "Rubber",
+      "metal": "Steel",
+      "screen": "Screen",
+      "mat": "Rubber"
+     }
+    },
+    {
+     "kind": "beacon",
+     "position": [
+      -0.0365,
+      0.204,
+      1.896
+     ],
+     "rotation_deg": [
+      0,
+      0,
+      0
+     ],
+     "materials": {
+      "base": "FrameDark",
+      "dome": "Amber"
+     },
+     "diameter": 0.1,
+     "height": 0.11
+    },
+    {
+     "kind": "grab_rail",
+     "position": [
+      0.12,
+      -0.55,
+      0.7275
+     ],
+     "rotation_deg": [
+      0,
+      0,
+      0
+     ],
+     "materials": {
+      "rail": "FrameDark",
+      "foot": "FrameDark"
+     },
+     "points": [
+      [
+       0,
+       0.1,
+       0
+      ],
+      [
+       0.3,
+       0.1,
+       0
+      ]
+     ],
+     "height": 0.12,
+     "diameter": 0.025
+    },
+    {
+     "kind": "exhaust",
+     "position": [
+      -0.595,
+      -0.315,
+      0.8038
+     ],
+     "rotation_deg": [
+      0,
+      0,
+      0
+     ],
+     "materials": {
+      "pipe": "Chrome",
+      "bracket": "FrameDark",
+      "cap": "FrameDark"
+     },
+     "diameter": 0.05,
+     "height": 0.22,
+     "tip": "straight"
+    }
+   ]
+  },
+  {
+   "name": "swing_bracket",
+   "parent": "upper",
+   "material": "Cast",
+   "position": [
+    0.72,
+    0.0,
+    0.145
+   ],
+   "hinge": {
+    "axis": "z",
+    "min_deg": -50,
+    "max_deg": 70,
+    "default_deg": 0
+   },
+   "details": [
+    {
+     "kind": "swing_bracket",
+     "cylinder_radius": 0.0432,
+     "materials": {
+      "pin": "Steel",
+      "fitting": "Steel",
+      "keeper": "Black"
+     }
+    }
+   ]
+  },
+  {
+   "name": "boom",
+   "parent": "swing_bracket",
+   "material": "Paint",
+   "position": [
+    0.2,
+    0.0,
+    0.27
+   ],
+   "hinge": {
+    "axis": "y",
+    "min_deg": -62,
+    "max_deg": 20,
+    "default_deg": -38
+   },
+   "details": [
+    {
+     "kind": "boom",
+     "length": 2.4,
+     "rise": 0.5,
+     "cylinder_radius": 0.0432,
+     "stick_cylinder_radius": 0.038,
+     "hoses": true,
+     "materials": {
+      "pin": "Steel",
+      "fitting": "Steel",
+      "keeper": "Black",
+      "hose": "Rubber",
+      "clamp": "Black"
+     }
+    }
+   ]
+  },
+  {
+   "name": "stick",
+   "parent": "boom",
+   "material": "Paint",
+   "position": [
+    2.4,
+    0.0,
+    0.0
+   ],
+   "hinge": {
+    "axis": "y",
+    "min_deg": 35,
+    "max_deg": 150,
+    "default_deg": 100
+   },
+   "details": [
+    {
+     "kind": "stick",
+     "length": 1.4,
+     "stick_cylinder_radius": 0.038,
+     "bucket_cylinder_radius": 0.034,
+     "hoses": true,
+     "materials": {
+      "pin": "Steel",
+      "fitting": "Steel",
+      "keeper": "Black",
+      "hose": "Rubber",
+      "clamp": "Black",
+      "tube": "Silver"
+     }
+    }
+   ]
+  },
+  {
+   "name": "bucket",
+   "parent": "stick",
+   "material": "Paint",
+   "position": [
+    1.4,
+    0.0,
+    0.0
+   ],
+   "hinge": {
+    "axis": "y",
+    "min_deg": -30,
+    "max_deg": 115,
+    "default_deg": 35
+   },
+   "details": [
+    {
+     "kind": "bucket",
+     "width": 0.5,
+     "tip_radius": 0.62,
+     "materials": {
+      "pin": "Steel",
+      "edge": "Tooth",
+      "teeth": "Tooth",
+      "bolt": "FrameDark",
+      "keeper": "Black"
+     }
+    }
+   ]
+  },
+  {
+   "name": "side_links",
+   "parent": "stick",
+   "material": "Paint",
+   "position": [
+    1.239,
+    0.0,
+    0.042
+   ],
+   "follow": {
+    "kind": "reach",
+    "target": "bucket",
+    "point": [
+     -0.0186,
+     0.0,
+     0.1851
+    ],
+    "length": 0.25,
+    "reach": 0.27,
+    "flip": true
+   },
+   "details": [
+    {
+     "kind": "bucket_link",
+     "part": "side_links",
+     "length": 0.25,
+     "width": 0.164,
+     "cylinder_radius": 0.034,
+     "pin_diameter": 0.042,
+     "materials": {
+      "pin": "Steel",
+      "keeper": "Black"
+     }
+    }
+   ]
+  },
+  {
+   "name": "h_link",
+   "parent": "bucket",
+   "material": "Paint",
+   "position": [
+    -0.0186,
+    0.0,
+    0.1851
+   ],
+   "follow": {
+    "kind": "aim",
+    "target": "side_links",
+    "point": [
+     0.25,
+     0,
+     0
+    ]
+   },
+   "contacts": [
+    {
+     "with": "side_links",
+     "kind": "pin",
+     "point": [
+      0.27,
+      0,
+      0
+     ],
+     "radius": 0.07
+    }
+   ],
+   "details": [
+    {
+     "kind": "bucket_link",
+     "part": "h_link",
+     "length": 0.27,
+     "width": 0.16,
+     "cylinder_radius": 0.034,
+     "pin_diameter": 0.042,
+     "materials": {
+      "pin": "Steel",
+      "keeper": "Black"
+     }
+    }
+   ]
+  }
+ ],
+ "tracks": [
+  {
+   "name": "track_l",
+   "parent": "undercarriage",
+   "rear": [
+    -0.81,
+    0.2325
+   ],
+   "front": [
+    0.81,
+    0.2204
+   ],
+   "rear_radius": 0.2005,
+   "front_radius": 0.1884,
+   "y": 0.625,
+   "shoe_width": 0.3,
+   "shoe_pitch": 0.09,
+   "grouser_height": 0.032,
+   "style": "rubber",
+   "material": "Rubber"
+  },
+  {
+   "name": "track_r",
+   "parent": "undercarriage",
+   "rear": [
+    -0.81,
+    0.2325
+   ],
+   "front": [
+    0.81,
+    0.2204
+   ],
+   "rear_radius": 0.2005,
+   "front_radius": 0.1884,
+   "y": -0.625,
+   "shoe_width": 0.3,
+   "shoe_pitch": 0.09,
+   "grouser_height": 0.032,
+   "style": "rubber",
+   "material": "Rubber"
+  }
+ ],
+ "cylinders": [
+  {
+   "name": "blade_cylinder",
+   "from": "undercarriage",
+   "from_point": [
+    0.43,
+    0.0,
+    0.4
+   ],
+   "to": "blade",
+   "to_point": [
+    0.5688,
+    0.0,
+    0.0992
+   ],
+   "radius": 0.036,
+   "barrel_material": "Paint",
+   "rod_material": "Chrome",
+   "fitting_material": "Steel"
+  },
+  {
+   "name": "boom_cylinder",
+   "from": "swing_bracket",
+   "from_point": [
+    0.3,
+    0.0,
+    -0.03
+   ],
+   "to": "boom",
+   "to_point": [
+    0.9113,
+    0.0,
+    0.1587
+   ],
+   "radius": 0.0432,
+   "barrel_material": "Paint",
+   "rod_material": "Chrome",
+   "fitting_material": "Steel"
+  },
+  {
+   "name": "stick_cylinder",
+   "from": "boom",
+   "from_point": [
+    1.2309,
+    0.0,
+    0.6528
+   ],
+   "to": "stick",
+   "to_point": [
+    -0.28,
+    0.0,
+    0.112
+   ],
+   "radius": 0.038,
+   "barrel_material": "Paint",
+   "rod_material": "Chrome",
+   "fitting_material": "Steel"
+  },
+  {
+   "name": "bucket_cylinder",
+   "from": "stick",
+   "from_point": [
+    0.28,
+    0.0,
+    0.238
+   ],
+   "to": "side_links",
+   "to_point": [
+    0.25,
+    0,
+    0
+   ],
+   "radius": 0.034,
+   "barrel_material": "Paint",
+   "rod_material": "Chrome",
+   "fitting_material": "Steel"
+  }
+ ]
+}

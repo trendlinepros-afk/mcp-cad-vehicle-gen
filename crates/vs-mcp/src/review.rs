@@ -34,6 +34,11 @@ pub struct Fault {
     pub part: String,
     /// What is different from the real machine, and what it should be.
     pub fault: String,
+    /// True for a fault the app's tools can't put right (say why in
+    /// `fault`): it stays on the list and in the export report, but no
+    /// longer holds the machine back.
+    #[serde(default)]
+    pub cannot_fix: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -71,7 +76,16 @@ impl Reviews {
             && self
                 .passes
                 .last()
-                .is_some_and(|p| p.faults.is_empty() && p.version == version)
+                .is_some_and(|p| p.faults.iter().all(|f| f.cannot_fix) && p.version == version)
+    }
+
+    /// Faults of the last pass that this list doesn't name again: each
+    /// needs a word on how it was fixed.
+    pub fn dropped(&self, faults: &[Fault]) -> Vec<&Fault> {
+        self.open()
+            .iter()
+            .filter(|f| !f.cannot_fix && !faults.iter().any(|g| key(g) == key(f)))
+            .collect()
     }
 
     /// Record a pass. Returns the faults that were named in an earlier
@@ -171,6 +185,7 @@ mod tests {
             area: area.into(),
             part: part.into(),
             fault: "x".into(),
+            cannot_fix: false,
         }
     }
 

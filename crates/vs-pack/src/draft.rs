@@ -355,7 +355,7 @@ pub fn draft(
                 Motor {
                     lever: "aux1".into(),
                     deg_per_s: 25.0,
-                    torque_nm: (sum.max(500.0) * scale * 1.5)
+                    torque_nm: (total.max(500.0) * scale * 1.0)
                         .clamp(300.0, 500_000.0)
                         .round(),
                     flow_m3s: 0.0003,
@@ -391,10 +391,11 @@ pub fn draft(
         est.push(format!("cylinders.{}.lever", c.name));
     }
     // Hydraulics, sized by weight.
-    let kg = sum.max(500.0) * scale;
+    let kg = total.max(500.0) * scale;
     if !m.cylinders.is_empty() || swing_body.is_some() {
         spec.system_pressure = Some(25_000_000.0);
-        spec.pump_flow = Some(round((0.0003 + kg / 1000.0 * 0.0001) as f32).max(0.0005));
+        // About 25 L/min for each tonne (a 3.5 t excavator pumps about 90).
+        spec.pump_flow = Some(((0.0003 + kg / 1000.0 * 0.00035) * 1e5).round() / 1e5);
         est.extend(["system_pressure".into(), "pump_flow".into()]);
     }
     if let Some(b) = swing_body {
@@ -403,11 +404,30 @@ pub fn draft(
             Motor {
                 lever: "swing".into(),
                 deg_per_s: 50.0,
-                torque_nm: (kg * 4.0).clamp(500.0, 2_000_000.0).round(),
+                torque_nm: (kg * 1.8).clamp(500.0, 2_000_000.0).round(),
                 flow_m3s: 0.0005,
             },
         );
         est.push(format!("motors.{b}"));
+    }
+    // A tracked machine's engine and travel, by weight where nothing is
+    // known: about 5.3 kW a tonne, two travel speeds, pull near its weight.
+    if kind == Kind::Tracked && known.engine_kw.is_none() {
+        let t = kg / 1000.0;
+        let kw = (t * 5.3).max(8.0);
+        let small = t < 8.0;
+        spec.machine.insert(
+            "engine".into(),
+            json!({
+                "power": (kw * 1000.0).round(),
+                "governed_rpm": if small { 2400.0 } else { 2000.0 },
+                "idle_rpm": if small { 1100.0 } else { 900.0 },
+                "travel_kmh": if small { [2.6, 4.6] } else { [3.2, 5.5] },
+                "tractive_kn": (t * 8.5 * 10.0).round() / 10.0,
+                "travel_kw": (kw * 0.75 * 10.0).round() / 10.0,
+            }),
+        );
+        est.push("machine.engine".into());
     }
     // Spec numbers known from the research.
     if let Some(kw) = known.engine_kw {

@@ -2,7 +2,7 @@
 //! `cargo run --release -p vs-mcp --example shot -- machine.json out_prefix '[{"yaw_deg":35,"pitch_deg":18}, ...]'`.
 //! Each view is the arguments of `render_view` (yaw_deg, pitch_deg, zoom,
 //! target, distance, eye, fov_deg, pose, width, height). Prints the rule
-//! report from saving the machine; writes out_prefix_<n>.png.
+//! report from saving the machine; writes out_prefix_<n>.jpg.
 use base64::Engine;
 use serde_json::{json, Value};
 
@@ -72,7 +72,7 @@ fn main() {
             let (_, r) = call(&mut s, "render_view", args);
             match r["content"][0]["data"].as_str() {
                 Some(d) => std::fs::write(
-                    format!("{}_{i}.png", a[1]),
+                    format!("{}_{i}.jpg", a[1]),
                     base64::engine::general_purpose::STANDARD.decode(d).unwrap(),
                 )
                 .unwrap(),
