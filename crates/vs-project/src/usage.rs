@@ -44,6 +44,39 @@ pub struct Summary {
     pub by_source: BTreeMap<String, f64>,
 }
 
+/// Spending limits the user set for this project (its own file, so writing
+/// it never races with the spend log).
+pub const LIMITS_FILE: &str = "spending.json";
+
+/// Default limit for one chat message, USD at list prices.
+pub const DEFAULT_CHAT_LIMIT_USD: f64 = 3.0;
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct Limits {
+    #[serde(default)]
+    chat_usd: Option<f64>,
+}
+
+/// The most Claude may spend answering one message in the app's chat (USD).
+pub fn chat_limit(project: &Path) -> f64 {
+    read_json::<Limits>(&project.join(LIMITS_FILE))
+        .ok()
+        .and_then(|l| l.chat_usd)
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .unwrap_or(DEFAULT_CHAT_LIMIT_USD)
+}
+
+pub fn set_chat_limit(project: &Path, usd: f64) -> std::result::Result<f64, String> {
+    if !(usd.is_finite() && usd > 0.0) {
+        return Err("the chat limit must be a positive amount".into());
+    }
+    let limits = Limits {
+        chat_usd: Some(usd),
+    };
+    write_json(&project.join(LIMITS_FILE), &limits).map_err(|e| e.to_string())?;
+    Ok(usd)
+}
+
 pub fn load(project: &Path) -> Usage {
     read_json(&project.join(USAGE_FILE)).unwrap_or_default()
 }
@@ -71,6 +104,22 @@ pub fn summary(project: &Path) -> Summary {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chat_limit_is_kept_and_checked() {
+        let dir = std::env::temp_dir().join(format!("vs-limit-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(chat_limit(&dir), DEFAULT_CHAT_LIMIT_USD);
+        assert_eq!(set_chat_limit(&dir, 0.5), Ok(0.5));
+        assert_eq!(chat_limit(&dir), 0.5);
+        for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            assert!(set_chat_limit(&dir, bad).is_err());
+        }
+        assert_eq!(chat_limit(&dir), 0.5);
+        std::fs::write(dir.join(LIMITS_FILE), r#"{"chat_usd":-4}"#).unwrap();
+        assert_eq!(chat_limit(&dir), DEFAULT_CHAT_LIMIT_USD);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn sums_entries_by_source() {
