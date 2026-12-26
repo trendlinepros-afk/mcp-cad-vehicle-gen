@@ -12,9 +12,9 @@ use crate::generators::Out;
 use crate::kit::*;
 use crate::pieces_haul::o_block;
 
-pub const DOC: &str = r#"- wash_frame: skid frame of a small trommel wash plant, origin on the ground, water and stones run toward +X: runners with towing tubes, legs, two tilted rails with four support rollers and a thrust roller for the drum, friction drive (gear motor), catch pan under the drum with a spout to the sluice, chute that throws the washed stones out to the right, spray pipe through the drum on two arches, walkway with ladder on the left, control box. drum [diameter, length] ([0.9, 2.4]), axis [x, z] ([0, 2.2] the drum's middle), tilt_deg (5 down to +X), rings (1.05 = support rings' distance from the drum's middle), width (1.9 over the runners' middles), rear (-3.2), front (2.4), walkway (true), chute (true). Anchors: trommel (its middle), hopper (chute lip inside the drum), sluice (under the spout), pump (deck under the hopper), spray_in, box.
+pub const DOC: &str = r#"- wash_frame: skid frame of a small trommel wash plant, origin on the ground, water and stones run toward +X: runners with towing tubes, legs, two tilted rails with four support rollers and a thrust roller for the drum, friction drive (gear motor), catch pan under the drum with a spout to the sluice, chute that throws the washed stones out to the right, spray pipe through the drum on two arches, walkway with ladder on the left, control box. drum [diameter, length] ([0.9, 2.4]), axis [x, z] ([0, 2.2] the drum's middle), tilt_deg (5 down to +X), rings (1.05 = support rings' distance from the drum's middle), width (1.9 over the runners' middles), rear (-3.2), front (2.4), walkway (true), chute (true), axle [x, tyre diameter] ([0, 0] none; e.g. [-0.53, 0.72] makes it towable: a road axle on the runners between the first two legs, hubs for your own tyre details, A-frame drawbar at the hopper's end for a trailer_coupler). Roles paint, dark, metal, cast, rubber, tread, red, lens, worn (insides of pan and chute: bare steel). Anchors: hub_l/r, tongue (faces -X), trommel (its middle), hopper (chute lip inside the drum), sluice (under the spout), pump (deck under the hopper), spray_in, box.
 - wash_hopper: origin = its chute's lip (put it at the frame's hopper anchor): plate funnel with stiffeners, grizzly bars on top, spray pipes, four legs down to the frame. mouth [long x, wide y] ([1.45, 1.9]), rise (1.2 lip to rim), lip [width, height] ([0.4, 0.22]), leg (1.88 = lip above the runners' top), leg_y (0.95), bars (9), grizzly_tilt_deg (12). Anchors: spray_in, rim.
-- trommel: the drum, origin = its middle, axis +X; its own part that spins: rolled shell with lifters, punched screen (real holes), two support rings. diameter (0.9), length (2.4), rings (1.05), screen [x, x] ([-0.4, 0.98]), hole (0.045), pitch (0.078), mouth (0.68 opening at the feed end), lifters (4). Roles paint, metal (rings), screen.
+- trommel: the drum, origin = its middle, axis +X; its own part that spins: rolled shell with lifters, punched screen (real holes), two support rings. diameter (0.9), length (2.4), rings (1.05), screen [x, x] ([-0.4, 0.82]; keep it over the frame's catch pan, which ends 0.2 before the rings), hole (0.045), pitch (0.078), mouth (0.68 opening at the feed end), lifters (4). Roles paint, metal (rings), screen.
 - sluice: origin = the floor's middle at its head, runs toward +X falling by slope_deg (7): trough with folded flanges, punched plate at the head, matting, angle riffles, cross ties, two pairs of screw legs. length (3), width (0.9), depth (0.25), riffles (18), head_z (0.75 above the ground). Roles paint, metal, mat, dark. Anchors: tail.
 - water_pump: origin = middle of its base on the deck, shaft along X: finned electric motor, coupling guard, spiral casing with flanges, base frame. size (1 = 0.95 m long). Roles paint, cast, metal, dark, red. Anchors: suction (faces -X), out_l and out_r (the valved header on its outlet, hoses leave upward).
 Joining them: root = wash_frame with wash_hopper, sluice, water_pump as further details at its anchors and `hose` details for the water lines; trommel on hinge axis [0.99619, 0, -0.08716] (tilt 5), 0..360, detail rotation_deg [0, 5, 0], contact `meshes` with the frame (it rolls on the rollers)."#;
@@ -128,6 +128,7 @@ pub struct WashFrame {
     pub front: f64,
     pub walkway: bool,
     pub chute: bool,
+    pub axle: [f64; 2],
 }
 
 impl Default for WashFrame {
@@ -142,12 +143,13 @@ impl Default for WashFrame {
             front: 2.4,
             walkway: true,
             chute: true,
+            axle: [0.0, 0.0],
         }
     }
 }
 
 pub const WASH_FRAME_ROLES: &[&str] = &[
-    "paint", "dark", "metal", "cast", "rubber", "tread", "red", "lens",
+    "paint", "dark", "metal", "cast", "rubber", "tread", "red", "lens", "worn",
 ];
 
 /// The drum's own frame: along it, across, square off it.
@@ -177,6 +179,10 @@ impl WashFrame {
         )?;
         let r = 0.5 * self.drum[0];
         within("width", self.width, self.drum[0] + 0.7, 3.4)?;
+        if self.axle[1] > 0.0 {
+            within("axle tyre diameter", self.axle[1], 0.55, 1.1)?;
+            within("axle x", self.axle[0], self.rear + 1.6, self.front - 0.6)?;
+        }
         within("axis z", self.axis[1], 2.6 * r + 0.95, 5.0)?;
         within(
             "rear",
@@ -207,12 +213,21 @@ impl WashFrame {
         0.5 * self.drum[0] as f32 + 0.75
     }
 
+    /// Hub faces' distance from the middle.
+    fn hub(&self) -> f32 {
+        0.5 * self.width as f32 + 0.25
+    }
+
     pub fn anchors(&self) -> Vec<(&'static str, [f64; 3])> {
+        let (ax, ar) = (self.axle[0] as f32, 0.5 * self.axle[1] as f32);
         let t = self.tilt();
         let l = 0.5 * self.drum[1] as f32;
         let r = 0.5 * self.drum[0] as f32;
         let spout = t.at(l + 0.16, 0.0, -self.sump());
         named(vec![
+            ("hub_l", v3(ax, self.hub(), ar)),
+            ("hub_r", v3(ax, -self.hub(), ar)),
+            ("tongue", v3(self.rear as f32 - 1.05, 0.0, 0.43)),
             ("trommel", t.c),
             ("hopper", t.at(-l + 0.09, 0.0, -0.49 * r)),
             ("sluice", v3(spout.x - 0.12, 0.0, spout.z - 0.14)),
@@ -226,7 +241,7 @@ impl WashFrame {
                 v3(
                     self.axis[0] as f32 - 0.35 * l,
                     -0.5 * self.width as f32,
-                    1.0,
+                    1.16,
                 ),
             ),
         ])
@@ -316,6 +331,75 @@ pub(crate) fn wash_frame(f: &WashFrame, o: &mut Out) {
         );
     }
     o_block(o, "tread", (dx0, dx1), (-w + 0.08, w - 0.08), (0.194, DECK));
+    // ---- road axle on pedestals over the runners, A-frame to the coupler
+    if f.axle[1] > 0.0 {
+        let (ax, ar) = (f.axle[0] as f32, 0.5 * f.axle[1] as f32);
+        let hub = f.hub();
+        beam(
+            o,
+            "dark",
+            v3(ax, -hub + 0.085, ar),
+            v3(ax, hub - 0.085, ar),
+            0.09,
+            0.09,
+        );
+        both_sides(o, |o| {
+            o_block(
+                o,
+                "paint",
+                (ax - 0.1, ax + 0.1),
+                (w - 0.06, w + 0.06),
+                (RUN - 0.001, ar - 0.044),
+            );
+            // U-bolts over the beam.
+            for x in [ax - 0.056, ax + 0.056] {
+                for y in [w - 0.035, w + 0.035] {
+                    boss(o, "metal", v3(x, y, ar - 0.046), Vec3::Z, 0.008, 0.125);
+                    bolt(o, "metal", v3(x, y, ar + 0.055), Vec3::Z, 0.013);
+                }
+            }
+            o_block(
+                o,
+                "dark",
+                (ax - 0.075, ax + 0.075),
+                (w - 0.055, w + 0.055),
+                (ar + 0.0445, ar + 0.056),
+            );
+            turned(
+                o,
+                "cast",
+                v3(ax, hub - 0.09, ar),
+                Vec3::Y,
+                &[
+                    (0.0, 0.0),
+                    (0.05, 0.0),
+                    (0.05, 0.02),
+                    (0.115, 0.024),
+                    (0.115, 0.082),
+                    (0.08, 0.09),
+                    (0.0, 0.09),
+                ],
+            );
+            // Drawbar's side beam from the runner's nose to the tongue.
+            let (a, b) = (v3(x0 + 0.3, w - 0.1, 0.17), v3(x0 - 0.78, 0.085, 0.43));
+            beam(o, "paint", a, b, 0.07, 0.1);
+            o_block(
+                o,
+                "paint",
+                (x0 + 0.16, x0 + 0.34),
+                (w - 0.13, w - 0.004),
+                (0.1, 0.19),
+            );
+        });
+        beam(
+            o,
+            "paint",
+            v3(x0 - 0.62, 0.0, 0.43),
+            v3(x0 - 1.05, 0.0, 0.43),
+            0.09,
+            0.1,
+        );
+    }
     // ---- legs and the two tilted rails
     let hr = -(rr + 0.17); // rails' middle under the axis
     let (s0, s1) = (-rs - 0.24, rs + 0.4);
@@ -532,6 +616,54 @@ pub(crate) fn wash_frame(f: &WashFrame, o: &mut Out) {
         &[sect(pa, 1.0), sect(0.5 * (pa + pb), 1.0), sect(pb, 1.0)],
         0.006,
     );
+    // (Wet gravel keeps the inside bare: a liner on each face.)
+    let inside = sect(pa, 1.0);
+    let far = sect(pb, 1.0);
+    for k in 0..5 {
+        for q in [
+            [inside[k], inside[k + 1], far[k + 1]],
+            [inside[k], far[k + 1], far[k]],
+        ] {
+            let m = (q[0] + q[1] + q[2]) / 3.0;
+            let n = (q[1] - q[0]).cross(q[2] - q[0]).normalize();
+            let axis = t.at(0.5 * (pa + pb), 0.0, 0.0);
+            let turn = n.dot(axis - m) < 0.0;
+            let n = if turn { -n } else { n };
+            let p: Vec<Vec3> = q.iter().map(|p| m + (*p - m) * 0.98 + n * 0.0057).collect();
+            let tri = if turn { [0, 2, 1] } else { [0, 1, 2] };
+            sheet(o, "worn", &p, &[tri], 0.0025);
+        }
+    }
+    // Rubber skirts from the pan's rim up beside the drum stop the splash.
+    for y in [-yp, yp] {
+        let mut one = Out::default();
+        let s = y.signum();
+        o_block(
+            &mut one,
+            "rubber",
+            (pa + 0.02, pb - 0.02),
+            sorted(y + s * 0.002, y + s * 0.008),
+            (ht + 0.0115, ht + 0.26),
+        );
+        o_block(
+            &mut one,
+            "metal",
+            (pa + 0.02, pb - 0.02),
+            sorted(y + s * 0.0075, y + s * 0.0125),
+            (ht + 0.0145, ht + 0.044),
+        );
+        for i in 0..6 {
+            let x = pa + 0.1 + (pb - pa - 0.2) * i as f32 / 5.0;
+            bolt(
+                &mut one,
+                "metal",
+                v3(x, y + s * 0.0125, ht + 0.029),
+                Vec3::Y * s,
+                0.011,
+            );
+        }
+        set(o, one, t.q, t.c);
+    }
     // Ends: notched round the drum, the front one open over the spout.
     let cut = r + 0.035;
     let arc = |up: bool| -> Vec<Vec2> {
@@ -611,7 +743,7 @@ pub(crate) fn wash_frame(f: &WashFrame, o: &mut Out) {
                 "paint",
                 (-0.05, 0.05),
                 (yp - 0.002, yp + 0.026),
-                (hr - 0.05, hr + 0.09),
+                (hr - 0.05, hk + 0.09),
             );
             set(o, one, t.q, t.at(s, 0.0, 0.0));
         }
@@ -704,12 +836,13 @@ pub(crate) fn wash_frame(f: &WashFrame, o: &mut Out) {
             -t.u,
             &[
                 (0.0, 0.0),
-                (0.012, 0.0),
-                (0.012, 0.02),
-                (0.018, 0.024),
-                (0.018, 0.034),
-                (0.006, 0.046),
-                (0.0, 0.046),
+                (0.015, 0.0),
+                (0.015, 0.022),
+                (0.026, 0.026),
+                (0.026, 0.046),
+                (0.02, 0.05),
+                (0.012, 0.068),
+                (0.0, 0.068),
             ],
         );
     }
@@ -741,6 +874,16 @@ pub(crate) fn wash_frame(f: &WashFrame, o: &mut Out) {
             ],
             0.008,
         );
+        let bare = |y: f32| -> Vec<Vec3> {
+            let z = top - (ya - y) * k + 0.0085;
+            vec![
+                v3(xa + 0.0085, y, z + 0.09),
+                v3(xa + 0.0085, y, z),
+                v3(xb - 0.0085, y, z),
+                v3(xb - 0.0085, y, z + 0.09),
+            ]
+        };
+        trough(o, "worn", &[bare(ya - 0.02), bare(yb + 0.012)], 0.0025);
         // Closing plate at the high end, splash wall opposite the drum.
         o_block(
             o,
@@ -905,6 +1048,40 @@ pub(crate) fn wash_frame(f: &WashFrame, o: &mut Out) {
             0.02,
             0.0,
         );
+        // The drum's side: guard rail with mesh on the lower half.
+        let yi = ya + 0.03;
+        for i in 1..=n {
+            rod(
+                o,
+                "paint",
+                &[v3(px(i), yi, z + 0.002), v3(px(i), yi, z + 1.03)],
+                0.018,
+                0.0,
+            );
+        }
+        for h in [0.52f32, 1.03] {
+            rod(
+                o,
+                "paint",
+                &[v3(wa + 0.05, yi, z + h), v3(px(n), yi, z + h)],
+                0.017,
+                0.0,
+            );
+        }
+        let m = ((px(n) - wa - 0.05) / 0.06) as usize;
+        for i in 1..m {
+            let x = wa + 0.05 + (px(n) - wa - 0.05) * i as f32 / m as f32;
+            if (0..=n).any(|k| (px(k) - x).abs() < 0.025) {
+                continue;
+            }
+            rod(
+                o,
+                "metal",
+                &[v3(x, yi, z + 0.004), v3(x, yi, z + 0.52)],
+                0.0035,
+                0.0,
+            );
+        }
         // Ladder at the front end.
         for y in [ya + 0.09, yb - 0.09] {
             beam(
@@ -1007,21 +1184,64 @@ pub(crate) fn wash_frame(f: &WashFrame, o: &mut Out) {
         );
     }
     set(o, one, Quat::IDENTITY, v3(bx, by + 0.004, bz));
-    // Conduit from the box along the rail to the motor.
-    for x in [bx - 0.05, bx + 0.05] {
-        rod(
-            o,
-            "dark",
-            &[
-                v3(x, by, bz - 0.262),
-                v3(x, by, bz - 0.42),
-                v3(x, -w - 0.02, bz - 0.55),
-                v3(x, -w - 0.02, RUN - 0.002),
-            ],
-            0.012,
-            0.06,
-        );
-    }
+    // Cable to the drum's gear motor: out of the box's end, back along the
+    // legs, in over the beam to the terminal box.
+    let p0 = t.at(-rs - 0.245, -ry - 0.193, rh + 0.08);
+    let xc = p0.x - 0.12;
+    let zc = bz + 0.1;
+    rod(
+        o,
+        "dark",
+        &[
+            v3(bx - 0.165, by, zc),
+            v3(xc, by, zc),
+            v3(xc, p0.y, zc),
+            v3(xc, p0.y, p0.z),
+            p0,
+        ],
+        0.011,
+        0.09,
+    );
+    boss(o, "metal", v3(bx - 0.168, by, zc), -Vec3::X, 0.019, 0.03);
+    let leg = t.at(-rs, 0.0, hr - 0.058).x;
+    o_block(
+        o,
+        "dark",
+        (leg - 0.012, leg + 0.012),
+        (by - 0.016, -w - 0.043),
+        (zc - 0.017, zc + 0.004),
+    );
+    // Cable to the pump's motor: down to the runner, along its flange, over
+    // it and across the deck.
+    let xp = x0 + 0.85 + 0.19;
+    let yr = -w - 0.087;
+    rod(
+        o,
+        "dark",
+        &[
+            v3(bx - 0.08, by, bz - 0.262),
+            v3(bx - 0.08, by, bz - 0.5),
+            v3(bx - 0.08, yr, bz - 0.7),
+            v3(bx - 0.08, yr, 0.11),
+            v3(xp, yr, 0.11),
+            v3(xp, yr, RUN + 0.075),
+            v3(xp, -w + 0.16, RUN + 0.075),
+            v3(xp, -w + 0.26, DECK + 0.0125),
+            v3(xp, -0.24, DECK + 0.0125),
+            v3(xp, -0.24, DECK + 0.345),
+            v3(xp, -0.038, DECK + 0.345),
+        ],
+        0.0125,
+        0.07,
+    );
+    boss(
+        o,
+        "metal",
+        v3(bx - 0.08, by, bz - 0.258),
+        -Vec3::Z,
+        0.021,
+        0.03,
+    );
 }
 
 /// Finned electric motor from its flange at `p` along `n`, body radius `r`,
@@ -1212,19 +1432,22 @@ pub(crate) fn wash_hopper(h: &WashHopper, o: &mut Out) {
         })
         .collect();
     sheet(o, "paint", &v, &tris, 0.008);
-    // Worn liner plates a hand in from the folds.
-    for q in [vec![0usize, 3, 5, 4], vec![4, 5, 7, 6]] {
-        let p: Vec<Vec3> = q.iter().map(|&i| v[i]).collect();
-        let m = p.iter().sum::<Vec3>() / 4.0;
+    // Bare inside: worn plates on every face, a finger in from the folds.
+    for q in &tris {
+        let p = q.map(|i| v[i]);
+        let m = (p[0] + p[1] + p[2]) / 3.0;
         let n = (p[1] - p[0]).cross(p[2] - p[0]).normalize();
-        let n = if n.dot(c - m) < 0.0 { -n } else { n };
-        let p: Vec<Vec3> = p.iter().map(|x| m + (*x - m) * 0.9 + n * 0.0075).collect();
-        let t = if (p[1] - p[0]).cross(p[2] - p[0]).dot(n) > 0.0 {
-            vec![[0, 1, 2], [0, 2, 3]]
-        } else {
-            vec![[0, 2, 1], [0, 3, 2]]
-        };
-        sheet(o, "inside", &p, &t, 0.004);
+        // (Slivers by the throat stay as they are.)
+        let r = p.iter().map(|x| m.distance(*x)).fold(0.0f32, f32::max);
+        let area = 0.5 * (p[1] - p[0]).cross(p[2] - p[0]).length();
+        if area < 0.1 * r * r {
+            continue;
+        }
+        let p: Vec<Vec3> = p
+            .iter()
+            .map(|x| m + (*x - m) * 0.985 + n * 0.0077)
+            .collect();
+        sheet(o, "inside", &p, &[[0, 1, 2]], 0.003);
     }
     // Chute from the throat to the lip.
     let cs = |x: f32, k2: f32| -> Vec<Vec3> {
@@ -1236,6 +1459,21 @@ pub(crate) fn wash_hopper(h: &WashHopper, o: &mut Out) {
         ]
     };
     trough(o, "paint", &[cs(xt - 0.004, 1.0), cs(0.0, 0.95)], 0.008);
+    let bare = |x: f32, k2: f32| -> Vec<Vec3> {
+        let y = lw * k2 - 0.0088;
+        vec![
+            v3(x, y, fl(x) + lh * 0.84),
+            v3(x, y, fl(x) + 0.0088),
+            v3(x, -y, fl(x) + 0.0088),
+            v3(x, -y, fl(x) + lh * 0.84),
+        ]
+    };
+    trough(
+        o,
+        "inside",
+        &[bare(xt + 0.03, 1.0), bare(-0.012, 0.95)],
+        0.0025,
+    );
     // Rim: square tube round the mouth.
     let e = 0.032;
     for (a, b) in [
@@ -1495,7 +1733,7 @@ impl Default for Trommel {
             diameter: 0.9,
             length: 2.4,
             rings: 1.05,
-            screen: [-0.4, 0.98],
+            screen: [-0.4, 0.82],
             hole: 0.045,
             pitch: 0.078,
             mouth: 0.68,
@@ -1688,9 +1926,20 @@ pub(crate) fn trommel(d: &Trommel, o: &mut Out) {
                 "paint",
                 (x0, x1),
                 (-0.02, 0.02),
-                (r - 0.0015, r + 0.005),
+                (r + 0.0005, r + 0.007),
             );
             set(o, one, Quat::from_rotation_x(a), Vec3::ZERO);
+        }
+    }
+    // Rolled plates' seams, welded along the drum and round it.
+    for (xa, xb, a) in [
+        (-h + 0.02, -d.rings as f32 - 0.08, 0.6f32),
+        (-d.rings as f32 + 0.08, sa - 0.04, 0.6),
+        (sb + 0.04, h - 0.02, 2.4),
+    ] {
+        if xb - xa > 0.05 {
+            let (y, z) = (r * a.cos(), r * a.sin());
+            weld(o, "paint", &[v3(xa, y, z), v3(xb, y, z)], 0.009);
         }
     }
     // Support rings, on blocks, with their joint welded.
@@ -2039,7 +2288,7 @@ pub(crate) fn water_pump(p: &WaterPump, o: &mut Out) {
         }
     }
     // Spiral casing: grows round the wheel from the tongue to the outlet.
-    let n = 40;
+    let n = 72;
     let c = v2(0.0, zc);
     let mut sp: Vec<Vec2> = (0..=n)
         .map(|i| {
@@ -2050,7 +2299,22 @@ pub(crate) fn water_pump(p: &WaterPump, o: &mut Out) {
     sp.push(v2(0.193, 0.5));
     sp.push(v2(0.097, 0.5));
     let cx = -0.3;
-    across(&mut one, "cast", &sp, &[], (cx - 0.06, cx + 0.06));
+    // (Cast: its section round, not a sawn disc.)
+    let rings: Vec<Vec<Vec3>> = (0..=8)
+        .map(|i| {
+            let a = std::f32::consts::PI * (i as f32 / 8.0 - 0.5);
+            let k = 1.0 - 0.2 * (1.0 - a.cos());
+            sp.iter()
+                .map(|p| {
+                    let q = c + (*p - c) * k;
+                    v3(cx + 0.066 * a.sin(), q.x, q.y.min(0.5))
+                })
+                .collect()
+        })
+        .collect();
+    let mut casing = skin(&rings);
+    crate::smooth::smooth_normals(&mut casing);
+    one.add("cast", casing);
     turned(
         &mut one,
         "cast",

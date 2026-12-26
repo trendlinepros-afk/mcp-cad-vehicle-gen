@@ -7,14 +7,36 @@ use serde::{Deserialize, Serialize};
 use crate::generators::Out;
 use crate::kit::*;
 use crate::pieces_haul::o_block;
+use crate::smooth::place;
 
 pub const DOC: &str = r#"- loader_front: a wheel loader's front frame, origin = the articulation pin on the ground (the machine's origin), facing +X: hitch ears, the two frame plates, the tower the arms hinge in, the drive axle with its differential and planetary hubs, cylinder mounts, head lamps on posts. axle [x, z] ([1.675, 0.78]; z = the tyre's radius less a little squat), track (2.06, tyre centre to centre), tyre [diameter, width] ([1.6, 0.6]), arm_pivot [x, z] ([0.92, 2.02]), arm_spacing (1.0 between the arms' middles), arm_thickness (0.065), bucket_cylinder [x, z] ([1.165, 2.12] its base pin), bucket_radius (0.085), lift [x, z] ([0.77, 0.62] lift cylinders' base pins, in the arms' planes), lift_radius (0.075), steer [x, y, z] ([0.5, 0.43, 0.92] rod pins of the steering cylinders), steer_radius (0.05), hitch_z [lower, upper] ([0.5, 1.3]), lamps (true), fenders (true: over the tyres, on brackets off the tower). Anchors: arm_pivot, bucket_cylinder_base, lift_base_l/r, steer_rod_l/r, axle, wheel_l/r (the tyres' centres).
-- loader_rear: the rear frame, same origin: hitch forks with their pins, rails, oscillating rear axle in its cradle, cab platform with ladder and walkway, fuel tank and battery box, engine hood with louvred side doors, grille, counterweight, tail lamps, exhaust and pre-cleaner. axle [x, z] ([-1.675, 0.78]), track, tyre, steer [x, y, z] ([-0.75, 0.46, 0.92] base pins), steer_radius, hitch_z (as the front's), platform_z (1.5), cab [front x, rear x] ([-0.27, -1.66]), cab_width (1.4), hood_top (2.32), hood_drop (0.2 to the tail), tail (-3.85 x of the counterweight's back), fenders (true). Anchors: cab_mount, steer_base_l/r, wheel_l/r, axle, exhaust_tip, beacon. Roles of both frames: paint, dark, cast, metal, tread, lens, red, exhaust, rubber.
+- loader_rear: the rear frame, same origin: hitch forks with their pins, rails, oscillating rear axle in its cradle, cab platform with ladder and walkway, fuel tank and battery box, engine hood with louvred side doors, grille, counterweight, tail lamps, exhaust and pre-cleaner. axle [x, z] ([-1.675, 0.78]), track, tyre, steer [x, y, z] ([-0.75, 0.46, 0.92] base pins), steer_radius, hitch_z (as the front's), platform_z (1.78: over the tyres, so the walkway runs on beside the cab and the door opens over it), cab [front x, rear x] ([-0.27, -1.66]), cab_width (1.4), hood_top (2.5), hood_drop (0.2 to the tail), tail (-3.85 x of the counterweight's back), fenders (true). Anchors: cab_mount, steer_base_l/r, wheel_l/r, axle, exhaust_tip, beacon. Roles of both frames: paint, hood, chassis (hitch and rails), weight (the counterweight), all three as paint when left out (real machines have the last two in dark grey), lip (fender edge, rubber), dark, cast, metal, tread, lens, red, amber, exhaust, rubber. A drive shaft with its joint crosses the hinge.
 - loader_arms: both slab arms with their cross tube, the bellcrank's ears, pins. Origin = the arm pivot, drawn with the bucket on the ground, hinge y about -77 (full lift) to 0. tip [x, z] ([2.48, -1.74] bucket pins), crank [x, z] ([1.66, -0.68] bellcrank pin), tube [x, z] ([2.08, -0.88]), spacing (1.0), thickness (0.065), depth (0.36 of the arm at its knee), lift [x, z] ([1.2, -0.77] lift rod pins), lift_radius. Roles paint, pin, keeper, bolt. Anchors: tip, crank, lift_l/r.
 - bellcrank: the Z-bar's lever; origin = its pin in the arms, lower end at [length,0,0], upper end (the bucket cylinder) at [-upper,0,0]. length (0.735), upper (0.54), cylinder_radius (0.085), link_width (0.11). Roles paint, metal. Anchors: link_pin, cylinder_pin.
 - loader_link: the bar from the bucket's link pin (origin) to the bellcrank's lower end at [length,0,0]. length (0.945), width (0.11). Roles paint, pin, keeper, bolt.
 - loader_bucket: general purpose bucket, origin = middle between the arm pins, floor level, facing +X. width (2.9), depth (1.25 pins to cutting edge), height (1.26 floor to lip), drop (0.28 pins above the floor), link_pin [x, z] ([-0.1, 0.36]), link_width (0.11), arm_spacing, arm_thickness, teeth (0; or a count). Roles paint, inside (worn steel), edge, bolt. Anchors: link_pin, cutting_edge, arm_pin_l/r.
 Joining them: root part = loader_rear; loader_front on a hinge about z (-38 to 38) at [0,0,0]; loader_arms at arm_pivot, hinge y -77 to 0; loader_bucket at the arms' tip, hinge y -40 (rolled back on the ground) to 121 (dumped at full lift); bellcrank: parent the arms, position = crank, "follow":{"kind":"reach","target":"bucket","point":<link_pin>,"length":0.735,"reach":0.945}; loader_link: parent the bucket, position = link_pin, "follow":{"kind":"aim","target":"bellcrank","point":[0.735,0,0]}. Cylinders: lift_l/r front -> arms, bucket front -> bellcrank, steer_l/r rear -> front. The default sizes close through the whole range; if you change one, scale them all alike."#;
+
+/// The lift cylinder's foot: a box whose outer lower edge is swept in, so
+/// rock slides past it.
+fn across_x(o: &mut Out, x: (f32, f32), y: (f32, f32), z: (f32, f32)) {
+    across(
+        o,
+        "paint",
+        &rounded(
+            &[
+                v2(y.0, z.0),
+                v2(y.0 + 0.45 * (y.1 - y.0), z.0),
+                v2(y.1, z.1 - 0.35 * (z.1 - z.0)),
+                v2(y.1, z.1),
+                v2(y.0, z.1),
+            ],
+            0.012,
+        ),
+        &[],
+        x,
+    );
+}
 
 /// The drive axle: banjo housing, differential bowl, planetary hubs whose
 /// faces meet the tyres' discs. `d`: which way the pinion points.
@@ -134,19 +156,23 @@ pub(crate) fn box_lamp(o: &mut Out, p: Vec3, d: f32) {
     );
     o_block(
         o,
-        "lens",
-        bx(0.048, 0.054),
-        (p.y - 0.072, p.y + 0.072),
-        (p.z + 0.043, p.z + 0.131),
+        "metal",
+        bx(0.048, 0.0525),
+        (p.y - 0.075, p.y + 0.075),
+        (p.z + 0.04, p.z + 0.134),
     );
-    for s in [-0.036f32, 0.036] {
-        o_block(
-            o,
-            "dark",
-            bx(0.053, 0.058),
-            (p.y + s - 0.002, p.y + s + 0.002),
-            (p.z + 0.038, p.z + 0.136),
-        );
+    for iy in 0..3 {
+        for iz in 0..2 {
+            let c = v3(
+                p.x + d * 0.0535,
+                p.y + 0.047 * (iy as f32 - 1.0),
+                p.z + 0.087 + 0.043 * (iz as f32 - 0.5),
+            );
+            o.add(
+                "lens",
+                place(crate::generators::optic(0.0205), along(Vec3::X * d), c),
+            );
+        }
     }
 }
 
@@ -159,11 +185,24 @@ fn guards(o: &mut Out, c: Vec2, track: f32, tyre: [f64; 2], arc: f64, tilt: f64)
         arc_deg: arc,
         tilt_deg: tilt,
         stays: 2,
-        flap: false,
+        flap: true,
         ..Default::default()
     };
     let at = v3(c.x, 0.5 * track + 0.02, c.y);
     both_sides(o, |o| {
+        // A rubber extension out over the tyre's edge.
+        let edge = crate::pieces_body::Fender {
+            radius: f.radius + f.thickness + 0.0005,
+            width: 0.115,
+            thickness: 0.012,
+            lip: 0.05,
+            stays: 0,
+            ..f.clone()
+        };
+        for (_, m) in crate::pieces_body::fender(&edge) {
+            let y = 0.5 * f.width as f32 - 0.012;
+            o.add("lip", crate::generators::at(m, at + Vec3::Y * y));
+        }
         for (role, m) in crate::pieces_body::fender(&f) {
             let role = if role == "stay" {
                 "dark"
@@ -181,8 +220,90 @@ fn guards(o: &mut Out, c: Vec2, track: f32, tyre: [f64; 2], arc: f64, tilt: f64)
 }
 
 pub(crate) const FRAME_ROLES: &[&str] = &[
-    "paint", "dark", "cast", "metal", "tread", "lens", "red", "exhaust", "rubber",
+    "paint", "dark", "cast", "metal", "tread", "lens", "red", "amber", "exhaust", "rubber",
+    "chassis", "weight", "hood", "lip",
 ];
+
+/// The drive shaft across the articulation: a fork on the half whose
+/// bulkhead is at `x` and the cross's upright pin on the hinge line.
+pub(crate) fn shaft_fork(o: &mut Out, x: f32, z: f32) {
+    let d = x.signum();
+    rod(
+        o,
+        "metal",
+        &[v3(x, 0.0, z), v3(0.066 * d, 0.0, z)],
+        0.036,
+        0.0,
+    );
+    boss(
+        o,
+        "metal",
+        v3(0.104 * d, 0.0, z),
+        -Vec3::X * d,
+        0.056,
+        0.042,
+    );
+    for s in [-1.0f32, 1.0] {
+        flat(
+            o,
+            "metal",
+            &lug(&[
+                (v2(0.0, 0.0), 0.036),
+                (v2(0.086 * d, -0.045), 0.0),
+                (v2(0.086 * d, 0.045), 0.0),
+            ]),
+            &[],
+            sorted(z + s * 0.041, z + s * 0.056),
+        );
+        bolt(o, "metal", v3(0.0, 0.0, z + s * 0.056), Vec3::Z * s, 0.016);
+    }
+    boss(o, "metal", v3(0.0, 0.0, z - 0.043), Vec3::Z, 0.0178, 0.086);
+    seal_ring(o, x, z);
+}
+
+/// The other half: an eye round the cross's pin, 0.5 mm clear of it.
+pub(crate) fn shaft_eye(o: &mut Out, x: f32, z: f32) {
+    let d = x.signum();
+    collar(
+        o,
+        "metal",
+        v3(0.0, 0.0, z - 0.034),
+        Vec3::Z,
+        (0.0184, 0.044),
+        0.068,
+    );
+    rod(
+        o,
+        "metal",
+        &[v3(x, 0.0, z), v3(0.0405 * d, 0.0, z)],
+        0.031,
+        0.0,
+    );
+    boss(o, "metal", v3(0.15 * d, 0.0, z), Vec3::X * d, 0.042, 0.05);
+    seal_ring(o, x, z);
+}
+
+/// A bolted cover where a shaft goes through a bulkhead at `x`.
+fn seal_ring(o: &mut Out, x: f32, z: f32) {
+    let d = x.signum();
+    boss(
+        o,
+        "dark",
+        v3(x + 0.004 * d, 0.0, z),
+        -Vec3::X * d,
+        0.09,
+        0.02,
+    );
+    bolt_circle(
+        o,
+        "metal",
+        v3(x - 0.016 * d, 0.0, z),
+        -Vec3::X * d,
+        0.07,
+        6,
+        0.012,
+    );
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
@@ -331,7 +452,7 @@ pub(crate) fn loader_front(f: &LoaderFront, o: &mut Out) {
     for z in [h0, h1] {
         flat(
             o,
-            "paint",
+            "chassis",
             &lug(&[
                 (v2(0.0, 0.0), 0.15),
                 (v2(0.37, -0.26), 0.0),
@@ -340,11 +461,27 @@ pub(crate) fn loader_front(f: &LoaderFront, o: &mut Out) {
             std::slice::from_ref(&bore),
             (z - 0.03, z + 0.03),
         );
+        // Gussets from the bulkhead onto the ear.
+        let s = if z == h0 { -1.0f32 } else { 1.0 };
+        for y in [-0.15f32, 0.15] {
+            side(
+                o,
+                "chassis",
+                &[
+                    v2(0.353, z + s * 0.028),
+                    v2(0.205, z + s * 0.028),
+                    v2(0.353, z + s * if s > 0.0 { 0.15 } else { 0.075 }),
+                ],
+                &[],
+                (y - 0.011, y + 0.011),
+            );
+        }
     }
+    shaft_eye(o, 0.352, f.axle[1] as f32 + 0.02);
     // Rear bulkhead between the frame plates.
     o_block(
         o,
-        "paint",
+        "chassis",
         (0.35, 0.378),
         (-FY - 0.002, FY + 0.002),
         (zb + 0.01, h1 + 0.14),
@@ -437,13 +574,46 @@ pub(crate) fn loader_front(f: &LoaderFront, o: &mut Out) {
         );
         // Lift cylinder's base: a box off the frame plate, two ears on it.
         let zl = lz - 1.35 * lr;
-        o_block(
+        // (Swept up at both ends into the frame, its edges welded.)
+        let ye = ys + 1.36 * lr + 0.012;
+        across_x(
             o,
-            "paint",
             (lx - 0.22, lx + 0.13),
-            (FY + 0.5 * t - 0.002, ys + 1.36 * lr + 0.012),
+            (FY + 0.5 * t - 0.002, ye),
             (zb + 0.002, zl),
         );
+        weld(
+            o,
+            "paint",
+            &[
+                v3(lx - 0.21, FY + 0.5 * t + 0.001, zl + 0.001),
+                v3(lx + 0.12, FY + 0.5 * t + 0.001, zl + 0.001),
+            ],
+            0.013,
+        );
+        side(
+            o,
+            "paint",
+            &[
+                v2(lx + 0.125, zb + 0.004),
+                v2(lx + 0.34, zb + 0.004),
+                v2(lx + 0.34, zb + 0.03),
+                v2(lx + 0.125, zl - 0.02),
+            ],
+            &[],
+            (FY + 0.5 * t - 0.002, FY + 0.5 * t + 0.09),
+        );
+        // Bulkhead fittings the lift cylinder's hoses screw into.
+        o_block(
+            o,
+            "metal",
+            (lx + 0.03, lx + 0.25),
+            (FY + 0.5 * t - 0.002, FY + 0.5 * t + 0.01),
+            (1.0, 1.1),
+        );
+        for x in [lx + 0.06, lx + 0.22] {
+            bolt(o, "metal", v3(x, FY + 0.5 * t + 0.01, 1.05), Vec3::Y, 0.012);
+        }
         cyl_lug(
             o,
             "paint",
@@ -1293,10 +1463,10 @@ impl Default for LoaderRear {
             steer: [-0.75, 0.46, 0.92],
             steer_radius: 0.05,
             hitch_z: [0.5, 1.3],
-            platform_z: 1.5,
+            platform_z: 1.78,
             cab: [-0.27, -1.66],
             cab_width: 1.4,
-            hood_top: 2.32,
+            hood_top: 2.5,
             tail: -3.85,
             hood_drop: 0.2,
             fenders: true,
@@ -1384,7 +1554,14 @@ impl LoaderRear {
 
     fn stack(&self) -> Vec3 {
         let x = self.cab[1] as f32 - 0.5;
-        v3(x, -0.3, self.top_at(x))
+        // (A hauler's stands beside the cab's post, out of the view ahead.)
+        let y = if self.nose { 0.52 } else { -0.3 };
+        let x = if self.nose {
+            self.cab[1] as f32 - 0.2
+        } else {
+            x
+        };
+        v3(x, y, self.top_at(x) - if self.nose { 0.03 } else { 0.0 })
     }
 }
 
@@ -1418,7 +1595,21 @@ pub(crate) fn loader_rear(f: &LoaderRear, o: &mut Out) {
             (v2(xb - 0.01, ry), 0.0),
         ]);
         for s in [-1.0f32, 1.0] {
-            flat(o, "paint", &ol, &[], sorted(z + s * 0.032, z + s * 0.074));
+            flat(o, "chassis", &ol, &[], sorted(z + s * 0.032, z + s * 0.074));
+        }
+        let s = if z == h0 { -1.0f32 } else { 1.0 };
+        for y in [-0.17f32, 0.17] {
+            side(
+                o,
+                "chassis",
+                &[
+                    v2(xb - 0.003, z + s * 0.072),
+                    v2(-0.24, z + s * 0.072),
+                    v2(xb - 0.003, z + s * if s > 0.0 { 0.2 } else { 0.098 }),
+                ],
+                &[],
+                (y - 0.011, y + 0.011),
+            );
         }
         boss(o, "metal", v3(0.0, 0.0, z - 0.1), Vec3::Z, 0.06, 0.2);
         turned(
@@ -1436,9 +1627,10 @@ pub(crate) fn loader_rear(f: &LoaderRear, o: &mut Out) {
         );
         bolt_circle(o, "metal", v3(0.0, 0.0, z + 0.09), Vec3::Z, 0.08, 6, 0.014);
     }
+    shaft_fork(o, xb - 0.002, az + 0.02);
     o_block(
         o,
-        "paint",
+        "chassis",
         (xb - 0.03, xb),
         (-ry - 0.01, ry + 0.01),
         (h0 - 0.1, h1 + 0.1),
@@ -1456,12 +1648,12 @@ pub(crate) fn loader_rear(f: &LoaderRear, o: &mut Out) {
             ],
             0.05,
         );
-        side(o, "paint", &ol, &[], (ry - 0.018, ry + 0.018));
+        side(o, "chassis", &ol, &[], (ry - 0.018, ry + 0.018));
         // Steering cylinder's base.
         let s = f.steer.map(|v| v as f32);
         cyl_lug_flat(
             o,
-            "paint",
+            "chassis",
             v3(s[0], s[1], s[2]),
             f.steer_radius as f32,
             &[v2(s[0] - 0.12, ry + 0.016), v2(s[0] + 0.12, ry + 0.016)],
@@ -1547,10 +1739,61 @@ pub(crate) fn loader_rear(f: &LoaderRear, o: &mut Out) {
             &[],
             (cf - 0.06, cf - 0.03),
         );
+        // High enough over the tyre it runs on along the cab, so the
+        // door opens onto it; its rail stands clear of the door's swing.
+        if zp - 0.1 > az + tr + 0.095 * k {
+            flat(
+                o,
+                "tread",
+                &rect(cb + 0.0, xw - 0.002, cw - 0.07, yw, 0.03),
+                &[],
+                (zp - 0.034, zp - 0.012),
+            );
+            o_block(
+                o,
+                "paint",
+                (cb + 0.0, xw + 0.03),
+                (yw - 0.03, yw - 0.008),
+                (zp - 0.075, zp - 0.032),
+            );
+            o_block(
+                o,
+                "chassis",
+                (cb + 0.03, cb + 0.09),
+                (cw - 0.09, yw - 0.028),
+                (zp - 0.075, zp - 0.032),
+            );
+            let (r0, r1) = (cb + 0.03, cf - 1.02);
+            if r1 - r0 > 0.2 {
+                let y = yw - 0.022;
+                rod(
+                    o,
+                    "dark",
+                    &[
+                        v3(r0, y, zp - 0.02),
+                        v3(r0, y, zp + 0.95),
+                        v3(r1, y, zp + 0.95),
+                        v3(r1, y, zp - 0.02),
+                    ],
+                    0.017,
+                    0.09,
+                );
+                rod(
+                    o,
+                    "dark",
+                    &[v3(r0, y, zp + 0.5), v3(r1, y, zp + 0.5)],
+                    0.013,
+                    0.0,
+                );
+                for x in [r0, r1] {
+                    boss(o, "dark", v3(x, y, zp - 0.0125), Vec3::Z, 0.034, 0.008);
+                }
+            }
+        }
         o_block(
             o,
             "paint",
-            (xw + 0.02, cf - 0.0),
+            (xw + 0.032, cf - 0.0),
             (yw - 0.03, yw - 0.008),
             (zp - 0.09, zp - 0.032),
         );
@@ -1571,8 +1814,9 @@ pub(crate) fn loader_rear(f: &LoaderRear, o: &mut Out) {
                 (0.42, zp - 0.034),
             );
         }
-        for i in 0..3 {
-            let z = 0.46 + 0.33 * i as f32;
+        let steps = ((zp - 0.6) / 0.32).round().max(2.0) as usize;
+        for i in 0..steps {
+            let z = 0.46 + (zp - 0.46) / (steps as f32 + 0.06) * i as f32;
             o_block(
                 o,
                 "tread",
@@ -1581,8 +1825,18 @@ pub(crate) fn loader_rear(f: &LoaderRear, o: &mut Out) {
                 (z, z + 0.026),
             );
         }
-        // Handrails up both sides of the ladder.
-        for x in [xw + 0.05, cf - 0.04] {
+        // A grab hoop on the ladder's hitch side, a grab tube on the
+        // other stile: nothing stands across the door.
+        let g = xw + 0.05;
+        rail(
+            o,
+            "dark",
+            &[v3(g, yl + 0.095, 0.95), v3(g, yl + 0.095, zp - 0.12)],
+            -Vec3::Y,
+            0.061,
+            0.013,
+        );
+        for x in [cf - 0.04] {
             rod(
                 o,
                 "dark",
@@ -1663,7 +1917,7 @@ pub(crate) fn loader_rear(f: &LoaderRear, o: &mut Out) {
         ring.extend([v3(x, -w, zh + 0.03), v3(x, -w + 0.004, zh)]);
         rings.push(ring);
     }
-    o.add("paint", skin(&rings));
+    o.add("hood", skin(&rings));
     // Side doors with louvres.
     let xs = [x0 - 0.12, x0 + 0.5 * (x1 - x0) - 0.04, x1 + 0.16];
     both_sides(o, |o| {
@@ -1698,7 +1952,7 @@ pub(crate) fn loader_rear(f: &LoaderRear, o: &mut Out) {
         ("dark", "dark"),
         v3(x1, 0.0, zg),
         -Vec3::X,
-        (1.45 * hy, f.top_at(x1) - zh - 0.3),
+        (1.6 * hy, f.top_at(x1) - zh - 0.2),
         14,
     );
     let cy = 0.5 * f.track as f32 + 0.5 * f.tyre[1] as f32 - 0.1;
@@ -1772,39 +2026,85 @@ fn counterweight(f: &LoaderRear, o: &mut Out, (xc, x1, hy, cy, zt): (f32, f32, f
     let tail = f.tail as f32;
     let (c0, c1) = (f.hitch_z[0] as f32 + 0.1, zt - 0.02);
     let zc = 0.5 * (c0 + c1);
+    // One thick casting: rounded in plan, its belly rising to the tail,
+    // a raised back that wraps the grille's foot.
+    let h = c1 - c0;
+    let up = |k: f32| (zc + 0.5 * k * h, (1.0 - k) * h);
+    let (z_a, h_a) = up(0.4);
+    let (z_b, h_b) = up(0.33);
+    let (z_c, h_c) = up(0.2);
+    let (z_d, h_d) = up(0.06);
     moulded(
         o,
-        "paint",
+        "weight",
         &[
-            st(tail, 0.0, zc + 0.02, 1.8 * cy, c1 - c0 - 0.14, 0.05),
-            st(
-                tail + 0.07,
-                0.0,
-                zc + 0.005,
-                1.94 * cy,
-                c1 - c0 - 0.03,
-                0.055,
-            ),
-            st(tail + 0.2, 0.0, zc, 2.0 * cy, c1 - c0, 0.055),
-            st(xc - 0.06, 0.0, zc, 2.0 * cy, c1 - c0, 0.055),
-            st(xc, 0.0, zc + 0.04, 1.98 * cy, c1 - c0 - 0.1, 0.05),
+            st(tail, 0.0, z_a - 0.03, 1.3 * cy, h_a - 0.12, 0.07),
+            st(tail + 0.05, 0.0, z_a, 1.5 * cy, h_a - 0.03, 0.085),
+            st(tail + 0.16, 0.0, z_b, 1.72 * cy, h_b, 0.09),
+            st(tail + 0.36, 0.0, z_c, 1.92 * cy, h_c, 0.09),
+            st(tail + 0.62, 0.0, z_d, 2.0 * cy, h_d, 0.08),
+            st(xc - 0.06, 0.0, zc, 2.0 * cy, h, 0.075),
+            st(xc, 0.0, zc + 0.03, 1.97 * cy, h - 0.08, 0.06),
         ],
-        0.02,
+        0.025,
     );
+    // The step up under the hood's tail.
+    let zu = c1 - 0.03;
+    moulded(
+        o,
+        "weight",
+        &[
+            st(x1 - 0.17, 0.0, zu + 0.055, 1.5 * hy, 0.12, 0.045),
+            st(x1 - 0.1, 0.0, zu + 0.075, 1.9 * hy, 0.17, 0.055),
+            st(x1 - 0.005, 0.0, zu + 0.08, 2.05 * hy, 0.18, 0.055),
+        ],
+        0.015,
+    );
+    // Cast-in lifting eyes on the shoulders.
+    both_sides(o, |o| {
+        for x in [tail + 0.42, xc - 0.2] {
+            side(
+                o,
+                "weight",
+                &lug(&[
+                    (v2(x, c1 + 0.035), 0.045),
+                    (v2(x - 0.075, c1 - 0.02), 0.0),
+                    (v2(x + 0.075, c1 - 0.02), 0.0),
+                ]),
+                &[circle(v2(x, c1 + 0.035), 0.022, 16)],
+                (0.84 * cy, 0.84 * cy + 0.035),
+            );
+        }
+    });
+    let zc = z_a - 0.03;
     tow_jaw(o, tail, zc);
     both_sides(o, |o| {
-        for (i, role) in ["red", "lens"].into_iter().enumerate() {
-            let y = 0.7 * cy - 0.17 * i as f32;
+        // Lamp cluster in one guarded housing.
+        let yh = 0.42 * cy;
+        o_block(
+            o,
+            "dark",
+            (tail - 0.022, tail + 0.03),
+            (yh - 0.19, yh + 0.19),
+            (zc + 0.005, zc + 0.135),
+        );
+        for (i, role) in ["red", "amber", "lens"].into_iter().enumerate() {
+            let y = yh + 0.12 - 0.12 * i as f32;
             lamp(
                 o,
                 ("dark", role),
-                v3(tail - 0.02, y, zc + 0.04),
+                v3(tail - 0.03, y, zc + 0.07),
                 -Vec3::X,
-                0.052,
+                0.045,
             );
         }
         box_lamp(o, v3(x1 + 0.1, 0.55 * hy, f.top_at(x1 + 0.1) - 0.022), -1.0);
     });
+}
+
+/// A flat outline (y, z) along x.
+fn flat_x(o: &mut Out, role: &str, x: (f32, f32), ol: &[Vec2]) {
+    across(o, role, ol, &[], x);
 }
 
 fn tow_jaw(o: &mut Out, tail: f32, zc: f32) {
@@ -1854,6 +2154,21 @@ fn front_bumper(f: &LoaderRear, o: &mut Out, (xc, x1, hy, cy, zh): (f32, f32, f3
         0.015,
     );
     tow_jaw(o, tail, zc);
+    // Skid plate from under the bumper back to the axle.
+    side(
+        o,
+        "dark",
+        &band(
+            &[
+                v2(tail + 0.12, zc - 0.5 * h + 0.03),
+                v2(tail + 0.4, zc - 0.5 * h - 0.09),
+                v2(xc + 0.02, zc - 0.5 * h - 0.09),
+            ],
+            0.016,
+        ),
+        &[],
+        (-0.55, 0.55),
+    );
     // Guard between bumper and hood, on the rails' ends.
     o_block(
         o,
@@ -1871,11 +2186,29 @@ fn front_bumper(f: &LoaderRear, o: &mut Out, (xc, x1, hy, cy, zh): (f32, f32, f3
         6,
     );
     both_sides(o, |o| {
-        for (i, r) in [0.07f32, 0.055].into_iter().enumerate() {
+        // Head lamps in one framed cluster: high, low, indicator.
+        let yh = 0.56 * w;
+        flat_x(
+            o,
+            "metal",
+            (tail - 0.012, tail + 0.03),
+            &rect(yh - 0.255, yh + 0.215, zc - 0.075, zc + 0.125, 0.035),
+        );
+        flat_x(
+            o,
+            "dark",
+            (tail - 0.018, tail + 0.02),
+            &rect(yh - 0.24, yh + 0.2, zc - 0.06, zc + 0.11, 0.028),
+        );
+        for (dy, r, role) in [
+            (0.12f32, 0.066, "lens"),
+            (-0.04, 0.066, "lens"),
+            (-0.175, 0.045, "amber"),
+        ] {
             lamp(
                 o,
-                ("dark", "lens"),
-                v3(tail - 0.016, 0.72 * w - 0.19 * i as f32, zc + 0.03),
+                ("dark", role),
+                v3(tail - 0.03, yh + dy, zc + 0.025),
                 -Vec3::X,
                 r,
             );

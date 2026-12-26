@@ -24,7 +24,7 @@ pub const DOC: &str = r#"BODY PIECES: large ready-made details, used like any de
 - house_shell: excavator upper body, origin = slew centre on the bearing face (z=0 sits on the undercarriage's turntable). Covers: counterweight band round the tail, engine cover above it, a side tower beside the operator, a seat base, a floor sill with a tread plate. width (1.5), front (0.66 slew centre to front face), rear (0.77 tail swing radius), tail_round (1 = round in plan as a zero-tail mini, 0 = square as a large machine), corner (0.06 front corners), height (0.8 engine cover top), counterweight_height (0.36; 0 = no band, use a separate counterweight), engine_front (-0.36 x of the engine cover's front edge), tower_width (0.4), tower_height (0.72), tower_split (none; x of a second split in the tower), seat_base_front (0.12), seat_base_height (0.52), floor_height (0.27), boom_slot (0; a trough between tower and operator bay for a large machine's boom foot), operator_side left|right, crown (0.012), shoulder (0.045 top edge radius), gap (0.008 between covers), floor_pattern studs|ribs|plain, swing_mount (true: two hinge plates for a boom swing bracket at the front), swing_pin_x (front+0.06), boom_y (0), skirt_radius (0.42), skirt_height (0.05), frame_height (0.055 dark underframe showing between the skirt and the covers; 0 = none), band_gap (0.02 shadow gap between counterweight band and engine cover), band_step (0.02 the engine cover stands in from the band), rear_lamps (2 lamp clusters set in the counterweight's tail; 0 = none), entry_step (true: a studded step out of the underframe below the entry sill), swing_cylinder (false; true on a mini: a pocket low at the front right for the boom swing cylinder, with its base pin at swing_cylinder_base; the ear is swing_bracket's swing_lug), grilles (default set, with louvred doors on the tail, tower and the operator's side; else [{"on": tail|tower|sill|seat_front|seat_side, "along": 0.5, "up": 0.5, "size": [w,h], "slats": 6, "door": true, "latch": true}]). Roles paint, counterweight, grille, dark, floor (tread plates: dark painted or bare steel), gap, trim, metal (underframe, slew skirt, hinge plates: dark), lens (rear lamps: red). It draws its own filler cap at `filler`, grilles, door seams and rear lamps: add no filler_cap there (the exhaust, beacon and rails are yours to add at their anchors). Anchors: slew_centre, operator_floor, seat_mount, canopy_foot_fl/fr/rl/rr, canopy_centre, swing_pin_bottom/top, swing_cylinder_base (with swing_cylinder), exhaust, filler, tower_top, entry_step.
 - counterweight: separate cast counterweight, origin = centre of its front (mounting) face at the bottom, tail toward -X. width (2.7), depth (0.75), height (1.0), tail_round (0.5), radius (0.09 edge), crown (0.02), draft (0.02), lifting_eyes (2), recess (true: pockets with tie-down bars). Roles counterweight, metal, dark. Anchors: mount_top_l/r, mount_bottom_l/r, lift_eye_0.., tail.
 - canopy: ROPS/TOPS frame of bent tube with a moulded roof, origin = on the floor midway between the front feet line and rear feet line. style four_post|two_post, width (0.96 between post centres), rear_width (same), depth (1.05 front feet to rear feet), height (1.62 floor to roof top), rear_rise (0; rear feet higher than the front by this), post_diameter (0.06), post_lean_deg (6 front posts lean back), roof_overhang (0.07), roof_thickness (0.06), roof_crown (0.015), guard_bar (false: bar across the front posts), foot_bolts (4), lights (2 twin-LED work lights under the roof's front edge beside the posts; 0 = none), mirrors (2 on stalks from the front posts; 1 = left only, 0 = none), mirror_reach (0.3 stalk length, outward and forward), mirror_size [w,h] ([0.11,0.17]), grab_handle left|right|both|none (left: on the outside of that front post). It draws its own lights, mirrors and handle: add work_light / mirror details only for extra ones (light_l/r, mirror_l/r, rear_light stay free for them). Roles tube, roof, foot (feet, light and mirror housings), bolt, lens, glass. Anchors: foot_fl/fr/rl/rr, roof_centre, light_l/r, mirror_l/r, rear_light.
-- cab_shell: closed pressed-steel cab, open inside, origin = floor centre at the bottom. width (1.0), depth (1.5), height (1.65), front_rake_deg (8), pillar (0.07), corner (0.07 pillar radius), door_side left|right, both_doors (false; true: a door each side), hinges rear|front (rear: an excavator's door, handle at the front edge; front: a road vehicle's), lower_front_pane (true), door_half_pane (true), rear_window (true), roof_crown (0.03), roof_overhang (0.03), sill (0.75 waist: lower edge of the main windows), handle_height (0.9). The door is a panel in its own gap with two hinges and a latch. door_length (0 = 0.56 x depth, at most 0.85; a long door, e.g. depth - 0.45, has one big window and drops the small one behind it), lining (false; true: trim panels inside on walls, pillars, roof and door cards, 11 mm thick; map role lining to a dark plastic or fabric. Without it the inside is bare paint, so set it on any cab one can look into). The defaults are an excavator's; for a truck: both_doors true, hinges front, lower_front_pane false, door_half_pane false, lining true and a long door, with your own grille and lamps on the nose. Roles paint, glass, seal, trim, floor, lining. Anchors: seat_mount, door_handle, wiper_pivot, mirror_l/r, roof_light_l/r, roof_centre, beacon.
+- cab_shell: closed pressed-steel cab, open inside, origin = floor centre at the bottom. width (1.0), depth (1.5), height (1.65), front_rake_deg (8), pillar (0.07), corner (0.07 pillar radius), door_side left|right, both_doors (false; true: a door each side), hinges rear|front (rear: an excavator's door, handle at the front edge; front: a road vehicle's), lower_front_pane (true), door_half_pane (true), rear_window (true), roof_crown (0.03), roof_overhang (0.03), sill (0.75 waist: lower edge of the main windows), handle_height (0.9). The door is a panel in its own gap with two hinges and a latch. door_length (0 = 0.56 x depth, at most 0.85; a long door, e.g. depth - 0.45, has one big window and drops the small one behind it), lining (false; true: trim panels inside on walls, pillars, roof and door cards, 11 mm thick; map role lining to a dark plastic or fabric. Without it the inside is bare paint, so set it on any cab one can look into), full_glass (false; true: one windscreen almost to the floor and a full-length pane in each door: right for any present-day loader, hauler or dozer, with pillar 0.045 and corner 0.06), roof_thickness (0.07; 0.13 for a moulded cap), wipers (false; true: front and rear). The defaults are an excavator's; for a truck: both_doors true, hinges front, lower_front_pane false, door_half_pane false, lining true and a long door, with your own grille and lamps on the nose. Roles paint (the roof), frame (posts and walls) and door (both follow paint when left out; on most real cabs the frame is black or dark grey), glass, seal, trim, floor, lining. Anchors: seat_mount, door_handle, wiper_pivot, mirror_l/r, roof_light_l/r, roof_centre, beacon.
 - operator_station: seat on a pedestal, a console pod each side (dark deck, role frame, over a deep body, role console) with a joystick in a boot, armrests on the seat back, travel levers and pedals, blade lever, throttle, display on an arm from the console, red safety lever, pilot hoses from the console noses down to the floor, floor mat. Origin = on the seat mount surface under the seat, facing +X; the floor is floor_drop below and must reach 0.15 past the console noses (x = console_length - 0.14). seat_width (0.48), seat_height (0.22 cushion top above the mount), back_height (0.55), headrest (true), armrests (true), console_length (0.55), console_width (0.16), safety_lever left|right|both|none (left: on that console's outer side), floor_drop (0.25), lever_reach (0.52 x of the travel levers), travel_levers (2; 0 = none), lever_height (0.52), pedals (true), blade_lever (true), throttle (true), display (true), display_side left|right, hoses (true), mat [length,width] ([0.5,0.6]; 0 = none), suspension (true: boot under the seat), belt (true: a lap belt across the cushion). Roles cushion, frame, console, grip, boot, lever, rubber, metal, screen, mat, safety (red), belt (dark grey webbing; else like the cushion), buckle (else like the frame). Anchors: seat_reference, eye, joystick_l, joystick_r, travel_l, travel_r, blade, throttle, display, safety_lever.
 - hood: engine hood, origin = centre of the rear (cab-side) face at the bottom, nose toward +X. length (1.4), width (1.1), height (0.75), front_width (0.85 of width), drop (0.08 the top falls to the front), crown (0.03), shoulder (0.09), corner (0.12 nose corners in plan), grille [w,h] ([0.55,0.4]), slats (7), slats_along horizontal|vertical, lamps none|round|square, lamp_size (0.13), side_louvres (5; 0 = none), split (0.5; 0 = none: a panel gap across). Roles paint, grille, dark, lens, trim, gap. Anchors: grille_centre, lamp_l/r, top_rear, exhaust, hinge_l/r.
 - fender: round-topped wheel guard, origin = wheel centre, wheel axis Y, front end +X, rolled edge on +Y, stays run out 0.1 past the -Y edge to the frame; side left|right (right: mirrored for the machine's right side, the flap still behind; don't turn it 180, which puts the flap in front). radius (0.62 inside), width (0.4), arc_deg (150), flat_top (0), tilt_deg (0 the arc's middle leans forward by this), thickness (0.006), lip (0.03 rolled edge), stays (2), flap (false). Roles paint, stay, rubber. Anchors: stay_0.., top, front_end, rear_end.
@@ -5677,6 +5677,13 @@ pub struct CabShell {
     pub door_length: f64,
     // Trim panels on the inside: walls, pillars, roof, door cards.
     pub lining: bool,
+    // One tall windscreen almost to the floor and a full-length pane in
+    // each door, as on a present-day loader or hauler.
+    pub full_glass: bool,
+    // The roof cap's thickness.
+    pub roof_thickness: f64,
+    // Wipers on the front and rear glass.
+    pub wipers: bool,
 }
 
 impl Default for CabShell {
@@ -5700,6 +5707,9 @@ impl Default for CabShell {
             handle_height: 0.9,
             door_length: 0.0,
             lining: false,
+            full_glass: false,
+            roof_thickness: 0.07,
+            wipers: false,
         }
     }
 }
@@ -5715,7 +5725,6 @@ pub enum DoorHinges {
 }
 
 const WALL: f32 = 0.04;
-const ROOF_T: f32 = 0.07;
 
 struct CabLay {
     hw: f32,
@@ -5742,6 +5751,7 @@ impl CabShell {
         within("corner", self.corner, 0.03, 0.16)?;
         within("roof_crown", self.roof_crown, 0.0, 0.1)?;
         within("roof_overhang", self.roof_overhang, 0.0, 0.2)?;
+        within("roof_thickness", self.roof_thickness, 0.05, 0.2)?;
         within("sill", self.sill, 0.3, self.height - 0.6)?;
         if self.door_length != 0.0 {
             let most = self.depth - 2.0 * self.corner - 1.2 * self.pillar - 0.06;
@@ -5766,7 +5776,7 @@ impl CabShell {
             cos: a.cos(),
             r: self.corner as f32,
             p: self.pillar as f32,
-            zt: h - self.roof_crown as f32 - ROOF_T + 0.012,
+            zt: h - self.roof_crown as f32 - self.roof_thickness as f32 + 0.012,
             waist: self.sill as f32,
             xb: hd - self.corner as f32 / a.cos() - self.pillar as f32 * 0.6 - door,
         }
@@ -5776,19 +5786,20 @@ impl CabShell {
         let l = self.lay();
         let oh = self.roof_overhang as f32;
         let roof_z1 = l.h - self.roof_crown as f32;
+        let roof_t = self.roof_thickness as f32;
         Slab {
-            top_r: 0.03,
+            top_r: (0.45 * roof_t).max(0.03),
             bot_r: 0.012,
             crown: self.roof_crown as f32,
             ..Slab::new(
                 rrect(
                     -l.hd - oh,
-                    self.front_x(roof_z1 - ROOF_T) + oh + 0.03,
+                    self.front_x(roof_z1 - roof_t) + oh + 0.03,
                     -l.hw - oh,
                     l.hw + oh,
                     l.r + oh,
                 ),
-                roof_z1 - ROOF_T,
+                roof_z1 - roof_t,
                 roof_z1,
             )
         }
@@ -5821,13 +5832,11 @@ impl CabShell {
         let fx = |z: f32| self.front_x(z);
         let (_, rb) = self.roof().build(&[]);
         let on = |x: f32, y: f32| rb.on_top(Vec2::new(x, y));
+        let wz = if self.full_glass { 0.16 } else { l.waist } - 0.03;
         named(vec![
             ("seat_mount", Vec3::new(-0.3 * l.hd, 0.0, 0.02)),
             ("door_handle", Vec3::new(self.handle_x(), ds * l.hw, hh)),
-            (
-                "wiper_pivot",
-                Vec3::new(fx(l.waist - 0.03), 0.0, l.waist - 0.03),
-            ),
+            ("wiper_pivot", Vec3::new(fx(wz), 0.0, wz)),
             (
                 "mirror_l",
                 Vec3::new(fx(0.75 * l.h) - l.r, l.hw, 0.75 * l.h),
@@ -5842,6 +5851,43 @@ impl CabShell {
             ("beacon", on(-l.hd + 0.2, 0.0)),
         ])
     }
+}
+
+/// A parked wiper in a wall's own plane (see `glazing`): its spindle under
+/// the glass at (`u`, `v0`), the arm up over it, the blade on the pane.
+fn wiper(u: f32, v0: f32, v1: f32) -> Vec<MeshData> {
+    let face = 0.5 * WALL;
+    let pane = face - 0.0105;
+    let h = v1 - v0;
+    let (b0, b1) = (v0 + 0.14 * h, v0 + 0.8 * h);
+    let bar = |lo: Vec3, hi: Vec3, b: f32| boxed(lo, hi, b);
+    let ym = 0.5 * (b0 + b1);
+    let mut arm = gen::at(
+        gen::rcyl(0.019, -0.003, 0.034, 0.005, 20),
+        Vec3::new(u, v0 - 0.032, face),
+    );
+    merge(
+        &mut arm,
+        bar(
+            Vec3::new(u - 0.0085, v0 - 0.034, face + 0.018),
+            Vec3::new(u + 0.0085, ym + 0.02, face + 0.027),
+            0.002,
+        ),
+    );
+    merge(
+        &mut arm,
+        bar(
+            Vec3::new(u - 0.006, b0 + 0.06, face + 0.008),
+            Vec3::new(u + 0.006, b1 - 0.06, face + 0.0185),
+            0.002,
+        ),
+    );
+    let blade = bar(
+        Vec3::new(u - 0.0035, b0, pane - 0.0005),
+        Vec3::new(u + 0.0035, b1, face + 0.009),
+        0.001,
+    );
+    vec![arm, blade]
 }
 
 /// A window in a wall: the seal ring and the pane, in the wall's own
@@ -5986,6 +6032,7 @@ pub(crate) fn cab_shell(c: &CabShell) -> Vec<(String, MeshData)> {
     for side in [Side::Right, Side::Left] {
         let is_door = c.both_doors || side == c.door_side;
         let mut paint = MeshData::default();
+        let mut leaf = MeshData::default();
         let mut seal = MeshData::default();
         let mut glass = MeshData::default();
         let mut trim = MeshData::default();
@@ -6027,15 +6074,20 @@ pub(crate) fn cab_shell(c: &CabShell) -> Vec<(String, MeshData)> {
             let mut dh: Vec<Vec<Vec2>> = Vec::new();
             let mut dp: Vec<Vec<Vec2>> = Vec::new();
             let dfe = |z: f32| fe(z) - gap - l.p * 0.8;
+            let wd = if c.full_glass {
+                0.05 + gap + 1.5 * l.p
+            } else {
+                l.waist
+            };
             let upper = vec![
-                v2(l.xb + gap + l.p * 0.8, l.waist),
-                v2(dfe(l.waist), l.waist),
+                v2(l.xb + gap + l.p * 0.8, wd),
+                v2(dfe(wd), wd),
                 v2(dfe(head - l.p * 0.6), head - l.p * 0.6),
                 v2(l.xb + gap + l.p * 0.8, head - l.p * 0.6),
             ];
             dh.push(round_convex(&upper, rw * 0.8));
             dp.push(upper);
-            if c.door_half_pane && l.waist > 0.5 {
+            if c.door_half_pane && l.waist > 0.5 && !c.full_glass {
                 let lower = vec![
                     v2(l.xb + gap + l.p * 0.8, 0.05 + gap + l.p),
                     v2(dfe(0.2), 0.05 + gap + l.p),
@@ -6048,7 +6100,7 @@ pub(crate) fn cab_shell(c: &CabShell) -> Vec<(String, MeshData)> {
             let dt = WALL - 0.006;
             let yd = -(l.hw - 0.5 * dt);
             merge(
-                &mut paint,
+                &mut leaf,
                 to_side(
                     crate::profile::prism(&round_convex(&door, 0.03), &dh, dt, 0.005),
                     yd,
@@ -6112,11 +6164,14 @@ pub(crate) fn cab_shell(c: &CabShell) -> Vec<(String, MeshData)> {
             }
         }
         if side == Side::Left {
-            for m in [&mut paint, &mut seal, &mut glass, &mut trim, &mut line] {
+            for m in [
+                &mut paint, &mut leaf, &mut seal, &mut glass, &mut trim, &mut line,
+            ] {
                 mirror_y(m);
             }
         }
-        o.add("paint", paint);
+        o.add("frame", paint);
+        o.add("door", leaf);
         o.add("seal", seal);
         o.add("glass", glass);
         o.add("trim", trim);
@@ -6132,13 +6187,13 @@ pub(crate) fn cab_shell(c: &CabShell) -> Vec<(String, MeshData)> {
     let slant = l.zt / l.cos;
     let fy = l.hw - l.r;
     let to_front = |m: MeshData| place(m, qf, Vec3::new(l.hd, 0.0, 0.0) - out * (0.5 * WALL));
-    let vw = l.waist / l.cos;
+    let vw = if c.full_glass { 0.16 } else { l.waist } / l.cos;
     let vh = head / l.cos;
     let wy = fy - 0.6 * l.p;
     let screen = vec![v2(-wy, vw), v2(wy, vw), v2(wy, vh), v2(-wy, vh)];
     let mut fholes = vec![round_convex(&screen, rw)];
     let mut fpanes = vec![screen];
-    if c.lower_front_pane && l.waist > 0.45 {
+    if c.lower_front_pane && l.waist > 0.45 && !c.full_glass {
         let low = vec![
             v2(-wy, 0.16),
             v2(wy, 0.16),
@@ -6149,7 +6204,7 @@ pub(crate) fn cab_shell(c: &CabShell) -> Vec<(String, MeshData)> {
         fpanes.push(low);
     }
     o.add(
-        "paint",
+        "frame",
         to_front(crate::profile::prism(
             &[v2(-fy, 0.0), v2(fy, 0.0), v2(fy, slant), v2(-fy, slant)],
             &fholes,
@@ -6217,7 +6272,7 @@ pub(crate) fn cab_shell(c: &CabShell) -> Vec<(String, MeshData)> {
                 ),
             );
         }
-        let zr = l.h - c.roof_crown as f32 - ROOF_T;
+        let zr = l.h - c.roof_crown as f32 - c.roof_thickness as f32;
         o.add("lining", {
             // Its corners are cut off just clear of the pillars.
             let (xa, xb) = (-l.hd + 0.5 * WALL, fx(zr) - 0.5 * WALL);
@@ -6248,7 +6303,7 @@ pub(crate) fn cab_shell(c: &CabShell) -> Vec<(String, MeshData)> {
         o.add("glass", to_front(g));
     }
     o.add(
-        "paint",
+        "frame",
         to_rear(crate::profile::prism(
             &[v2(-fy, 0.0), v2(fy, 0.0), v2(fy, l.zt), v2(-fy, l.zt)],
             &rholes,
@@ -6265,7 +6320,7 @@ pub(crate) fn cab_shell(c: &CabShell) -> Vec<(String, MeshData)> {
     for sy in [1.0f32, -1.0] {
         let y = sy * (l.hw - l.r);
         o.add(
-            "paint",
+            "frame",
             tube(
                 &[
                     Vec3::new(fx(0.0) - back, y, 0.0),
@@ -6276,7 +6331,7 @@ pub(crate) fn cab_shell(c: &CabShell) -> Vec<(String, MeshData)> {
             ),
         );
         o.add(
-            "paint",
+            "frame",
             tube(
                 &[
                     Vec3::new(-l.hd + l.r, y, 0.0),
@@ -6287,6 +6342,16 @@ pub(crate) fn cab_shell(c: &CabShell) -> Vec<(String, MeshData)> {
             ),
         );
     }
+    if c.wipers {
+        for m in wiper(-0.3 * wy, vw, vh) {
+            o.add("trim", to_front(m));
+        }
+        if c.rear_window {
+            for m in wiper(0.0, l.waist + 0.1, head) {
+                o.add("trim", to_rear(m));
+            }
+        }
+    }
     // ---- Roof: crowned, a drip rail round its edge.
     let roof_z1 = l.h - c.roof_crown as f32;
     let roof = c.roof();
@@ -6296,7 +6361,7 @@ pub(crate) fn cab_shell(c: &CabShell) -> Vec<(String, MeshData)> {
         .wall
         .cols
         .iter()
-        .map(|k| (k.p + k.n * 0.003).extend(roof_z1 - ROOF_T + 0.02))
+        .map(|k| (k.p + k.n * 0.003).extend(roof_z1 - c.roof_thickness as f32 + 0.02))
         .collect();
     o.add("paint", smooth::sweep(&rail, true, 0.008, 8));
     // ---- Floor.
