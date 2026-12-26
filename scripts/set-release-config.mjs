@@ -1,6 +1,6 @@
 // Stamps the release version (and, when the signing key is configured, the
 // updater public key) into tauri.conf.json before the CI release build.
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 const path = "app/src-tauri/tauri.conf.json";
 const conf = JSON.parse(readFileSync(path, "utf8"));
@@ -16,6 +16,11 @@ if (process.env.HAS_SIGNING_KEY === "true" && pubkey) {
 } else {
   console.log(`version ${version}, auto-update artifacts OFF (signing key or public key not configured)`);
 }
+// The full licence texts, collected in CI (tools/third_party.py --texts).
+if (existsSync("app/src-tauri/licenses/THIRD-PARTY-LICENSE-TEXTS.txt")) {
+  conf.bundle.resources["licenses/THIRD-PARTY-LICENSE-TEXTS.txt"] = "THIRD-PARTY-LICENSE-TEXTS.txt";
+  console.log("bundling the third-party licence texts");
+}
 const externalBin = [];
 if (process.env.BUNDLE_MCP === "true") {
   // The MCP server Claude Desktop / Claude Code launch, beside the app.
@@ -26,7 +31,7 @@ if (process.env.BUNDLE_OCCT === "true") {
   // The OpenCascade geometry worker installs beside the app; its DLLs go in
   // the resource folder's occt/ (the app puts that folder on the worker's PATH).
   externalBin.push("binaries/vs-worker");
-  conf.bundle.resources = { "occt/*": "occt/" };
+  Object.assign(conf.bundle.resources, { "occt/*": "occt/" });
   console.log("bundling the OpenCascade worker");
 }
 if (externalBin.length) conf.bundle.externalBin = externalBin;

@@ -1,7 +1,7 @@
 # Third-party software
 
 Vehicle Studio is built from the open-source software listed here. Each is used under its own licence;
-the licence texts are in each project's repository.
+the licence texts are in `THIRD-PARTY-LICENSE-TEXTS.txt` in the install folder.
 
 ## OpenCascade Technology (OCCT) 7.8
 
