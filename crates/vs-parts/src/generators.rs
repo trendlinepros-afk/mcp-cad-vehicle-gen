@@ -51,6 +51,7 @@ pub enum Detail {
     Louvres(Louvres),
     Hinge(Hinge),
     Latch(Latch),
+    Decal(crate::decal::Decal),
     FillerCap(FillerCap),
     WeldBead(WeldBead),
     PanelGap(PanelGap),
@@ -542,9 +543,18 @@ impl Default for Beacon {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MirrorSide {
+    Left,
+    Right,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
 pub struct Mirror {
+    /// The side of the machine it is on: `right` reaches out to -Y.
+    pub side: MirrorSide,
     pub reach: f64,
     pub rise: f64,
     /// Glass width and height.
@@ -555,6 +565,7 @@ pub struct Mirror {
 impl Default for Mirror {
     fn default() -> Self {
         Self {
+            side: MirrorSide::Left,
             reach: 0.22,
             rise: 0.22,
             size: [0.16, 0.22],
@@ -700,9 +711,10 @@ pub const DOC: &str = r#"DETAILS: ready-made parts, in a part's "details": [{"ki
 - grating: size [x,y] (0.8,0.4), depth (0.03), pitch (0.033). Role grating.
 - grille: size [x,y] (0.4,0.3), bars (8), along x|y, depth (0.03), bar_diameter (0.012), frame (0.025). Roles frame, bars. louvres: size, slats (6), angle_deg (35), depth (0.04), frame (0.025). Roles frame, slats.
 - hinge: knuckles along Y, leaves along +-X: length (0.16), diameter (0.022), knuckles (3), leaf_width (0.05). Roles leaf, knuckle. latch: length (0.12). Roles body, handle, lock. filler_cap: diameter (0.09). Roles neck, cap.
+- decal: the stickers a real machine carries, as symbols without words, its top toward +Y. It moves by itself to the part's nearest flat spot facing its way (within about 0.2 m), so an approximate position will do: sign warning (beside pinch points, on the arm) | crush | hot (by the exhaust) | no_step (on covers) | lift (at lifting eyes) | tie_down (at tie-down rings) | grease | fuel (by the filler) | hazard (diagonal bands on a counterweight's or bumper's edges) | data_plate (riveted, by the cab door or on the frame), size [w,h] (0.08,0.08; hazard e.g. [0.6,0.08], data_plate [0.12,0.08]). Roles base (yellow, white or bare metal: always map it) and ink (black). On a wall facing +Y with Z up: rotation_deg [90,0,180]; facing -Y [90,0,0]; facing +X [90,0,90]; facing -X [90,0,-90]. {"kind":"decal","sign":"warning","materials":{"base":"sign_yellow","ink":"sign_black"}}
 - weld_bead: points (2+, along the joint), size (0.008). Role weld. panel_gap: points (2+, each [x, y, z], on the surface), width (0.004): a thin strip just proud of the surface, straight between points (on a curved panel give enough points to follow it); give it a dark material. Role gap.
 - work_light: faces +X: width (0.12), round (false). Roles body, lens, bracket. beacon: diameter (0.12), height (0.14). Roles base, dome.
-- mirror: on a wall at y=0 (wall at -Y): arm out +Y by reach (0.22) then up rise (0.22); glass faces -X: size [w,h] (0.16,0.22), rod_diameter (0.02). Roles arm, housing, glass.
+- mirror: on a wall at y=0 (side left: wall at -Y, arm out to +Y; side right: the other way round, never turned): arm out by reach (0.22) then up rise (0.22); glass faces -X: size [w,h] (0.16,0.22), rod_diameter (0.02). Roles arm, housing, glass.
 - wiper: pivot at origin, arm along +X: length (0.5), blade (0.45, along Y). Roles arm, blade.
 - exhaust: open pipe up +Z with a visible bore: diameter (0.08), height (0.4), tip angled|straight|rain_cap (angled bends to -X); flange, bolts, clamp and stay. Roles pipe, bracket, cap.
 - seat: on a floor at z=0, faces +X: width (0.5), height (0.45 cushion top), back_height (0.55), armrests (true), belt (true: a lap belt across the cushion with its reel and buckle). Roles cushion, frame, belt (dark grey webbing; else like the cushion), buckle (else like the frame). {"kind":"seat","width":0.45}
@@ -727,6 +739,7 @@ impl Detail {
             Detail::Louvres(_) => "louvres",
             Detail::Hinge(_) => "hinge",
             Detail::Latch(_) => "latch",
+            Detail::Decal(_) => "decal",
             Detail::FillerCap(_) => "filler_cap",
             Detail::WeldBead(_) => "weld_bead",
             Detail::PanelGap(_) => "panel_gap",
@@ -797,6 +810,7 @@ impl Detail {
             Detail::Louvres(_) => &["frame", "slats"],
             Detail::Hinge(_) => &["leaf", "knuckle"],
             Detail::Latch(_) => &["body", "handle", "lock"],
+            Detail::Decal(_) => &["base", "ink"],
             Detail::FillerCap(_) => &["neck", "cap"],
             Detail::WeldBead(_) => &["weld"],
             Detail::PanelGap(_) => &["gap"],
@@ -1005,6 +1019,10 @@ impl Detail {
                 count("knuckles", h.knuckles, 2, 9)
             }
             Detail::Latch(l) => within("length", l.length, 0.05, 0.4),
+            Detail::Decal(d) => {
+                within("size[0]", d.size[0], 0.02, 3.0)?;
+                within("size[1]", d.size[1], 0.02, 1.0)
+            }
             Detail::FillerCap(f) => within("diameter", f.diameter, 0.03, 0.3),
             Detail::WeldBead(w) => {
                 points(&w.points)?;
@@ -1152,6 +1170,7 @@ pub fn expand(d: &Detail) -> Result<Vec<(String, MeshData)>, String> {
         Detail::Louvres(l) => louvres(l, &mut o),
         Detail::Hinge(h) => hinge(h, &mut o),
         Detail::Latch(l) => latch(l, &mut o),
+        Detail::Decal(d) => crate::decal::decal(d, &mut o),
         Detail::FillerCap(f) => filler_cap(f, &mut o),
         Detail::WeldBead(w) => weld_bead(w, &mut o),
         Detail::PanelGap(p) => panel_gap(p, &mut o),
@@ -2582,7 +2601,7 @@ fn mirror(m: &Mirror, o: &mut Out) -> Result<(), String> {
     let c = Vec3::new(0.005, reach, rise + hh * 0.5 - 0.012);
     o.add(
         "housing",
-        at(smooth::rounded([0.05, hw, hh], Soft::round(0.012)), c),
+        at(smooth::rounded([0.05, hw, hh], Soft::round(0.02)), c),
     );
     let glass = bevel_prism(
         &crect(gw * 0.5, gh * 0.5, 0.008),
@@ -2592,6 +2611,16 @@ fn mirror(m: &Mirror, o: &mut Out) -> Result<(), String> {
         0.0,
     );
     o.add("glass", place(glass, q_prof_x(), Vec3::new(c.x, c.y, c.z)));
+    if m.side == MirrorSide::Right {
+        for (_, mesh) in o.0.iter_mut() {
+            for v in mesh.positions.iter_mut().chain(mesh.normals.iter_mut()) {
+                v[1] = -v[1];
+            }
+            for t in mesh.indices.chunks_exact_mut(3) {
+                t.swap(1, 2);
+            }
+        }
+    }
     Ok(())
 }
 
@@ -3050,6 +3079,11 @@ mod tests {
             ),
             c(r#"{"kind":"leaf_axle"}"#, [0.0, 0.0, 0.145], up),
             c(
+                r#"{"kind":"leaf_axle","underslung":true,"frame_z":0.16,"arch":0.05}"#,
+                [0.0, 0.0, 0.145],
+                up,
+            ),
+            c(
                 r#"{"kind":"leaf_axle","style":"drive","spring_length":1.3,"leaves":9,"leaf_width":0.09,"leaf_thickness":0.013,"arch":0.11,"beam":0.13,"drum":0.42,"frame_z":0.46,"spring_spacing":0.86,"track":1.7,"shocks":true}"#,
                 [0.0, 0.0, 0.205],
                 up,
@@ -3120,6 +3154,24 @@ mod tests {
             ),
             c(r#"{"kind":"latch"}"#, up, up),
             c(r#"{"kind":"latch","length":0.25}"#, up, up),
+            c(r#"{"kind":"decal","sign":"warning"}"#, up, up),
+            c(r#"{"kind":"decal","sign":"crush"}"#, up, up),
+            c(r#"{"kind":"decal","sign":"hot"}"#, up, up),
+            c(r#"{"kind":"decal","sign":"no_step"}"#, up, up),
+            c(r#"{"kind":"decal","sign":"lift"}"#, up, up),
+            c(r#"{"kind":"decal","sign":"tie_down"}"#, up, up),
+            c(r#"{"kind":"decal","sign":"grease"}"#, up, up),
+            c(r#"{"kind":"decal","sign":"fuel"}"#, up, up),
+            c(
+                r#"{"kind":"decal","sign":"hazard","size":[0.6,0.08]}"#,
+                up,
+                up,
+            ),
+            c(
+                r#"{"kind":"decal","sign":"data_plate","size":[0.12,0.08]}"#,
+                up,
+                up,
+            ),
             c(r#"{"kind":"filler_cap"}"#, up, up),
             c(r#"{"kind":"filler_cap","diameter":0.18}"#, up, up),
             c(

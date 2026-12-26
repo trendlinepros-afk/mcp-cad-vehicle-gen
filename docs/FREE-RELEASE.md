@@ -35,6 +35,7 @@ Checked on 26 December 2026. **Done** means built and tested here (on Linux, wit
 | Web pictures only from public https addresses | Done | For the AI's tools and for paid research, at every redirect. Tested with home-network addresses. |
 | One-page guide per AI | Done | In Settings: "Guide: Claude", "Guide: ChatGPT" (`app/src/guides`). |
 | With pictures | **Open** | Real screenshots need Claude and ChatGPT on a Windows PC. None were made up. |
+| Help at the first start | Done | Until the first machine exists, the main page shows three steps: connect your AI, test it, copy a first request. Also in Settings, First steps. A machine an AI makes appears in the list within seconds. |
 | "Test connection" in plain words | Done | It starts the connector and asks for its tools, tests the projects folder, and reads the settings of Claude Desktop and ChatGPT for typing mistakes, a wrong path, an old copy or a switched-off entry. It can't see an extension added with the button, and says so. |
 
 ### ChatGPT: the options
@@ -76,6 +77,7 @@ ChatGPT stops waiting for a step after 60 seconds, and painting a large machine 
 | No usage data without asking | Done | None is sent. The app asks GitHub for a newer version when it starts, which shows GitHub the PC's address like any download. Settings says so. |
 | Says it's beta | Done | Beside the name, and in Settings. |
 | "Report a problem" | Done, not tried on Windows | Saves a text file on the desktop and shows all of it. Key, photos, models, user name, folders, project files, e-mail and web pages are taken out (tested). It sends nothing. **Needs owner:** where players should send it. |
+| Clean uninstall | Done, not tried on Windows | The uninstaller removes the program and downloaded textures. With "Delete the application data" ticked it also removes the settings and the saved API key. Projects in Documents always stay. An extension added to Claude is removed in Claude, and Settings says so. |
 | Never deletes a project by itself | Done | The app has no delete button. An AI's delete needs the project's name and moves the folder to `_deleted`. |
 
 ## Signing: two different things
@@ -99,7 +101,7 @@ Tauri's own updater can check one, but its public key in `tauri.conf.json` is em
 2. Add the GitHub secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and the variable `TAURI_UPDATER_PUBKEY`.
 3. Keep the private key and password safe and out of the repository. If they are lost, installed copies can never accept another update.
 
-The workflow then signs releases. **Open after that:** the app's update button must use Tauri's checked updater instead of its own download. Until then the signature exists but nobody checks it. Do this before many people have the app. Turn on two-factor sign-in for the GitHub account now.
+The workflow then signs releases, and copies built from then on accept only an update signed with that key: the app switches to Tauri's checked updater by itself when the public key is built in (done, but it can't be tried without a key). Copies installed before that still take one unsigned update, which brings them over. Do this before many people have the app. Turn on two-factor sign-in for the GitHub account now.
 
 ## To try on Windows
 
@@ -112,4 +114,15 @@ On a clean Windows 10 and a clean Windows 11, without developer tools:
 5. The same with the ChatGPT desktop app.
 6. Export, save a problem report, and read it.
 7. Update from the version before.
-8. Uninstall. The projects in Documents should stay. An API key stays in the Windows credential store until it's removed in Settings.
+8. Uninstall once without and once with "Delete the application data". The projects in Documents should stay both times; with it ticked, the API key should be gone from the Windows credential store (Credential Manager, Windows Credentials).
+
+## Only the owner can decide
+
+1. Whether the repository stays public, and where downloads live if it doesn't.
+2. Whether to rewrite history to remove the e-mail address in commit `3f317c7`.
+3. Buying a signing certificate for the installer, and which one.
+4. Making and keeping the update key (three steps above).
+5. Where players send problem reports (e-mail, GitHub issues, a form).
+6. Whether ChatGPT is supported only through its desktop app (advised) or also on the web.
+7. The licence the free app is given out under, its name and its price.
+8. The day it goes public.

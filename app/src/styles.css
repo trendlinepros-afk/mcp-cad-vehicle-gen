@@ -332,3 +332,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 .vp-dead ul { padding-left: 20px; margin: 8px 0; }
 .chat-cost { grid-column: span 2; }
 .chat-cost input { width: 4.6em; padding: 1px 4px; font-size: 12px; }
+
+.first-steps { max-width: 640px; text-align: left; }
+.first-steps ol { padding-left: 1.3em; }
+.first-steps li { margin: 14px 0; line-height: 1.5; }
+.first-steps li .row { margin-top: 8px; }

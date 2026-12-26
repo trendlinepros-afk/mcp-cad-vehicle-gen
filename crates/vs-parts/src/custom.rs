@@ -461,6 +461,10 @@ pub struct CustomHose {
     pub to: HoseEnd,
     /// Outer diameter (0.015 to 0.03 on most machines).
     pub diameter: f64,
+    /// Its length: the slack loops out along both dirs as the ends come
+    /// together. Left out: it grows and shrinks with the gap.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length: Option<f64>,
     pub material: String,
     /// The crimped fittings at both ends (left out: the hose's material).
     #[serde(default)]
@@ -755,6 +759,9 @@ impl CustomMachine {
             }
             if !(0.005..=0.2).contains(&h.diameter) {
                 return err("diameter must be 0.005 to 0.2 m".into());
+            }
+            if h.length.is_some_and(|l| !(0.05..=20.0).contains(&l)) {
+                return err("length must be 0.05 to 20 m".into());
             }
             if names.contains_key(h.name.as_str()) || others.insert(h.name.as_str(), ()).is_some() {
                 return err("name already used".into());
@@ -1243,6 +1250,7 @@ pub fn build<K: Kernel>(k: &mut K, m: &CustomMachine) -> BuildResult<Scene> {
         .enumerate()
         .map(|(i, mm)| (mm.name.as_str(), i))
         .collect();
+    let mut stickers: Vec<Sticker> = Vec::new();
     let mut node_of: HashMap<&str, usize> = HashMap::new();
     let mut drive_of: HashMap<&str, usize> = HashMap::new();
     if m.parts.is_empty() {
@@ -1319,6 +1327,7 @@ pub fn build<K: Kernel>(k: &mut K, m: &CustomMachine) -> BuildResult<Scene> {
                 d.position[1] as f32,
                 d.position[2] as f32,
             );
+            let mut film = Vec::new();
             for (role, mesh) in meshes {
                 let mat = d
                     .materials
@@ -1329,7 +1338,21 @@ pub fn build<K: Kernel>(k: &mut K, m: &CustomMachine) -> BuildResult<Scene> {
                     })
                     .map(|n| mat_index[n.as_str()])
                     .unwrap_or(main);
-                nb.add_mesh(mat, crate::smooth::place(mesh, rot, offset));
+                if let crate::generators::Detail::Decal(_) = &d.kind {
+                    film.push((mat, mesh));
+                } else {
+                    nb.add_mesh(mat, crate::smooth::place(mesh, rot, offset));
+                }
+            }
+            if let crate::generators::Detail::Decal(c) = &d.kind {
+                stickers.push(Sticker {
+                    part: &p.name,
+                    detail: di,
+                    size: [c.size[0] as f32, c.size[1] as f32],
+                    rot,
+                    at: offset,
+                    film,
+                });
             }
         }
         let idx = ctx.push(nb)?;
@@ -1457,6 +1480,7 @@ pub fn build<K: Kernel>(k: &mut K, m: &CustomMachine) -> BuildResult<Scene> {
             b,
             radius: 0.5 * h.diameter as f32,
             material,
+            length: h.length.unwrap_or(0.0) as f32,
         });
     }
     let materials = m
@@ -1475,6 +1499,7 @@ pub fn build<K: Kernel>(k: &mut K, m: &CustomMachine) -> BuildResult<Scene> {
         })
         .collect();
     let mut scene = ctx.finish(materials)?;
+    stick_on(&mut scene, &node_of, stickers)?;
     for (node, material, mesh) in fittings {
         scene.nodes[node].surfaces.push(vs_scene::Surface {
             material,
@@ -1486,6 +1511,121 @@ pub fn build<K: Kernel>(k: &mut K, m: &CustomMachine) -> BuildResult<Scene> {
     // Hinges stop where the part would meet another (real end stops).
     vs_scene::rules::fit_joint_limits(&mut scene, &Default::default());
     Ok(scene)
+}
+
+/// A decal waiting for the part it goes on to be complete.
+struct Sticker<'a> {
+    part: &'a str,
+    detail: usize,
+    size: [f32; 2],
+    rot: glam::Quat,
+    at: glam::Vec3,
+    film: Vec<(usize, vs_scene::MeshData)>,
+}
+
+/// How far off the surface a decal may be placed: it moves onto it.
+const REACH: f32 = 0.15;
+
+/// Lay each decal on the nearest flat spot of its part to where it was put,
+/// turned to lie on it. One that finds none is refused.
+fn stick_on(
+    scene: &mut Scene,
+    node_of: &HashMap<&str, usize>,
+    stickers: Vec<Sticker>,
+) -> BuildResult<()> {
+    use glam::{Quat, Vec3};
+    let mut solid: HashMap<usize, vs_scene::bvh::Bvh> = HashMap::new();
+    let mut laid: Vec<(usize, Vec3, f32)> = Vec::new();
+    for s in stickers {
+        let node = node_of[s.part];
+        let bare = scene.nodes[node].surfaces.is_empty();
+        let bvh = solid.entry(node).or_insert_with(|| {
+            vs_scene::bvh::Bvh::new(
+                scene.nodes[node]
+                    .surfaces
+                    .iter()
+                    .flat_map(|f| {
+                        f.mesh
+                            .indices
+                            .chunks_exact(3)
+                            .map(|t| [0, 1, 2].map(|k| Vec3::from(f.mesh.positions[t[k] as usize])))
+                    })
+                    .collect(),
+            )
+        });
+        let refuse = |why: String| {
+            Err(BuildError::Param(format!(
+                "part `{}`: detail {} (decal): {why}",
+                s.part, s.detail
+            )))
+        };
+        let n = s.rot * Vec3::Z;
+        // The outward surface nearest to `p` along `n`: how far, its normal.
+        let near = |p: Vec3, n: Vec3, reach: f32| {
+            bvh.hits(p + n * reach, -n, 2.0 * reach)
+                .into_iter()
+                .filter(|(_, m)| m.dot(n) > 0.75)
+                .map(|(t, m)| (reach - t, m))
+                .min_by(|a, b| a.0.abs().total_cmp(&b.0.abs()))
+        };
+        // Flat there: the spot, turned to the panel.
+        let (hx, hy) = (0.49 * s.size[0], 0.49 * s.size[1]);
+        let spot = |p: Vec3| -> Option<(Vec3, Quat)> {
+            let (up, m) = near(p, n, REACH)?;
+            let rot = Quat::from_rotation_arc(n, m) * s.rot;
+            let at = p + n * up;
+            let mut high = 0.0f32;
+            for x in [-1.0f32, -0.5, 0.0, 0.5, 1.0] {
+                for y in [-1.0f32, 0.0, 1.0] {
+                    let q = at + rot * Vec3::new(x * hx, y * hy, 0.0);
+                    high = high.max(near(q, m, 0.004)?.0);
+                }
+            }
+            let r = hx.hypot(hy);
+            let free = laid
+                .iter()
+                .all(|(k, c, cr)| *k != node || c.distance(at) > 0.8 * (r + cr));
+            free.then_some((at + m * high, rot))
+        };
+        // Where it was put, else the nearest flat spot round there.
+        let mut round: Vec<(i32, i32)> = (-8..=8)
+            .flat_map(|a| (-8..=8).map(move |b| (a, b)))
+            .filter(|(a, b)| a * a + b * b <= 64)
+            .collect();
+        round.sort_by_key(|(a, b)| a * a + b * b);
+        let mut found = round.into_iter().find_map(|(a, b)| {
+            spot(s.at + s.rot * Vec3::new(0.03 * a as f32, 0.03 * b as f32, 0.0))
+        });
+        if bare {
+            // A part of nothing but decals: they stay where they were put.
+            found = Some((s.at, s.rot));
+        }
+        let Some((at, rot)) = found else {
+            let there = match near(s.at, n, 3.0) {
+                Some((d, _)) if d.abs() > REACH => {
+                    let p = s.at + n * d;
+                    format!(
+                        "; straight along that way there is one at ({:.3}, {:.3}, {:.3})",
+                        p.x, p.y, p.z
+                    )
+                }
+                _ => String::new(),
+            };
+            return refuse(format!(
+                "no flat spot of {:.2} x {:.2} m facing ({:.0}, {:.0}, {:.0}) on this part near its position{there}: move it to a flat panel, turn it to face the way the panel does, or make it smaller",
+                s.size[0], s.size[1], n.x, n.y, n.z
+            ));
+        };
+        laid.push((node, at, hx.hypot(hy)));
+        for (material, mesh) in s.film {
+            scene.nodes[node].surfaces.push(vs_scene::Surface {
+                material,
+                mesh: crate::smooth::place(mesh, rot, at),
+                texture_size: 0,
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Revolute joints that change the distance between nodes `a` and `b`:
@@ -1762,6 +1902,35 @@ mod tests {
             assert!((w[ba].transform_vector3(Vec3::X) - d).length() < 1e-4);
             assert!((w[ro].transform_vector3(Vec3::X) + d).length() < 1e-4);
         }
+    }
+
+    #[test]
+    fn decals_find_the_panel_they_were_meant_for() {
+        let machine = |at: [f64; 3], size: f64| -> CustomMachine {
+            serde_json::from_value(serde_json::json!({
+                "materials": [{"name": "paint", "color": [1, 0.7, 0]}, {"name": "black", "color": [0, 0, 0]}],
+                "parts": [{"name": "box", "material": "paint",
+                    "shapes": [{"shape": {"type": "box", "size": [1.0, 0.6, 0.5]}, "position": [0, 0, 0.25]}],
+                    "details": [{"kind": "decal", "sign": "crush", "size": [size, size], "position": at,
+                        "rotation_deg": [90, 0, 180], "materials": {"base": "paint", "ink": "black"}}]}]
+            }))
+            .unwrap()
+        };
+        // 5 cm off the side and half over its top edge: it slides on.
+        let s = build(&mut PreviewKernel::new(), &machine([0.2, 0.35, 0.5], 0.1)).unwrap();
+        let v = vs_scene::rules::check(&s, &Default::default());
+        assert!(v.is_empty(), "{}", vs_scene::rules::report(&v));
+        let ink = s.nodes[0].surfaces.last().unwrap();
+        for p in &ink.mesh.positions {
+            assert!((p[1] - 0.3).abs() < 0.002 && p[2] < 0.5, "{p:?}");
+        }
+        // Too big for the side, or nowhere near it: refused, saying where.
+        let e = |at, size| match build(&mut PreviewKernel::new(), &machine(at, size)) {
+            Err(e) => e.to_string(),
+            Ok(_) => panic!("accepted"),
+        };
+        assert!(e([0.2, 0.3, 0.25], 0.6).contains("no flat spot"));
+        assert!(e([0.2, 1.3, 0.25], 0.1).contains("(0.200, 0.300, 0.250)"));
     }
 
     #[test]

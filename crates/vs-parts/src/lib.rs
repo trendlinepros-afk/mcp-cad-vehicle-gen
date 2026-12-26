@@ -3,6 +3,7 @@
 
 pub mod builder;
 pub mod custom;
+mod decal;
 pub mod details;
 pub mod excavator;
 pub mod generators;

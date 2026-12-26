@@ -4,6 +4,7 @@ import { UpdateCheck } from "./Updater";
 import { Workspace } from "./Workspace";
 import { Knowledge } from "./Knowledge";
 import { Settings } from "./Settings";
+import { FirstSteps } from "./FirstSteps";
 
 function classLabel(c: MachineClass) {
   return MACHINE_CLASSES.find((m) => m.value === c)?.label ?? c;
@@ -36,6 +37,11 @@ export default function App() {
       .then((fs) => setFields(Object.fromEntries(fs.map((f) => [f.family, f.fields]))))
       .catch((e) => setError(String(e)));
     refresh();
+    // A connected AI makes projects too: they show up by themselves.
+    const t = setInterval(() => {
+      api.listProjects().then(setList).catch(() => {});
+    }, 4000);
+    return () => clearInterval(t);
   }, [refresh]);
 
   const create = async (e: React.FormEvent) => {
@@ -161,12 +167,18 @@ export default function App() {
           <Workspace key={current.path} project={current} fields={fields} />
         ) : (
           <div className="empty">
-            <h2>Pick or create a machine</h2>
-            <p className="muted">Each machine is a project folder with its photos, spec, versions and exports.</p>
-            <p className="muted">
-              Your own Claude or ChatGPT does the designing, at no extra cost.{" "}
-              <button className="link" onClick={() => setShowSettings(true)}>Connect it in Settings</button>
-            </p>
+            {list.projects.length === 0 ? (
+              <FirstSteps onSettings={() => setShowSettings(true)} />
+            ) : (
+              <>
+                <h2>Pick or create a machine</h2>
+                <p className="muted">Each machine is a project folder with its photos, spec, versions and exports.</p>
+                <p className="muted">
+                  Your own Claude or ChatGPT does the designing, at no extra cost.{" "}
+                  <button className="link" onClick={() => setShowSettings(true)}>Connect it in Settings</button>
+                </p>
+              </>
+            )}
             {info && <p className="muted small">Geometry kernel: {info.kernel}</p>}
           </div>
         )}

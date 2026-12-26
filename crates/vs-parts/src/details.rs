@@ -689,5 +689,6 @@ pub fn hose(ctx: &mut Vec<Hose>, name: String, a: Anchor, b: Anchor, radius: f32
         b,
         radius,
         material,
+        length: 0.0,
     });
 }

@@ -1239,6 +1239,16 @@ async fn check_update(app: tauri::AppHandle) -> Result<UpdateInfo, String> {
     })
 }
 
+/// Was this copy built with the public half of an update key?
+fn signed_updates(config: &tauri::Config) -> bool {
+    config
+        .plugins
+        .0
+        .get("updater")
+        .and_then(|u| u["pubkey"].as_str())
+        .is_some_and(|k| !k.trim().is_empty())
+}
+
 /// Download the installer (emitting `update-progress` 0-100), start it,
 /// and quit so it can replace the app. The installer restarts the app.
 #[tauri::command]
@@ -1248,6 +1258,33 @@ async fn install_update(app: tauri::AppHandle, url: String) -> Result<(), String
         .starts_with("https://github.com/trendlinepros-afk/mcp-cad-vehicle-gen/releases/download/")
     {
         return Err("refusing to install from an unexpected address".into());
+    }
+    // A release built with the owner's update key: only an installer signed
+    // with it is accepted, and there is no way round to the unsigned path.
+    if signed_updates(app.config()) {
+        use tauri_plugin_updater::UpdaterExt;
+        let update = app
+            .updater()
+            .map_err(|e| e.to_string())?
+            .check()
+            .await
+            .map_err(|e| format!("couldn't check the update's signature: {e}"))?
+            .ok_or("this release has no signed update for this PC")?;
+        let mut got = 0u64;
+        let progress = app.clone();
+        update
+            .download_and_install(
+                move |chunk, total| {
+                    got += chunk as u64;
+                    if let Some(pct) = total.and_then(|t| (got * 100).checked_div(t)) {
+                        let _ = progress.emit("update-progress", pct as u32);
+                    }
+                },
+                || {},
+            )
+            .await
+            .map_err(|e| format!("the update was refused: {e}"))?;
+        app.restart();
     }
     let mut resp = http()?
         .get(&url)
