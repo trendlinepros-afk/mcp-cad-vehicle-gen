@@ -446,11 +446,33 @@ pub fn shade(r: &Recipe, ctx: &Ctx) -> Texel {
             // the part cuts, solid at the edge, broken further back.
             if ctx.rub > 0.0 {
                 let s = ctx.rub_c;
-                let fine = fbm3(Vec3::new(s.x * 85.0, s.y * 85.0, s.z * 3.5), 4, r.seed ^ 51);
-                let broad = fbm3(Vec3::new(s.x * 14.0, s.y * 14.0, s.z * 3.0), 3, r.seed ^ 52);
-                let aged = smoothstep(0.02, 0.35, c) * (0.75 + 0.35 * wear) * l.chips.min(1.3);
-                let worn = ctx.rub * aged * 1.3 + (fine - 0.5) * 0.9 + (broad - 0.5) * 0.7;
-                let bare = smoothstep(0.6, 0.72, worn) * smoothstep(0.0, 0.1, l.chips);
+                // Broad scoured areas with soft borders, thinning paint in
+                // between, and single scratches running out of them.
+                let fine = fbm3(
+                    Vec3::new(s.x * 70.0, s.y * 70.0, s.z * 11.0),
+                    4,
+                    r.seed ^ 51,
+                );
+                let broad = fbm3(Vec3::new(s.x * 3.2, s.y * 3.2, s.z * 2.4), 4, r.seed ^ 52);
+                let aged = smoothstep(0.02, 0.35, c) * (0.8 + 0.35 * wear) * l.chips.min(1.3);
+                let on = smoothstep(0.0, 0.1, l.chips);
+                let worn = ctx.rub * aged * 1.5 + (broad - 0.5) * 1.1 + (fine - 0.5) * 0.3;
+                let score = {
+                    let g = fbm3(
+                        Vec3::new(s.x * 260.0, s.y * 260.0, s.z * 2.2),
+                        2,
+                        r.seed ^ 54,
+                    );
+                    smoothstep(0.7, 0.8, g) * smoothstep(0.15, 0.5, worn)
+                };
+                let thin = smoothstep(0.42, 0.68, worn) * on;
+                t.albedo = mix(
+                    t.albedo,
+                    t.albedo * 0.6 + Vec3::new(0.06, 0.055, 0.05),
+                    thin * 0.6,
+                );
+                t.rough = lerp(t.rough, 0.5, thin);
+                let bare = (smoothstep(0.56, 0.86, worn) + 0.7 * score).min(1.0) * on;
                 let grain = fbm3(
                     Vec3::new(s.x * 420.0, s.y * 420.0, s.z * 9.0),
                     3,
@@ -481,10 +503,18 @@ pub fn shade(r: &Recipe, ctx: &Ctx) -> Texel {
             t.metal = r.metal.min(0.6);
             t.detail = detail(&base_s, 1.0);
             let rust_s = sample(r.rust, ctx.q, 0.9);
-            let patches = smoothstep(0.55, 0.8, fbm3(ctx.p * 5.0, 4, r.seed)) * (0.15 + c) * l.rust;
-            let rust_col = rust_s
-                .map(|s| s.color)
-                .unwrap_or(Vec3::new(0.22, 0.09, 0.04));
+            let n2 = fbm3(ctx.p * 40.0, 4, r.seed ^ 61);
+            let patches = smoothstep(
+                0.55,
+                1.05,
+                fbm3(ctx.p * 5.0, 4, r.seed) * 0.75 + n2 * 0.35 + (1.0 - ctx.ao) * 0.4,
+            ) * (0.15 + c)
+                * l.rust;
+            let rust_col = rust_s.map(|s| s.color).unwrap_or(mix(
+                Vec3::new(0.07, 0.045, 0.034),
+                Vec3::new(0.18, 0.085, 0.045),
+                smoothstep(0.42, 0.62, n2),
+            ));
             t.albedo = mix(t.albedo, rust_col, patches.clamp(0.0, 0.85));
         }
         Finish::BareSteel => {
@@ -492,13 +522,62 @@ pub fn shade(r: &Recipe, ctx: &Ctx) -> Texel {
             t.rough = lib_rough(&base_s, r.rough, 0.5);
             t.detail = detail(&base_s, 0.6);
             let rust_s = sample(r.rust, ctx.q, 0.9);
-            let patches = smoothstep(0.5, 0.75, fbm3(ctx.p * 6.0, 5, r.seed)) * (0.2 + c) * l.rust;
-            let rust_col = rust_s
-                .map(|s| s.color)
-                .unwrap_or(Vec3::new(0.24, 0.1, 0.04));
-            t.albedo = mix(t.albedo, rust_col, patches.clamp(0.0, 0.9));
+            // Rust is a thin brown bloom in corners and along lower edges,
+            // darker where it is old; never round orange clouds.
+            let n1 = fbm3(ctx.p * 5.0, 5, r.seed);
+            let n2 = fbm3(ctx.p * 46.0, 4, r.seed ^ 61);
+            let sheltered = (1.0 - ctx.ao) * 0.9;
+            let polished = if ctx.rub > 0.0 {
+                let s = ctx.rub_c;
+                let broad = fbm3(Vec3::new(s.x * 3.5, s.y * 3.5, s.z * 1.2), 4, r.seed ^ 62);
+                smoothstep(
+                    0.3,
+                    0.75,
+                    ctx.rub * 1.15 + (broad - 0.5) * 0.7 - sheltered * 0.5,
+                )
+            } else {
+                0.0
+            };
+            let patches = smoothstep(0.55, 1.05, n1 * 0.75 + n2 * 0.35 + sheltered * 0.55)
+                * (0.25 + 1.1 * c)
+                * l.rust
+                * (1.0 - 0.92 * polished);
+            let rust_col = rust_s.map(|s| s.color).unwrap_or(mix(
+                Vec3::new(0.075, 0.045, 0.032),
+                Vec3::new(0.2, 0.09, 0.042),
+                smoothstep(0.42, 0.62, n2),
+            ));
+            t.albedo = mix(t.albedo, rust_col, patches.clamp(0.0, 0.85));
             t.metal *= 1.0 - patches.clamp(0.0, 0.8);
-            t.rough = lerp(t.rough, 0.9, patches);
+            t.rough = lerp(t.rough, 0.85, patches);
+            if ctx.rub > 0.0 {
+                // Scoured bright by rock along its way, soil packed where
+                // nothing slides.
+                let s = ctx.rub_c;
+                let grain = fbm3(
+                    Vec3::new(s.x * 330.0, s.y * 330.0, s.z * 5.0),
+                    3,
+                    r.seed ^ 63,
+                );
+                let long = fbm3(Vec3::new(s.x * 60.0, s.y * 60.0, s.z * 1.6), 3, r.seed ^ 64);
+                let steel = Vec3::new(0.36, 0.35, 0.335) * (0.55 + 0.6 * grain + 0.3 * long);
+                t.albedo = mix(t.albedo, steel, polished);
+                t.metal = lerp(t.metal, 0.88, polished);
+                t.rough = lerp(t.rough, 0.3 + 0.28 * grain, polished);
+                t.height += polished * (grain - 0.5) * 0.00008;
+                let packed = smoothstep(0.35, 0.8, sheltered * 1.3 + n1 * 0.5)
+                    * (1.0 - polished)
+                    * (0.4 + 0.8 * c)
+                    * l.mud.min(1.4);
+                t.albedo = mix(
+                    t.albedo,
+                    Vec3::new(0.19, 0.14, 0.095) * (0.75 + 0.5 * n2),
+                    packed.clamp(0.0, 0.9),
+                );
+                t.metal *= 1.0 - packed.clamp(0.0, 1.0);
+                t.rough = lerp(t.rough, 0.97, packed);
+                t.height += packed * 0.0012 * n2;
+            }
             // Polished where it rubs: sharp edges.
             let polish = edge_wear(ctx, 0.004, r.seed) * 0.6;
             t.albedo = mix(t.albedo, Vec3::new(0.5, 0.49, 0.47), polish);
@@ -658,6 +737,22 @@ pub fn shade(r: &Recipe, ctx: &Ctx) -> Texel {
         let body = smoothstep(0.42, 0.75, low * 1.15 + mud_n * 0.55 - 0.3);
         let (d1, _, id) = worley2(ctx.q * 40.0, r.seed ^ 23);
         let splat = (1.0 - smoothstep(0.1, 0.25, d1)) * (unit(id) < 0.35 * low) as i32 as f32;
+        // Soil packs into corners and lies on ledges near the ground, however
+        // tough the surface: this is where a working machine is never clean.
+        let near = 1.0 - smoothstep(0.35 * ctx.scale, 1.9 * ctx.scale, ctx.pw.z);
+        let nook = (1.0 - ctx.ao) * 1.1 + up * 0.28 + near * 0.18;
+        let grit = fbm3(ctx.pw * 26.0, 4, r.seed ^ 67);
+        let soil = smoothstep(0.62, 1.02, nook + (mud_n - 0.5) * 0.7 + (grit - 0.5) * 0.35)
+            * near.sqrt()
+            * (0.15 + 1.6 * c).min(1.0)
+            * l.mud.min(1.3)
+            * (1.0 - smoothstep(0.2, 0.7, ctx.rub));
+        let soil_col = Vec3::new(0.2, 0.152, 0.105) * (0.7 + 0.6 * grit);
+        let soil = soil.clamp(0.0, 0.92);
+        t.albedo = mix(t.albedo, soil_col, soil);
+        t.rough = lerp(t.rough, 0.98, soil);
+        t.metal *= 1.0 - soil;
+        t.height += soil * 0.0012 * grit;
         let mud = ((body + splat * 0.8) * (0.3 + 0.9 * c) * wear * l.mud).clamp(0.0, 0.95);
         t.albedo = mix(t.albedo, mud_col, mud);
         t.rough = lerp(t.rough, 1.0, mud);

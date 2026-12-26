@@ -83,6 +83,17 @@ impl DozerHull {
         )
     }
 
+    /// Where a lift cylinder's front hose screws on; the other is 0.07
+    /// behind it. Both leave outward.
+    fn port(&self) -> Vec3 {
+        let l = self.lift();
+        v3(
+            self.nose() - 0.25,
+            0.5 * self.hood_width as f32 + 0.053,
+            l.z - 0.36,
+        )
+    }
+
     fn arm_z(&self) -> f32 {
         0.5 * (self.frame_z[0] + self.frame_z[1]) as f32
     }
@@ -143,6 +154,11 @@ impl DozerHull {
             ("push_pin_r", v3(ax, -ay, az)),
             ("lift_base_l", l),
             ("lift_base_r", v3(l.x, -l.y, l.z)),
+            ("lift_port_l", self.port()),
+            (
+                "lift_port_r",
+                v3(self.port().x, -self.port().y, self.port().z),
+            ),
             ("track_frame_l", v3(0.0, g, 0.0)),
             ("track_frame_r", v3(0.0, -g, 0.0)),
             (
@@ -213,6 +229,22 @@ pub(crate) fn dozer_hull(d: &DozerHull, o: &mut Out) {
             &[],
             (hw - 0.05, hw - 0.03),
         );
+        // A bolted cover on the sheet, seamed above and below.
+        let (c0, c1) = (x_cab + 0.5, xn - 0.36);
+        let (z0, z1) = (zb + 0.42, zp - 0.13);
+        side(
+            o,
+            "dark",
+            &rect(c0, c1, z0, z1, 0.03),
+            &[],
+            (hw - 0.031, hw - 0.021),
+        );
+        for i in 0..4 {
+            let x = c0 + 0.035 + (c1 - c0 - 0.07) * i as f32 / 3.0;
+            for z in [z0 + 0.03, z1 - 0.03] {
+                bolt(o, "metal", v3(x, hw - 0.021, z), Vec3::Y, 0.017);
+            }
+        }
         // Push arm trunnion: a cast bracket on the track frame, its ball
         // standing out between the upper and lower track.
         let (ax, az) = (d.arm_x as f32, d.arm_z());
@@ -417,13 +449,24 @@ pub(crate) fn dozer_hull(d: &DozerHull, o: &mut Out) {
     });
 
     // ---- engine hood and radiator guard
-    let xh1 = xn - 0.24;
+    let xh1 = xn - 0.42;
     let zh0 = zp - 0.06;
     let hood_st = |x: f32| {
         let z = top_at(x);
         st(x, 0.0, 0.5 * (z + zh0), 2.0 * hw, z - zh0, 0.085)
     };
     moulded(o, "paint", &[hood_st(x_cab), hood_st(xh1 + 0.02)], 0.004);
+    // A rubber seal between hood and cab.
+    let seal = |x: f32| {
+        let s = hood_st(x);
+        st(x, 0.0, s.z + 0.003, s.w + 0.014, s.h + 0.008, s.r + 0.006)
+    };
+    moulded(
+        o,
+        "rubber",
+        &[seal(x_cab - 0.012), seal(x_cab + 0.018)],
+        0.006,
+    );
     // Raised spine over the engine with the pre-cleaner and filler doors.
     both_sides(o, |o| {
         // Two doors a side, the rear one louvred at the top.
@@ -449,7 +492,7 @@ pub(crate) fn dozer_hull(d: &DozerHull, o: &mut Out) {
                 ("dark", "dark"),
                 v3(*xc, hw + 0.0115, z1 - 0.2 * (z1 - z0) - 0.07),
                 Vec3::Y,
-                (0.72 * w, 0.4 * (z1 - z0)),
+                (0.58 * w, 0.4 * (z1 - z0)),
                 7,
             );
         }
@@ -492,14 +535,14 @@ pub(crate) fn dozer_hull(d: &DozerHull, o: &mut Out) {
         );
         side(o, "paint", &ol, &[], (gw - 0.085, gw));
         // Lifting eye and door hinges.
-        for z in [zn0 + 0.3, zn1 - 0.3] {
+        for z in [zn0 + 0.3, 0.5 * (zn0 + zn1), zn1 - 0.3] {
             boss(
                 o,
                 "metal",
-                v3(xn - 0.03, gw - 0.1, z - 0.05),
+                v3(xn - 0.038, gw - 0.096, z - 0.07),
                 Vec3::Z,
-                0.016,
-                0.1,
+                0.02,
+                0.14,
             );
         }
     });
@@ -533,14 +576,22 @@ pub(crate) fn dozer_hull(d: &DozerHull, o: &mut Out) {
         (2.0 * gw - 0.3, z1 - z0 - 0.09),
         15,
     );
+    // The door: a heavy frame on those hinges, latched in the middle.
+    across(
+        o,
+        "paint",
+        &rect(-gw + 0.09, gw - 0.09, z0 + 0.004, z1 - 0.004, 0.02),
+        &[rect(-gw + 0.15, gw - 0.15, z0 + 0.06, z1 - 0.06, 0.03)],
+        (xn - 0.078, xn - 0.05),
+    );
     // Three upright bars keep rock off the slats.
     for y in [-0.24f32, 0.0, 0.24] {
         o_block(
             o,
             "paint",
-            (xn - 0.074, xn - 0.045),
+            (xn - 0.076, xn - 0.044),
             (y - 0.016, y + 0.016),
-            (z0 - 0.006, z1 + 0.006),
+            (z0 + 0.03, z1 - 0.03),
         );
     }
     // Front pull hook under the guard.
@@ -563,36 +614,7 @@ pub(crate) fn dozer_hull(d: &DozerHull, o: &mut Out) {
     // Head lamps on brackets at the cap's corners.
     both_sides(o, |o| {
         let p = v3(xn - 0.13, gw - 0.17, zn1 + 0.085);
-        o_block(
-            o,
-            "dark",
-            (p.x - 0.045, p.x + 0.03),
-            (p.y - 0.045, p.y + 0.045),
-            (zn1 - 0.006, zn1 + 0.03),
-        );
-        o_block(
-            o,
-            "dark",
-            (p.x - 0.05, p.x + 0.05),
-            (p.y - 0.085, p.y + 0.085),
-            (zn1 + 0.028, zn1 + 0.142),
-        );
-        o_block(
-            o,
-            "lens",
-            (p.x + 0.048, p.x + 0.054),
-            (p.y - 0.072, p.y + 0.072),
-            (zn1 + 0.041, zn1 + 0.129),
-        );
-        for s in [-0.036f32, 0.036] {
-            o_block(
-                o,
-                "dark",
-                (p.x + 0.053, p.x + 0.058),
-                (p.y + s - 0.002, p.y + s + 0.002),
-                (zn1 + 0.036, zn1 + 0.134),
-            );
-        }
+        crate::pieces_loader::box_lamp(o, v3(p.x, p.y, zn1 - 0.003), 1.0);
     });
     // Lift cylinder yokes: an arm off the radiator guard, two cheeks with
     // capped bearings round the barrel's side pins. The barrel's upper end
@@ -603,7 +625,7 @@ pub(crate) fn dozer_hull(d: &DozerHull, o: &mut Out) {
         let (y0, y1) = (lift.y - 1.86 * lr, lift.y + 1.86 * lr);
         side(
             o,
-            "cast",
+            "paint",
             &rounded(
                 &[
                     v2(lift.x - 0.2, lift.z - 0.24),
@@ -619,7 +641,7 @@ pub(crate) fn dozer_hull(d: &DozerHull, o: &mut Out) {
         for (a, b, s) in [(y0, y0 + 0.46 * lr, -1.0f32), (y1 - 0.46 * lr, y1, 1.0)] {
             side(
                 o,
-                "cast",
+                "paint",
                 &lug(&[
                     (v2(lift.x, lift.z), 0.95 * lr),
                     (v2(lift.x - 0.185, lift.z - 0.225), 0.0),
@@ -632,7 +654,7 @@ pub(crate) fn dozer_hull(d: &DozerHull, o: &mut Out) {
             if s > 0.0 {
                 turned(
                     o,
-                    "cast",
+                    "paint",
                     v3(lift.x, b - 0.003, lift.z),
                     Vec3::Y,
                     &[
@@ -644,6 +666,36 @@ pub(crate) fn dozer_hull(d: &DozerHull, o: &mut Out) {
                 );
             }
         }
+        // Its pad on the guard's cheek, four bolts; the hose block below.
+        side(
+            o,
+            "paint",
+            &rect(xn - 0.43, xn - 0.2, lift.z - 0.29, lift.z - 0.02, 0.02),
+            &[],
+            (gw - 0.003, gw + 0.016),
+        );
+        for x in [xn - 0.258, xn - 0.225] {
+            for z in [lift.z - 0.265, lift.z - 0.215] {
+                bolt(o, "metal", v3(x, gw + 0.016, z), Vec3::Y, 0.02);
+            }
+        }
+        weld(
+            o,
+            "paint",
+            &[
+                v3(xn - 0.41, gw + 0.016, lift.z - 0.243),
+                v3(xn - 0.285, gw + 0.016, lift.z - 0.243),
+            ],
+            0.012,
+        );
+        let p = d.port();
+        o_block(
+            o,
+            "metal",
+            (p.x - 0.1, p.x + 0.03),
+            (gw - 0.003, p.y),
+            (p.z - 0.025, p.z + 0.025),
+        );
         for z in [lift.z - 0.2, lift.z - 0.13] {
             bolt(o, "metal", v3(lift.x - 0.2, y1 - 0.05, z), -Vec3::X, 0.018);
         }
@@ -764,15 +816,13 @@ pub(crate) fn dozer_hull(d: &DozerHull, o: &mut Out) {
             ];
             across(o, "dark", &ol, &[], (x - 0.006, x + 0.006));
         }
-        // Rail round the platform's rear corner.
-        let zr = 0.52;
+        // Rail across the platform's rear corner, clear of the box's door.
+        let zr = 0.56;
+        let x = xr + 0.055;
         rail(
             o,
             "dark",
-            &[
-                v3(xr + 0.12, ye - 0.05, zp + zr),
-                v3(xr + 0.6, ye - 0.05, zp + zr),
-            ],
+            &[v3(x, hw + 0.17, zp + zr), v3(x, ye - 0.05, zp + zr)],
             -Vec3::Z,
             zr,
             0.017,
@@ -805,22 +855,55 @@ pub(crate) fn dozer_hull(d: &DozerHull, o: &mut Out) {
             (0.0, 0.07),
         ],
     );
-    vent(
+    // Hold-down straps over the tank, a bolted sump cover, a sight tube.
+    let mut path = vec![v2(xr + 0.0205, zp + 0.01)];
+    let bend = v2(xr + 0.05, zp + 0.86 * ht - 0.03);
+    for a in [180.0f32, 158.0, 136.0, 118.0] {
+        path.push(bend + Vec2::from_angle(a.to_radians()) * 0.0295);
+    }
+    path.push(v2(xr + 0.2, zp + ht + 0.0005));
+    path.push(v2(xt - 0.005, zp + ht + 0.0005));
+    let strap = band(&path, 0.009);
+    for y in [-0.33f32, 0.33] {
+        side(o, "dark", &strap, &[], (y - 0.03, y + 0.03));
+        bolt(o, "metal", v3(xr + 0.0165, y, zp + 0.05), -Vec3::X, 0.02);
+    }
+    boss(
         o,
-        ("dark", "dark"),
-        v3(xr + 0.0195, 0.0, zp + 0.36 * ht),
+        "paint",
+        v3(xr + 0.024, 0.0, zp + 0.4 * ht),
         -Vec3::X,
-        (0.42, 0.24),
-        6,
+        0.12,
+        0.018,
     );
-    both_sides(o, |o| {
-        lamp(
+    bolt_circle(
+        o,
+        "metal",
+        v3(xr + 0.006, 0.0, zp + 0.4 * ht),
+        -Vec3::X,
+        0.097,
+        10,
+        0.014,
+    );
+    boss(
+        o,
+        "lens",
+        v3(xr + 0.008, 0.21, zp + 0.2 * ht),
+        Vec3::Z,
+        0.011,
+        0.46 * ht,
+    );
+    for z in [0.2f32, 0.64] {
+        o_block(
             o,
-            ("dark", "lens"),
-            v3(xr + 0.0, 0.42, zp + 0.42 * ht),
-            -Vec3::X,
-            0.045,
+            "metal",
+            (xr - 0.008, xr + 0.026),
+            (0.192, 0.228),
+            (zp + z * ht - 0.008, zp + (z + 0.05) * ht - 0.012),
         );
+    }
+    both_sides(o, |o| {
+        crate::pieces_loader::box_lamp(o, v3(xr + 0.3, 0.47, zt - 0.004), -1.0);
         // Hydraulic tank / battery box on the platform beside the tank.
         let (y0, y1) = (0.5 * tw + 0.035, ye - 0.12);
         let c = v3(0.5 * (xr + 0.12 + xt - 0.02), 0.5 * (y0 + y1), zp + 0.215);
@@ -857,21 +940,33 @@ pub(crate) fn dozer_hull(d: &DozerHull, o: &mut Out) {
             (0.0, 0.056),
         ],
     );
-    // Hydraulic lines from the hull to each lift cylinder's yoke.
+    // Hydraulic lines along the hull's side to each lift cylinder's block.
     both_sides(o, |o| {
-        let a = v3(lift.x - 0.22, gw + 0.03, lift.z - 0.16);
+        let p = d.port();
         for k in 0..2 {
-            let y = gw + 0.022 + 0.036 * k as f32;
+            let y = gw + 0.012;
+            let x = p.x - 0.07 * k as f32;
+            let z = zp - 0.09 - 0.036 * (1 - k) as f32;
             rod(
                 o,
                 "metal",
                 &[
-                    v3(a.x + 0.02, y, a.z),
-                    v3(x_cab + 0.52, y, zp + 0.09),
-                    v3(x_cab + 0.44, y, zp + 0.004),
+                    v3(x, y, p.z - 0.02),
+                    v3(x, y, z),
+                    v3(x_cab + 0.44, y, z),
+                    v3(x_cab + 0.44, hw - 0.035, z),
                 ],
                 0.0095,
-                0.05,
+                0.04,
+            );
+        }
+        for x in [x_cab + 0.56, xn - 0.52] {
+            o_block(
+                o,
+                "dark",
+                (x - 0.018, x + 0.018),
+                (hw - 0.033, gw + 0.026),
+                (zp - 0.145, zp - 0.072),
             );
         }
     });
@@ -928,6 +1023,18 @@ impl PushArms {
         )
     }
 
+    /// The left arm's front hose port for its tilt cylinder, on the arm's
+    /// top behind it (the other is 0.07 behind). Both leave upward.
+    fn port(&self) -> Vec3 {
+        let x = self.tilt().x - 0.28;
+        let u = x / self.length as f32;
+        v3(
+            x,
+            0.5 * self.spacing as f32,
+            -self.drop as f32 * u + 0.5 * self.depth as f32 + 0.05,
+        )
+    }
+
     pub fn anchors(&self) -> Vec<(&'static str, [f64; 3])> {
         let y = 0.5 * self.spacing as f32;
         let (l, z) = (self.length as f32, -self.drop as f32);
@@ -939,6 +1046,11 @@ impl PushArms {
             ("blade_pin_r", v3(l, -y, z)),
             ("tilt_base_l", t),
             ("tilt_base_r", v3(t.x, -t.y, t.z)),
+            ("tilt_port_l", self.port()),
+            (
+                "tilt_port_r",
+                v3(self.port().x, -self.port().y, self.port().z),
+            ),
         ])
     }
 }
@@ -987,16 +1099,66 @@ pub(crate) fn push_arms(a: &PushArms, o: &mut Out) {
             );
         }
         // Tread strips on the arm's top: the way up to the cab.
-        for k in 0..3 {
-            let u = 0.36 + 0.07 * k as f32;
-            let x = u * l;
-            let z = mid(u) + (0.995 - 0.1 * (u - 0.34) / 0.44) * h + 0.0195;
+        let top = |u: f32| mid(u) + (0.995 - 0.1 * (u - 0.34) / 0.44) * h + 0.0085;
+        let (u0, u1) = (0.345f32, a.port().x / l - 0.055);
+        let (z0, z1) = (top(u0) - 0.002, top(u1) - 0.002);
+        side(
+            o,
+            "tread",
+            &[
+                v2(u0 * l, z0),
+                v2(u1 * l, z1),
+                v2(u1 * l, z1 + 0.008),
+                v2(u0 * l, z0 + 0.008),
+            ],
+            &[],
+            (y - w + 0.004, y + w - 0.004),
+        );
+        for u in [u0 + 0.012, u1 - 0.012] {
+            for s in [-1.0f32, 1.0] {
+                bolt(
+                    o,
+                    "metal",
+                    v3(u * l, y + s * (w - 0.025), top(u) + 0.0055),
+                    Vec3::Z,
+                    0.014,
+                );
+            }
+        }
+        // Block for the tilt cylinder's hoses, fed by lines on the arm.
+        let p = a.port();
+        let yi = y - w;
+        o_block(
+            o,
+            "metal",
+            (p.x - 0.1, p.x + 0.03),
+            (p.y - 0.025, p.y + 0.025),
+            (p.z - 0.05, p.z),
+        );
+        for k in 0..2 {
+            let u = |x: f32| mid(x / l) + 0.02 - 0.034 * k as f32;
+            let (xa, xb) = (0.3, p.x - 0.09);
+            rod(
+                o,
+                "metal",
+                &[
+                    v3(xa, yi + 0.004, u(xa)),
+                    v3(xa, yi - 0.016, u(xa)),
+                    v3(xb, yi - 0.016, u(xb)),
+                    v3(xb, yi + 0.004, u(xb)),
+                ],
+                0.0085,
+                0.02,
+            );
+        }
+        for x in [0.45, 0.5 * (0.45 + p.x), p.x - 0.2] {
+            let z = mid(x / l) + 0.003;
             o_block(
                 o,
-                "tread",
-                (x - 0.05, x + 0.05),
-                (y - w + 0.012, y + w - 0.012),
-                (z - 0.004, z + 0.012),
+                "dark",
+                (x - 0.018, x + 0.018),
+                (yi - 0.028, yi + 0.003),
+                (z - 0.036, z + 0.036),
             );
         }
         // Trunnion socket: a split cap, four bolts.
@@ -1186,7 +1348,7 @@ impl PushBlade {
             origin: [self.face(0.0), 0.0, -self.pin_height as f32],
             along: [0.0, 0.0, -1.0],
             up: [-1.0, 0.0, 0.0],
-            reach: 0.75 * self.height as f32,
+            reach: 1.2 * self.height as f32,
             height: 0.8 * self.height as f32,
             bed: None,
         }

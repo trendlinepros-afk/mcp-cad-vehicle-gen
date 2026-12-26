@@ -298,11 +298,17 @@ fn steel_profile(t: &CrawlerTrack) -> Vec<Vec2> {
     let pitch = t.shoe_pitch as f32;
     let tip = tip_height(t) as f32;
     let (v0, v1) = (0.24 * pitch, 0.38 * pitch);
-    let mut p = vec![
-        v2(-pitch * 0.5, v0),
-        v2(pitch * 0.5, v0),
-        v2(pitch * 0.5, v1),
-    ];
+    let mut p = vec![v2(-pitch * 0.5, v0), v2(pitch * 0.5, v0)];
+    // The turned-down lip that reaches under the next shoe: an arc about
+    // the joint, so no gap opens where the chain bends round a wheel.
+    for (r, down) in [(0.255f32, true), (0.365, false)] {
+        for k in 0..=3 {
+            let u = if down { k } else { 3 - k } as f32 / 3.0;
+            let a = FRAC_PI_2 - 0.5 * u;
+            p.push(v2((0.5 + r * a.cos()) * pitch, r * a.sin() * pitch));
+        }
+    }
+    p.push(v2(pitch * 0.5, v1));
     if t.style == TrackStyle::SingleGrouser {
         // One tall bar near the leading edge, a turned-down trailing edge.
         for (x, z) in [
@@ -578,7 +584,10 @@ fn one_tyre(t: &Tyre, o: &mut Out, pair: Option<(f32, bool)>) {
     let rr = t
         .rim_diameter
         .map(|v| v as f32 * 0.5)
-        .unwrap_or(0.55 * r_out);
+        // (Earthmover tyres have a tall sidewall on a small rim.)
+        .unwrap_or(if t.tread == Tread::Rock { 0.46 } else { 0.55 } * r_out);
+    let plain = t.tread == Tread::Rock && t.holes == 8;
+    let n_holes = if plain { 0 } else { t.holes };
     let lug = t.tread == Tread::Lug;
     let hl = match t.tread {
         Tread::Lug => 0.042 * dd,
@@ -638,6 +647,56 @@ fn one_tyre(t: &Tyre, o: &mut Out, pair: Option<(f32, bool)>) {
             .map(|p| v2(p.x, -p.y)),
     );
     let mut tyre = revolve_loop(&section, segs);
+    if t.tread == Tread::Rock {
+        // Moulded wall: a scuff ring of fine radial ribs and two arcs of
+        // raised blocks where a maker puts words (none are written).
+        let wall = |u: f32| {
+            let r = r_bead + (r_sh - r_bead) * u;
+            let z = zb + (zs - zb) * u + (0.5 * w - (zb + zs) * 0.5) * (PI * u).sin();
+            (r, z)
+        };
+        let radial = |tyre: &mut MeshData, a: f32, half: f32, u0: f32, u1: f32, e: f32| {
+            let ((r0, z0), (r1, z1)) = (wall(u0), wall(u1));
+            let sect = |r: f32, z: f32| -> Vec<Vec3> {
+                [
+                    (-half, -0.004),
+                    (half, -0.004),
+                    (0.7 * half, e),
+                    (-0.7 * half, e),
+                ]
+                .iter()
+                .map(|&(x, h)| Vec3::new(r, x, z + h))
+                .collect()
+            };
+            let m = loft(&[sect(r0, z0), sect(r1, z1)]);
+            merge(tyre, place(m, Quat::from_rotation_z(a), Vec3::ZERO));
+        };
+        for k in 0..60 {
+            radial(
+                &mut tyre,
+                TAU * k as f32 / 60.0,
+                0.0022 * dd,
+                0.62,
+                0.73,
+                0.0028 * dd,
+            );
+        }
+        for start in [0.35f32, 0.35 + PI] {
+            for k in 0..9 {
+                if k == 5 {
+                    continue;
+                }
+                radial(
+                    &mut tyre,
+                    start + 0.1 * k as f32,
+                    0.012 * dd,
+                    0.34,
+                    0.5,
+                    0.0024 * dd,
+                );
+            }
+        }
+    }
     let pitches = ((TAU * rc / (0.17 * dd)).round() as usize).max(8);
     let pl = TAU * rc / pitches as f32;
     if matches!(t.tread, Tread::Drive | Tread::Rock) {
@@ -744,10 +803,10 @@ fn one_tyre(t: &Tyre, o: &mut Out, pair: Option<(f32, bool)>) {
     let rh = 0.3 * rr;
     let r_holes = (rh + r_disc) * 0.5 + 0.03 * rr;
     let mut holes = Vec::new();
-    if t.holes > 0 {
-        let hr = (0.26 * (r_disc - rh)).min(0.6 * PI * r_holes / t.holes as f32);
-        for k in 0..t.holes {
-            let a = TAU * (k as f32 + 0.5) / t.holes as f32;
+    if n_holes > 0 {
+        let hr = (0.26 * (r_disc - rh)).min(0.6 * PI * r_holes / n_holes as f32);
+        for k in 0..n_holes {
+            let a = TAU * (k as f32 + 0.5) / n_holes as f32;
             // Rounded slots, longer round the wheel than across.
             holes.push(
                 (0..8)
@@ -759,6 +818,23 @@ fn one_tyre(t: &Tyre, o: &mut Out, pair: Option<(f32, bool)>) {
                     .collect::<Vec<Vec2>>(),
             );
         }
+    }
+    if t.tread == Tread::Rock {
+        // The lock ring of a multi-piece rim: a split band in its groove.
+        let (ra, rb) = (rr + fh + 0.002, rr + 0.35 * fh);
+        merge(
+            &mut rim,
+            revolve_loop(
+                &[
+                    v2(rb, zf - 0.004),
+                    v2(ra, zf - 0.004),
+                    v2(ra + 0.006 * dd, zf + 0.006 * dd),
+                    v2(ra - 0.002 * dd, zf + 0.012 * dd),
+                    v2(rb, zf + 0.01 * dd),
+                ],
+                segs,
+            ),
+        );
     }
     let disc = profile::prism(&ngon(r_disc, segs, 0.0), &holes, td, 0.0);
     merge(&mut rim, at(disc, Vec3::new(0.0, 0.0, zd)));
@@ -1823,8 +1899,9 @@ pub(crate) fn track_frame(t: &TrackFrame, o: &mut Out) {
         let mut post = vec![v2(x + 0.9 * rc + 0.02, ridge - 0.012)];
         post.extend(arc(cc, 0.5 * rc, 0.0, PI, 6));
         post.push(v2(x - 0.9 * rc - 0.02, ridge - 0.012));
-        parts.push(("frame", plate_xz(&post, &[], -0.011, 0.011, 0.003)));
-        let boss = rcyl(0.36 * rc, -0.02, 0.02, 0.003, 12);
+        let ht = (0.28 * rc).max(0.011);
+        parts.push(("frame", plate_xz(&post, &[], -ht, ht, 0.003)));
+        let boss = rcyl(0.36 * rc, -ht - 0.009, ht + 0.009, 0.003, 12);
         parts.push(("frame", place(boss, q_y(), Vec3::new(*x, 0.0, *z))));
     }
     for (role, m) in parts {

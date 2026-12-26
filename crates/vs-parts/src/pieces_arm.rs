@@ -2227,7 +2227,7 @@ impl DozerBlade {
             origin: [p.x, 0.0, p.y],
             along: [0.0, 0.0, -1.0],
             up: [-1.0, 0.0, 0.0],
-            reach: 0.75 * self.height as f32,
+            reach: 1.1 * self.height as f32,
             height: 0.8 * self.height as f32,
             bed: None,
         }

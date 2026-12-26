@@ -200,6 +200,25 @@ pub struct Hose {
     /// Sag between points as a fraction of their distance (toward -Z).
     pub sag: f64,
     pub clamps: usize,
+    /// How the first and the last end are made off.
+    pub ends: [HoseEndKind; 2],
+}
+
+/// A hose's end.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum HoseEndKind {
+    /// Crimped ferrule with its union nut: hydraulics.
+    #[default]
+    Crimp,
+    /// Pushed over a tail and held by two worm-drive clamps.
+    Clamp,
+    /// Cam-lock coupling with two lever arms: water and suction hoses.
+    Camlock,
+    /// A strainer basket hanging in the water: a suction hose's free end.
+    Strainer,
 }
 
 impl Default for Hose {
@@ -209,6 +228,7 @@ impl Default for Hose {
             diameter: 0.025,
             sag: 0.03,
             clamps: 0,
+            ends: [HoseEndKind::Crimp; 2],
         }
     }
 }
@@ -702,7 +722,7 @@ impl Default for SteeringWheel {
 /// A compact reference of every detail kind, for Claude.
 pub const DOC: &str = r#"DETAILS: ready-made parts, in a part's "details": [{"kind": K, ...params, "position": [x,y,z], "rotation_deg": [rx,ry,rz], "materials": {role: material}}]. A part may have only details. Metres; defaults in (). Roles left out use the part's material. Frame: unless noted the detail sits on a surface at z=0, stands out along +Z and is seated a few mm into it; turn it with rotation_deg (e.g. [0,90,0] faces +X, [-90,0,0] faces +Y; turned about X first, then Y, then Z, axes fixed).
 - bolts: size (0.016 thread), style hex|nut|rivet, washer (true; rivet false), count (1), pattern row|circle, spacing (0.06), along x|y, radius (0.08, circle). Roles bolt, washer. {"kind":"bolts","size":0.02,"count":5,"spacing":0.12,"along":"y"}
-- hose: points [[x,y,z],...] (2+; the first and last are the ports, the hose leaves them along the first/last segment), diameter (0.025), sag (0.03 of span, toward -Z), clamps (0). Bends never tighter than 6x diameter (error otherwise: spread the points); crimped fittings both ends. Roles hose, metal. {"kind":"hose","points":[[0,0,0],[0.4,0,0.05],[0.9,0,0.3]],"clamps":2}
+- hose: points [[x,y,z],...] (2+; the first and last are the ports, the hose leaves them along the first/last segment), diameter (0.025), sag (0.03 of span, toward -Z), clamps (0), ends ["crimp","crimp"] (first and last: crimp for hydraulics; clamp | camlock for water; strainer: the free end of a suction hose). Bends never tighter than 6x diameter (error otherwise: spread the points); crimped fittings both ends. Roles hose, metal. {"kind":"hose","points":[[0,0,0],[0.4,0,0.05],[0.9,0,0.3]],"clamps":2}
 - pin: hinge pin along Y centred on the origin: diameter (0.05), span (0.3, outer faces of the two bosses), boss_diameter (2.2x), boss_length (0.6x); keeper plate + bolt on +Y, snap ring on -Y. Roles pin, boss. {"kind":"pin","diameter":0.06,"span":0.34}
 - tyre: wheel on axis Y centred on the origin, outer face +Y: diameter (1.0), width (0.3), rim_diameter (0.55x), tread lug|rib|drive|rock (chevron bars; grooves for steer axles and trailers; deep block rows for a truck's drive axle; an earthmover's wide staggered lugs for loaders and articulated haulers), nuts (8; 10 on trucks), holes (8), dual (false; true: a pair on one hub, disc to disc, origin midway between them, 1.16 x width apart, as on every truck drive axle). The barrel behind the disc is empty: give it an axle or hub (a cylinder on Y) that runs in from the inner side and presses into the disc, whose inner face is at y = 0.1 x width - 0.008 x diameter (dual: the discs meet at y = 0: run the axle through to there); without one the wheel floats. Roles tyre, rim, hub. {"kind":"tyre","diameter":1.2,"width":0.4,"tread":"rib"}
 - track_roller: diameter (0.16), width (0.2), axis Y. Roles roller, metal. idler: diameter (0.4), width (0.22), axis Y. Roles idler, metal. sprocket: diameter (0.4 pitch), teeth (21), width (0.05 plate), hub_width (0.16), axis Y. Roles sprocket, hub, metal. For parts with spins_with. {"kind":"sprocket","diameter":0.4,"teeth":23}
@@ -837,7 +857,9 @@ impl Detail {
             ],
             Detail::Counterweight(_) => &["counterweight", "metal", "dark"],
             Detail::Canopy(_) => &["tube", "roof", "foot", "bolt", "lens", "glass"],
-            Detail::CabShell(_) => &["paint", "glass", "seal", "trim", "floor", "lining"],
+            Detail::CabShell(_) => &[
+                "paint", "frame", "door", "glass", "seal", "trim", "floor", "lining",
+            ],
             Detail::OperatorStation(_) => &[
                 "cushion", "frame", "console", "grip", "boot", "lever", "rubber", "metal",
                 "screen", "mat", "safety", "belt", "buckle",
@@ -884,6 +906,9 @@ impl Detail {
             "belt" => "cushion",
             "buckle" => "frame",
             "seal" => "keeper",
+            "frame" | "door" | "chassis" | "weight" | "hood" => "paint",
+            "lip" => "rubber",
+            "worn" => "metal",
             _ => return None,
         })
     }
@@ -1992,6 +2017,112 @@ pub(crate) fn crimp(p: [f32; 3], dir: [f32; 3], d: f32) -> MeshData {
     all
 }
 
+/// A water hose's end from its port at the origin up +Z.
+fn water_end(d: f32, kind: HoseEndKind) -> MeshData {
+    let mut m = MeshData::default();
+    let band = |z: f32| {
+        let mut b = ring(0.485 * d, 0.545 * d, z, z + 0.16 * d, 28);
+        // The worm's housing with its screw head.
+        merge(
+            &mut b,
+            at(
+                brick(Vec3::new(0.16 * d, 0.34 * d, 0.2 * d), 0.02 * d),
+                Vec3::new(0.6 * d, 0.0, z + 0.08 * d),
+            ),
+        );
+        merge(
+            &mut b,
+            place(
+                rcyl(0.07 * d, 0.0, 0.3 * d, 0.01 * d, 10),
+                q_y(),
+                Vec3::new(0.6 * d, 0.0, z + 0.08 * d),
+            ),
+        );
+        b
+    };
+    let clamps = |m: &mut MeshData| {
+        merge(m, band(1.5 * d));
+        merge(m, band(1.95 * d));
+    };
+    match kind {
+        HoseEndKind::Strainer => {
+            // Basket: end plate, bars, a collar round the hose.
+            merge(&mut m, rcyl(0.85 * d, -0.9 * d, -0.78 * d, 0.03 * d, 28));
+            for k in 0..20 {
+                let a = TAU * k as f32 / 20.0;
+                merge(
+                    &mut m,
+                    place(
+                        brick(Vec3::new(0.05 * d, 0.13 * d, 2.1 * d), 0.01 * d),
+                        Quat::from_rotation_z(a),
+                        Quat::from_rotation_z(a) * Vec3::new(0.765 * d, 0.0, 0.2 * d),
+                    ),
+                );
+            }
+            for z in [-0.2 * d, 0.45 * d] {
+                merge(&mut m, ring(0.79 * d, 0.86 * d, z, z + 0.1 * d, 28));
+            }
+            merge(&mut m, ring(0.44 * d, 0.86 * d, 1.2 * d, 1.32 * d, 28));
+            merge(&mut m, ring(0.46 * d, 0.56 * d, 1.25 * d, 2.2 * d, 28));
+        }
+        HoseEndKind::Camlock => {
+            merge(
+                &mut m,
+                lathe(
+                    &[
+                        (0.0, -0.003),
+                        (0.6 * d, -0.003),
+                        (0.6 * d, 0.12 * d),
+                        (0.72 * d, 0.16 * d),
+                        (0.74 * d, 0.8 * d),
+                        (0.66 * d, 0.95 * d),
+                        (0.5 * d, 1.1 * d),
+                        (0.47 * d, 1.45 * d),
+                        (0.0, 1.45 * d),
+                    ],
+                    32,
+                ),
+            );
+            for s in [-1.0f32, 1.0] {
+                // Ears and the cam arm folded down along the body.
+                merge(
+                    &mut m,
+                    at(
+                        brick(Vec3::new(0.34 * d, 0.22 * d, 0.3 * d), 0.03 * d),
+                        Vec3::new(0.0, s * 0.78 * d, 0.45 * d),
+                    ),
+                );
+                merge(
+                    &mut m,
+                    at(
+                        brick(Vec3::new(0.18 * d, 0.07 * d, 1.1 * d), 0.02 * d),
+                        Vec3::new(0.0, s * 0.92 * d, 0.95 * d),
+                    ),
+                );
+            }
+            clamps(&mut m);
+        }
+        _ => {
+            merge(
+                &mut m,
+                lathe(
+                    &[
+                        (0.0, -0.003),
+                        (0.6 * d, -0.003),
+                        (0.6 * d, 0.3 * d),
+                        (0.45 * d, 0.34 * d),
+                        (0.45 * d, 1.45 * d),
+                        (0.0, 1.45 * d),
+                    ],
+                    32,
+                ),
+            );
+            clamps(&mut m);
+        }
+    }
+    m
+}
+
 fn hose(h: &Hose, o: &mut Out) -> Result<(), String> {
     let d = h.diameter as f32;
     let pts: Vec<Vec3> = h.points.iter().map(|p| v3(*p)).collect();
@@ -2028,11 +2159,13 @@ fn hose(h: &Hose, o: &mut Out) -> Result<(), String> {
     tube[0] = path[0] + d0 * 1.4 * d;
     tube[n - 1] = path[n - 1] + d1 * 1.4 * d;
     o.add("hose", smooth::sweep(&tube, false, d * 0.5, 12));
-    for (p, dir) in [(path[0], d0), (path[n - 1], d1)] {
-        o.add(
-            "metal",
-            place(hose_fitting(d), Quat::from_rotation_arc(Vec3::Z, dir), p),
-        );
+    for (k, (p, dir)) in [(path[0], d0), (path[n - 1], d1)].into_iter().enumerate() {
+        let q = Quat::from_rotation_arc(Vec3::Z, dir);
+        let end = match h.ends[k] {
+            HoseEndKind::Crimp => hose_fitting(d),
+            e => water_end(d, e),
+        };
+        o.add("metal", place(end, q, p));
     }
     // Band clamps spread along the hose.
     let total = path_len(&tube);
@@ -2497,6 +2630,25 @@ fn panel_gap(p: &PanelGap, o: &mut Out) {
     o.add("gap", smooth::sweep(&path, false, r, 6));
 }
 
+/// One bright optic of a lamp, facing +z from z = 0: a stepped dish with a
+/// bead in the middle, so it catches light in rings.
+pub(crate) fn optic(r: f32) -> MeshData {
+    lathe(
+        &[
+            (0.0, -0.001),
+            (r, -0.001),
+            (r, 0.0035),
+            (0.86 * r, 0.004),
+            (0.7 * r, 0.0022),
+            (0.52 * r, 0.0022),
+            (0.4 * r, 0.0045),
+            (0.2 * r, 0.0065),
+            (0.0, 0.007),
+        ],
+        20,
+    )
+}
+
 fn work_light(wl: &WorkLight, o: &mut Out) {
     let s = wl.width as f32;
     let mut bracket = rcyl(0.28 * s, -0.003, 0.012, 0.004, 24);
@@ -2551,7 +2703,29 @@ fn work_light(wl: &WorkLight, o: &mut Out) {
     );
     merge(&mut body, place(bezel, qp, Vec3::new(hx - 0.001, 0.0, zc)));
     o.add("body", body);
-    let lens = bevel_prism(&shape(lw, lh), hx - 0.006, hx + 0.003, 0.0, 0.0015);
+    // Behind the front: a dark tray with a row (or two) of bright optics,
+    // each a small dome, as on a real lamp; not one white sheet.
+    let across = if wl.round { 2 } else { 3 };
+    let pitch = 2.0 * lw / across as f32 * if wl.round { 0.78 } else { 0.98 };
+    let r = (0.4 * pitch).min(0.42 * lh);
+    let mut lens = MeshData::default();
+    let mut tray = profile::prism(&shape(lw, lh), &[], 0.004, 0.0);
+    tray = at(tray, Vec3::new(0.0, 0.0, hx + 0.0015));
+    for iy in 0..2 {
+        for ix in 0..across {
+            let p = Vec3::new(
+                (ix as f32 - 0.5 * (across - 1) as f32) * pitch,
+                (iy as f32 - 0.5) * 2.25 * r,
+                hx + 0.003,
+            );
+            merge(&mut lens, at(optic(r), p));
+            merge(
+                &mut tray,
+                at(ring(0.99 * r, 1.12 * r, -0.001, 0.0045, 18), p),
+            );
+        }
+    }
+    o.add("body", place(tray, qp, Vec3::new(0.0, 0.0, zc)));
     o.add("lens", place(lens, qp, Vec3::new(0.0, 0.0, zc)));
 }
 

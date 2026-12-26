@@ -160,9 +160,17 @@ fn environment(p: vec3<f32>, r: vec3<f32>) -> vec3<f32> {
     let down = min(r.z, -0.01);
     let q = p + r * (-p.z / down);
     let fade = smoothstep(1.0, 0.3, length(q.xy) / globals.options.z);
-    let lit = shadow(q, vec3<f32>(0.0, 0.0, 1.0));
-    let grain = 0.85 + 0.15 * fbm(q * 3.0);
-    let floor_col = vec3<f32>(0.3, 0.3, 0.31) * grain * (0.35 + 0.65 * lit) * 1.4;
+    // Paint isn't a mirror: the machine's shadow on the floor shows in it
+    // only as a soft darkening, never as a sharp outline.
+    var lit = 0.0;
+    let spread = 0.22 * globals.options.w + 0.12 * min(length(q - p), 4.0);
+    for (var i = 0; i < 12; i++) {
+        let a = f32(i) * 2.39996;
+        let o = vec2<f32>(cos(a), sin(a)) * sqrt((f32(i) + 0.5) / 12.0) * spread * 2.2;
+        lit += shadow(q + vec3<f32>(o, 0.0), vec3<f32>(0.0, 0.0, 1.0));
+    }
+    lit = lit / 12.0;
+    let floor_col = vec3<f32>(0.3, 0.3, 0.31) * 0.92 * (0.6 + 0.4 * lit) * 1.4;
     let below = mix(vec3<f32>(0.1, 0.1, 0.11), floor_col, fade);
     return mix(below, above, smoothstep(-0.3, 0.08, r.z));
 }
@@ -191,6 +199,7 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
 
     var n = normalize(in.normal);
     if (!front) { n = -n; }
+    let smooth_n = n;
     var base = object.base_color.rgb;
     var rough = clamp(object.params.x, 0.04, 1.0);
     var metal = object.params.y;
@@ -319,7 +328,9 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
     let env = environment(in.world_pos, r);
     let fres = f0 + (1.0 - f0) * pow(1.0 - max(dot(n, v), 0.0), 5.0);
     color += diffuse * sky * ao + env * fres * (1.0 - rough) * ao;
-    color += env * coat_f * coat * ao;
+    // The clear coat lies level over the paint's fine grain.
+    let coat_n = normalize(mix(smooth_n, n, 0.3));
+    color += environment(in.world_pos, reflect(-v, coat_n)) * coat_f * coat * ao;
 
     // Screens and lit gauges.
     color += base * object.layers2.z * glow * 2.5;

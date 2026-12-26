@@ -9,10 +9,10 @@ use crate::kit::*;
 use crate::pieces_haul::o_block;
 use crate::pieces_loader::{cyl_lug_flat, loader_rear, planet_axle, LoaderRear, FRAME_ROLES};
 
-pub const DOC: &str = r#"- hauler_tractor: an articulated dump truck's front half, origin = the articulation pin on the ground, facing +X: hitch forks, rails, front axle, cab platform with ladders and handrails, sloping engine hood with louvred doors, grille, bumper with head lamps, exhaust. axle [x, z] ([1.85, 0.78]), track (2.2), tyre [diameter, width] ([1.6, 0.6]), steer [x, y, z] ([0.8, 0.46, 0.92] base pins of the steering cylinders), steer_radius (0.05), hitch_z ([0.5, 1.3]), platform_z (1.56), cab [rear x, front x] ([0.6, 1.95]), cab_width (1.46), hood_top (2.3), hood_drop (0.42 to the nose), nose (3.75), fenders (true). Anchors: cab_mount, steer_base_l/r, axle, wheel_l/r, exhaust_tip.
+pub const DOC: &str = r#"- hauler_tractor: an articulated dump truck's front half, origin = the articulation pin on the ground, facing +X: hitch forks, rails, front axle, cab platform with ladders and handrails, sloping engine hood with louvred doors, grille, bumper with head lamps, exhaust. axle [x, z] ([1.85, 0.78]), track (2.2), tyre [diameter, width] ([1.6, 0.6]), steer [x, y, z] ([0.8, 0.46, 0.92] base pins of the steering cylinders), steer_radius (0.05), hitch_z ([0.5, 1.3]), platform_z (1.78), cab [rear x, front x] ([0.6, 1.95]), cab_width (1.46), hood_top (2.5), hood_drop (0.42 to the nose), nose (3.75), fenders (true). Anchors: cab_mount, steer_base_l/r, axle, wheel_l/r, exhaust_tip.
 - hauler_frame: the rear half on a hinge about z at the same origin: hitch ears, oscillation drum with its bolted ring, box rails, two drive axles on walking beams, body hinge ears, hoist cylinder bases, body rest pads. axles [x, x] ([-2.75, -4.45]), axle_z (0.78), track, tyre, steer [x, y, z] ([-0.445, 0.44, 0.92] rod pins), steer_radius, hitch_z, body_hinge [x, z] ([-5.0, 1.5]), hoist [x, y, z] ([-1.55, 0.62, 0.94]), hoist_radius (0.08). Anchors: body_hinge, hoist_base_l/r, steer_rod_l/r, wheel_ml/mr (middle axle), wheel_rl/rr, pads.
 - haul_body: the dump body, origin = the hinge's middle, hinge y -68 (tipped) to 0: floor with chines, tail chute rising to the back, ribbed sides, leaning front wall with a rock guard, top rail. width (2.7), front (4.2 hinge to the floor's front), tail (0.75 behind the hinge), height (1.45 floor to rail), floor (0.24 floor above the hinge), tail_rise (0.5), ribs (5 a side), hoist [x, y, z] ([1.5, 0.62, 0.0] rod pins), hoist_radius (0.08), rail_y (0.36 = the frame's rails: its hinge ears and rest pads). Roles paint, inside (worn steel), metal, rubber. Anchors: hoist_l/r, floor_front, tail.
-Joining them: root = hauler_tractor; hauler_frame at [0,0,0] on hinge z (-42 to 42) with contacts pin at [0,0,0.5] and [0,0,1.3]; haul_body at body_hinge. Cylinders: steer_l/r tractor -> frame, hoist_l/r frame -> body. Tyres (kind tyre, tread rock) are your own parts at the wheel anchors. Roles of both halves: paint, dark, cast, metal, tread, lens, red, exhaust, rubber."#;
+Joining them: root = hauler_tractor; hauler_frame at [0,0,0] on hinge z (-42 to 42) with contacts pin at [0,0,0.5] and [0,0,1.3]; haul_body at body_hinge. Cylinders: steer_l/r tractor -> frame, hoist_l/r frame -> body. Tyres (kind tyre, tread rock) are your own parts at the wheel anchors. Roles of both halves: paint, hood, chassis (frames and hitch), weight (the bumper), lip (fender edge), dark, cast, metal, tread, lens, red, amber, exhaust, rubber; chassis, weight and hood are paint when left out: give the first two a dark grey. A drive shaft with its joint crosses the hinge."#;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
@@ -41,10 +41,10 @@ impl Default for HaulerTractor {
             steer: [0.8, 0.46, 0.92],
             steer_radius: 0.05,
             hitch_z: [0.5, 1.3],
-            platform_z: 1.56,
+            platform_z: 1.78,
             cab: [0.6, 1.95],
             cab_width: 1.46,
-            hood_top: 2.3,
+            hood_top: 2.5,
             hood_drop: 0.42,
             nose: 3.75,
             fenders: true,
@@ -266,7 +266,7 @@ pub(crate) fn hauler_frame(f: &HaulerFrame, o: &mut Out) {
     for z in [h0, h1] {
         flat(
             o,
-            "paint",
+            "chassis",
             &lug(&[
                 (v2(0.0, 0.0), 0.15),
                 (v2(-0.37, -0.26), 0.0),
@@ -278,7 +278,7 @@ pub(crate) fn hauler_frame(f: &HaulerFrame, o: &mut Out) {
     }
     across(
         o,
-        "paint",
+        "chassis",
         &rounded(
             &[
                 v2(-0.28, h0 - 0.06),
@@ -291,18 +291,37 @@ pub(crate) fn hauler_frame(f: &HaulerFrame, o: &mut Out) {
         &[],
         (-0.405, -0.36),
     );
+    crate::pieces_loader::shaft_eye(o, -0.362, az + 0.02);
+    // Lines on from the hitch's hoses, over the drum, along the rails.
+    for i in 0..4 {
+        let y = -0.12 + 0.08 * i as f32;
+        rod(
+            o,
+            "metal",
+            &[v3(-0.4, y, h1 - 0.02), v3(-0.935, y, h1 - 0.02)],
+            0.0125,
+            0.0,
+        );
+    }
+    o_block(
+        o,
+        "dark",
+        (-0.68, -0.64),
+        (-0.15, 0.15),
+        (h1 - 0.045, h1 - 0.022),
+    );
     both_sides(o, |o| {
         let s = f.steer.map(|v| v as f32);
         o_block(
             o,
-            "paint",
+            "chassis",
             (s[0] - 0.105, -0.362),
             (0.265, 0.295),
             (s[2] - 0.16, s[2] + 0.16),
         );
         cyl_lug_flat(
             o,
-            "paint",
+            "chassis",
             v3(s[0], s[1], s[2]),
             f.steer_radius as f32,
             &[v2(s[0] - 0.09, 0.293), v2(s[0] + 0.075, 0.293)],
@@ -341,7 +360,7 @@ pub(crate) fn hauler_frame(f: &HaulerFrame, o: &mut Out) {
     // ---- frame: neck plates from the drum up to the rails, the rails
     across(
         o,
-        "paint",
+        "chassis",
         &rounded(
             &[
                 v2(-RY - RW + 0.004, zm - 0.33),
@@ -368,18 +387,18 @@ pub(crate) fn hauler_frame(f: &HaulerFrame, o: &mut Out) {
             ],
             0.05,
         );
-        side(o, "paint", &ol, &[], (RY - RW, RY + RW));
+        side(o, "chassis", &ol, &[], (RY - RW, RY + RW));
         // Flange strips along top and bottom, welded.
         o_block(
             o,
-            "paint",
+            "chassis",
             (xe + 0.02, -1.0),
             (RY - RW - 0.018, RY + RW + 0.018),
             (z1 - 0.004, z1 + 0.014),
         );
         weld(
             o,
-            "paint",
+            "chassis",
             &[
                 v3(xe + 0.1, RY + RW + 0.001, z1 - 0.006),
                 v3(-1.05, RY + RW + 0.001, z1 - 0.006),
@@ -405,7 +424,7 @@ pub(crate) fn hauler_frame(f: &HaulerFrame, o: &mut Out) {
             ],
             0.05,
         );
-        side(o, "paint", &ol, &[], (y - 0.05, y + 0.05));
+        side(o, "chassis", &ol, &[], (y - 0.05, y + 0.05));
         let zt = az + 0.17 * k;
         boss(o, "cast", v3(xm, y - 0.012, zt), Vec3::Y, 0.1, 0.085);
         boss(
@@ -419,7 +438,7 @@ pub(crate) fn hauler_frame(f: &HaulerFrame, o: &mut Out) {
         bolt_circle(o, "metal", v3(xm, y + 0.073, zt), Vec3::Y, 0.075, 6, 0.018);
         side(
             o,
-            "paint",
+            "chassis",
             &lug(&[
                 (v2(xm, zt), 0.11),
                 (v2(xm - 0.22, z0 + 0.03), 0.0),
@@ -433,14 +452,14 @@ pub(crate) fn hauler_frame(f: &HaulerFrame, o: &mut Out) {
         let r = f.hoist_radius as f32;
         o_block(
             o,
-            "paint",
+            "chassis",
             (h[0] - 0.05, h[0] + 0.24),
             (RY + RW - 0.004, h[1] + 1.36 * r + 0.012),
             (h[2] - 0.22, h[2] - 1.4 * r),
         );
         cyl_lug(
             o,
-            "paint",
+            "chassis",
             v3(h[0], h[1], h[2]),
             r,
             &[
@@ -453,7 +472,7 @@ pub(crate) fn hauler_frame(f: &HaulerFrame, o: &mut Out) {
         for s in [-1.0f32, 1.0] {
             side(
                 o,
-                "paint",
+                "chassis",
                 &lug(&[
                     (v2(hx, hz), 0.095),
                     (v2(hx - 0.14, z1 - 0.06), 0.0),
@@ -472,21 +491,50 @@ pub(crate) fn hauler_frame(f: &HaulerFrame, o: &mut Out) {
                 (z1 + 0.012, z1 + 0.045),
             );
         }
-        // Tail lamps on the rails' ends.
-        lamp(
+        // Lamp clusters in guarded housings on arms off the rails' ends.
+        let (yl, zl) = (0.6f32, 0.5 * (z0 + 0.1 + z1) - 0.03);
+        o_block(
             o,
-            ("dark", "red"),
-            v3(xe - 0.02, RY, 0.5 * (z0 + 0.1 + z1) + 0.02),
-            -Vec3::X,
-            0.048,
+            "chassis",
+            (xe + 0.012, xe + 0.05),
+            (RY + RW - 0.004, yl + 0.1),
+            (zl - 0.03, zl + 0.03),
         );
+        o_block(
+            o,
+            "dark",
+            (xe - 0.035, xe + 0.014),
+            (yl - 0.165, yl + 0.165),
+            (zl - 0.065, zl + 0.065),
+        );
+        side(
+            o,
+            "dark",
+            &[
+                v2(xe - 0.085, zl + 0.063),
+                v2(xe + 0.012, zl + 0.063),
+                v2(xe + 0.012, zl + 0.071),
+                v2(xe - 0.085, zl + 0.071),
+            ],
+            &[],
+            (yl - 0.175, yl + 0.175),
+        );
+        for (i, role) in ["red", "amber", "lens"].into_iter().enumerate() {
+            lamp(
+                o,
+                ("dark", role),
+                v3(xe - 0.043, yl + 0.105 - 0.105 * i as f32, zl),
+                -Vec3::X,
+                0.042,
+            );
+        }
     });
     // Cross members.
     for x in [xa + 0.9, 0.5 * (xa + xb), xe + 0.12] {
         let zz = if x > xa { z0 + 0.08 } else { z0 + 0.13 };
         boss(
             o,
-            "paint",
+            "chassis",
             v3(x, -RY + 0.004, zz),
             Vec3::Y,
             0.065,
