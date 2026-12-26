@@ -239,7 +239,17 @@ fn trim_images(messages: &mut [Value]) {
     }
 }
 
-/// Answer the chat's waiting messages. `progress` hears about each step
+/// What the chat says when a message reaches its spending limit.
+fn limit_note(limit_usd: f64, spent_usd: f64) -> String {
+    format!(
+        "I stopped here because this message reached its ${limit_usd:.2} spending limit (about \
+${spent_usd:.2} spent on your Claude API key). Everything saved so far is kept. Send \"carry on\" to \
+continue with a new ${limit_usd:.2}, or change the limit under the chat box first."
+    )
+}
+
+/// Answer the chat's waiting messages, spending no more than the project's
+/// chat limit per call (checked before each request). `progress` hears about each step
 /// ("render_view", ...). Returns the posted reply.
 pub fn respond(
     api_key: &str,
@@ -271,9 +281,19 @@ pub fn respond(
         .collect::<Vec<_>>()
         .join("\n");
     let _ = runs::start(project_path, RunKind::Chat, &request);
+    let mut budget = vs_research::budget::Budget::new(vs_project::usage::chat_limit(project_path));
     let result = (|| {
         let mut reply = String::new();
         for _ in 0..MAX_ROUNDS {
+            if budget.next_would_exceed() {
+                let note = limit_note(budget.limit_usd, budget.spent_usd);
+                reply = if reply.trim().is_empty() {
+                    note
+                } else {
+                    format!("{}\n\n{note}", reply.trim_end())
+                };
+                break;
+            }
             trim_images(&mut messages);
             let body = json!({
                 "model": model,
@@ -308,10 +328,9 @@ pub fn respond(
                 });
             }
             // Credit usage for this project.
-            let _ = vs_project::usage::record(
-                project_path,
-                vs_research::cost::entry(&v, model, "chat"),
-            );
+            let used = vs_research::cost::entry(&v, model, "chat");
+            budget.add(used.usd);
+            let _ = vs_project::usage::record(project_path, used);
             let content = v["content"].as_array().cloned().unwrap_or_default();
             // Claude's notes between steps go in the activity log.
             for b in &content {
@@ -452,6 +471,29 @@ mod tests {
         let t = h[0]["content"][0]["text"].as_str().unwrap().to_owned()
             + h[0]["content"][1]["text"].as_str().unwrap();
         assert!(t.contains("weld seam missing") && t.contains("and the bucket"));
+    }
+
+    #[test]
+    fn a_message_over_its_limit_stops_before_spending() {
+        let root = std::env::temp_dir().join(format!("vs-chat-limit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let p = Project::create(&root, "Limit", vs_project::MachineClass::Truck).unwrap();
+        // Less than any request is assumed to cost: no request may be made
+        // (this test has no key and no network).
+        vs_project::usage::set_chat_limit(&p.path, 0.01).unwrap();
+        chat::post(&p.path, Role::User, "build it", vec![], "user").unwrap();
+        let mut server = Server::new(root.clone());
+        let reply = respond("no-key", "m", &mut server, &p.path, &mut |step| {
+            panic!("made a request: {step}")
+        })
+        .unwrap();
+        assert!(
+            reply.text.contains("$0.01 spending limit"),
+            "{}",
+            reply.text
+        );
+        assert!(vs_project::usage::load(&p.path).entries.is_empty());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
