@@ -41,154 +41,187 @@ impl Hull {
     }
 }
 
+/// A face of a growing hull: its corners, its plane in whole grid steps,
+/// and its outward direction (length 1).
+struct Face {
+    at: [usize; 3],
+    n: [i64; 3],
+    d: i128,
+    out: DVec3,
+}
+
 /// The convex hull of `pts` (None when they span no volume).
 pub fn hull(pts: &[DVec3]) -> Option<Hull> {
-    // Unique points.
+    grow(pts, usize::MAX)
+}
+
+/// The convex hull of `pts` over at most `most` of them: from the four
+/// farthest apart, the point that sticks out most is added each time, so
+/// what a budget leaves outside is as little as it can be.
+///
+/// Sides are judged in whole micrometres with exact arithmetic. With
+/// rounded sums, points that lie almost in one plane (every flat plate
+/// has them) are seen as above one of its triangles and below the next,
+/// and the hull folds over itself and grows faces without end.
+fn grow(pts: &[DVec3], most: usize) -> Option<Hull> {
+    let lo = pts.iter().fold(DVec3::splat(f64::MAX), |a, b| a.min(*b));
+    let hi = pts.iter().fold(DVec3::splat(f64::MIN), |a, b| a.max(*b));
+    let size = (hi - lo).max_element();
+    if !size.is_finite() || size <= 0.0 {
+        return None;
+    }
+    // Finer than any part needs, and coarse enough for a normal in 64 bits.
+    let step = (size / (1u64 << 30) as f64).max(1e-6);
+    let mut seen = std::collections::HashSet::with_capacity(pts.len());
     let mut p: Vec<DVec3> = Vec::new();
+    let mut g: Vec<[i64; 3]> = Vec::new();
     for &q in pts {
-        if !p.iter().any(|r| r.distance_squared(q) < 1e-12) {
-            p.push(q);
+        let at = ((q - lo) / step).round();
+        let key = at.to_array().map(|v| v as i64);
+        if seen.insert(key) {
+            // The whole step, not `q`: a sliver of a face over points moved
+            // by even half a step would lean out past its neighbours.
+            p.push(lo + at * step);
+            g.push(key);
         }
     }
     if p.len() < 4 {
         return None;
     }
-    let scale = p
-        .iter()
-        .fold(DVec3::splat(f64::MIN), |a, b| a.max(*b))
-        .distance(p.iter().fold(DVec3::splat(f64::MAX), |a, b| a.min(*b)))
-        .max(1e-9);
-    let eps = 1e-9 * scale;
     // A first tetrahedron from extreme points.
-    let i0 = 0;
-    let i1 = (0..p.len()).max_by(|&a, &b| {
-        p[a].distance_squared(p[i0])
-            .total_cmp(&p[b].distance_squared(p[i0]))
-    })?;
-    let line = |q: DVec3| (q - p[i0]).cross(p[i1] - p[i0]).length();
-    let i2 = (0..p.len()).max_by(|&a, &b| line(p[a]).total_cmp(&line(p[b])))?;
-    if line(p[i2]) < eps * scale {
-        return None;
-    }
-    let plane_n = (p[i1] - p[i0]).cross(p[i2] - p[i0]);
-    let i3 = (0..p.len()).max_by(|&a, &b| {
-        plane_n
-            .dot(p[a] - p[i0])
-            .abs()
-            .total_cmp(&plane_n.dot(p[b] - p[i0]).abs())
-    })?;
-    if plane_n.dot(p[i3] - p[i0]).abs() < eps * plane_n.length() * scale.max(1e-3) {
-        return None;
-    }
-    let mut faces: Vec<[usize; 3]> = vec![[i0, i1, i2], [i0, i3, i1], [i1, i3, i2], [i2, i3, i0]];
-    let centre = (p[i0] + p[i1] + p[i2] + p[i3]) / 4.0;
-    for f in &mut faces {
-        let n = (p[f[1]] - p[f[0]]).cross(p[f[2]] - p[f[0]]);
-        if n.dot(centre - p[f[0]]) > 0.0 {
-            f.swap(1, 2);
-        }
-    }
-    let above = |f: &[usize; 3], q: DVec3| {
-        let n = (p[f[1]] - p[f[0]]).cross(p[f[2]] - p[f[0]]);
-        n.dot(q - p[f[0]]) > eps * n.length()
+    let far = |score: &dyn Fn(usize) -> f64| {
+        (0..p.len())
+            .max_by(|&a, &b| score(a).total_cmp(&score(b)))
+            .unwrap_or(0)
     };
-    for (qi, &q) in p.iter().enumerate() {
-        if [i0, i1, i2, i3].contains(&qi) {
-            continue;
+    let i0 = 0;
+    let i1 = far(&|i| p[i].distance_squared(p[i0]));
+    let line = (p[i1] - p[i0]).normalize_or_zero();
+    let i2 = far(&|i| (p[i] - p[i0]).cross(line).length());
+    let plane = (p[i1] - p[i0]).cross(p[i2] - p[i0]).normalize_or_zero();
+    let i3 = far(&|i| plane.dot(p[i] - p[i0]).abs());
+    // Flat or straight, but for rounding.
+    if plane.dot(p[i3] - p[i0]).abs() < 2.0 * step {
+        return None;
+    }
+    let face = |at: [usize; 3]| {
+        let [a, b, c] = at.map(|i| g[i]);
+        let u: [i64; 3] = std::array::from_fn(|k| b[k] - a[k]);
+        let v: [i64; 3] = std::array::from_fn(|k| c[k] - a[k]);
+        let n = [
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        ];
+        let d = (0..3).map(|k| n[k] as i128 * a[k] as i128).sum();
+        let out = DVec3::from_array(n.map(|v| v as f64)).normalize_or_zero();
+        Face { at, n, d, out }
+    };
+    let above = |f: &Face, i: usize| {
+        let q = g[i];
+        (0..3).map(|k| f.n[k] as i128 * q[k] as i128).sum::<i128>() > f.d
+    };
+    let mut faces: Vec<Face> = Vec::new();
+    for (at, other) in [
+        ([i0, i1, i2], i3),
+        ([i0, i3, i1], i2),
+        ([i1, i3, i2], i0),
+        ([i2, i3, i0], i1),
+    ] {
+        let f = face(at);
+        faces.push(if above(&f, other) {
+            face([at[0], at[2], at[1]])
+        } else {
+            f
+        });
+    }
+    // How far each point sticks out, and past which face (its serial
+    // number); none once it is inside.
+    let reach = |i: usize, f: &Face| {
+        above(f, i).then(|| f.out.dot(p[i] - p[f.at[0]]).max(f64::MIN_POSITIVE))
+    };
+    let farther = |a: &mut Option<(f64, usize)>, d: f64, id: usize| {
+        if a.is_none_or(|b| d > b.0) {
+            *a = Some((d, id));
         }
-        let visible: Vec<usize> = (0..faces.len()).filter(|&k| above(&faces[k], q)).collect();
-        if visible.is_empty() {
-            continue;
+    };
+    let mut faces: Vec<(usize, Face)> = faces.into_iter().enumerate().collect();
+    let mut next = faces.len();
+    let mut outside: Vec<Option<(f64, usize)>> = (0..p.len())
+        .map(|i| {
+            let mut best = None;
+            for (id, f) in &faces {
+                if let Some(d) = reach(i, f) {
+                    farther(&mut best, d, *id);
+                }
+            }
+            best
+        })
+        .collect();
+    let mut edges = std::collections::BTreeSet::new();
+    for _ in 4..most {
+        let Some((i, _)) = outside
+            .iter()
+            .enumerate()
+            .filter_map(|(i, o)| Some((i, (*o)?.0)))
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+        else {
+            break;
+        };
+        // The faces this point sees go; their outline is joined to it.
+        edges.clear();
+        let first_new = next;
+        faces.retain(|(_, f)| {
+            if !above(f, i) {
+                return true;
+            }
+            let [a, b, c] = f.at;
+            for e in [(a, b), (b, c), (c, a)] {
+                if !edges.remove(&(e.1, e.0)) {
+                    edges.insert(e);
+                }
+            }
+            false
+        });
+        for &(a, b) in &edges {
+            faces.push((next, face([a, b, i])));
+            next += 1;
         }
-        // Horizon: edges of visible faces not shared with another visible face.
-        let mut edges: Vec<(usize, usize)> = Vec::new();
-        for &k in &visible {
-            let f = faces[k];
-            for e in [(f[0], f[1]), (f[1], f[2]), (f[2], f[0])] {
-                if let Some(at) = edges.iter().position(|&(a, b)| a == e.1 && b == e.0) {
-                    edges.swap_remove(at);
-                } else {
-                    edges.push(e);
+        // Serial numbers only rise, so `faces` is sorted by them.
+        let new_from = faces.partition_point(|f| f.0 < first_new);
+        for (q, o) in outside.iter_mut().enumerate() {
+            let Some((_, id)) = *o else { continue };
+            let stands = faces[..new_from].binary_search_by_key(&id, |f| f.0).is_ok();
+            let look = if stands { new_from } else { 0 };
+            if !stands {
+                *o = None;
+            }
+            for (id, f) in &faces[look..] {
+                if let Some(d) = reach(q, f) {
+                    farther(o, d, *id);
                 }
             }
         }
-        let mut keep: Vec<[usize; 3]> = faces
-            .iter()
-            .enumerate()
-            .filter(|(k, _)| !visible.contains(k))
-            .map(|(_, f)| *f)
-            .collect();
-        for (a, b) in edges {
-            keep.push([a, b, qi]);
-        }
-        faces = keep;
     }
+    let faces: Vec<Face> = faces.into_iter().map(|f| f.1).collect();
     // Keep only the points the faces use.
     let mut map = vec![usize::MAX; p.len()];
     let mut points = Vec::new();
     for f in &faces {
-        for &i in f {
+        for &i in &f.at {
             if map[i] == usize::MAX {
                 map[i] = points.len();
                 points.push(p[i]);
             }
         }
     }
-    let tris = faces.iter().map(|f| f.map(|i| map[i])).collect();
+    let tris = faces.iter().map(|f| f.at.map(|i| map[i])).collect();
     Some(Hull { points, tris })
-}
-
-/// At most `n` points: the extremes first, then each next farthest from
-/// those chosen (the hull's shape survives).
-pub fn thin(points: &[DVec3], n: usize) -> Vec<DVec3> {
-    if points.len() <= n {
-        return points.to_vec();
-    }
-    let mut chosen: Vec<DVec3> = Vec::new();
-    for axis in [DVec3::X, DVec3::Y, DVec3::Z] {
-        for s in [1.0, -1.0] {
-            if let Some(q) = points
-                .iter()
-                .copied()
-                .max_by(|a, b| (a.dot(axis) * s).total_cmp(&(b.dot(axis) * s)))
-            {
-                if !chosen.contains(&q) {
-                    chosen.push(q);
-                }
-            }
-        }
-    }
-    let mut dist: Vec<f64> = points
-        .iter()
-        .map(|q| {
-            chosen
-                .iter()
-                .map(|c| c.distance_squared(*q))
-                .fold(f64::MAX, f64::min)
-        })
-        .collect();
-    while chosen.len() < n {
-        let (i, _) = dist
-            .iter()
-            .enumerate()
-            .max_by(|a, b| a.1.total_cmp(b.1))
-            .unwrap();
-        let q = points[i];
-        chosen.push(q);
-        for (k, d) in dist.iter_mut().enumerate() {
-            *d = d.min(points[k].distance_squared(q));
-        }
-    }
-    chosen
 }
 
 /// A hull within the point budget.
 pub fn bounded(pts: &[DVec3]) -> Option<Hull> {
-    let h = hull(pts)?;
-    if h.points.len() <= MAX_POINTS {
-        return Some(h);
-    }
-    hull(&thin(&h.points, MAX_POINTS))
+    grow(pts, MAX_POINTS)
 }
 
 /// One solid piece of a body: its triangles (already in the body's frame).
@@ -450,5 +483,72 @@ mod tests {
         let h = bounded(&pts).unwrap();
         assert!(h.points.len() <= MAX_POINTS);
         assert!(h.volume() > 3.0, "{}", h.volume());
+    }
+
+    /// A ready-made piece's closed shells, set at `at` as an export sees
+    /// them (32-bit positions).
+    fn shells_of(json: serde_json::Value, at: Vec3) -> Vec<Vec<[DVec3; 3]>> {
+        let d: vs_parts::generators::Detail = serde_json::from_value(json.clone()).unwrap();
+        let mut tris: Vec<[DVec3; 3]> = Vec::new();
+        for (_, m) in vs_parts::generators::expand(&d).unwrap_or_else(|e| panic!("{json}: {e}")) {
+            tris.extend(m.indices.chunks_exact(3).map(|t| {
+                [0, 1, 2].map(|k| (Vec3::from(m.positions[t[k] as usize]) + at).as_dvec3())
+            }));
+        }
+        crate::export::shells(&tris)
+    }
+
+    /// Plates and bent sheets are full of points that lie almost in one
+    /// plane. They used to make a hull grow faces without end (a fender, a
+    /// hood without a split: minutes to for ever). Every hull must be a
+    /// closed surface over no more faces than its points allow, with every
+    /// point of its piece inside it.
+    #[test]
+    fn bent_plates_get_a_closed_hull_round_all_their_points() {
+        use serde_json::json;
+        let at = [
+            Vec3::ZERO,
+            Vec3::new(2.2, 1.04, 0.525),
+            Vec3::new(-0.5, -1.09, 0.39),
+        ];
+        for piece in [
+            json!({"kind": "fender"}),
+            json!({"kind": "fender", "radius": 0.45, "width": 0.26, "flat_top": 0.88, "stays": 0, "flap": true}),
+            json!({"kind": "hood", "split": 0.0}),
+            json!({"kind": "hood", "split": 0.01}),
+            json!({"kind": "hood"}),
+            json!({"kind": "tyre"}),
+            json!({"kind": "dump_body"}),
+            json!({"kind": "tailgate"}),
+            json!({"kind": "cab_shell"}),
+            json!({"kind": "counterweight"}),
+        ] {
+            for at in at {
+                let shells = shells_of(piece.clone(), at);
+                for s in &shells {
+                    let pts: Vec<DVec3> = s.iter().flatten().copied().collect();
+                    let Some(h) = hull(&pts) else { continue };
+                    assert_eq!(h.tris.len(), 2 * h.points.len() - 4, "{piece}");
+                    let mut edges = std::collections::HashSet::new();
+                    for t in &h.tris {
+                        for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+                            assert!(edges.insert((a, b)), "{piece}: an edge used twice");
+                        }
+                    }
+                    assert!(edges.iter().all(|&(a, b)| edges.contains(&(b, a))));
+                    // Within the budget of 64 points a little may show.
+                    let b = bounded(&pts).unwrap();
+                    assert!(b.points.len() <= MAX_POINTS);
+                    for q in &pts {
+                        assert!(h.contains(*q, 3e-6), "{piece}: {q} is outside its hull");
+                        assert!(b.contains(*q, 0.02), "{piece}: {q} is far outside");
+                    }
+                }
+                let pieces: Vec<Piece> = shells.into_iter().map(|tris| Piece { tris }).collect();
+                let (hulls, _) = body_hulls(&pieces);
+                assert!(!hulls.is_empty() && hulls.len() <= MAX_HULLS, "{piece}");
+                assert!(hulls.iter().all(|h| h.points.len() <= MAX_POINTS));
+            }
+        }
     }
 }
