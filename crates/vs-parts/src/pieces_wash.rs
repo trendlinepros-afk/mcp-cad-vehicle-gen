@@ -1776,11 +1776,13 @@ pub(crate) fn wash_hopper(h: &WashHopper, o: &mut Out) {
             );
         }
         // Outside the back: feed pipe joining both sides.
+        // (Welded to the back wall, which leans in below the rim.)
+        let xw = xa + (xf - xa) * (z - zp) / (z - fl(xf));
         rod(
             o,
             "metal",
             &[
-                v3(xa - 0.004, yp, zp),
+                v3(xw - 0.002, yp, zp),
                 v3(xa - 0.1, yp, zp),
                 v3(xa - 0.1, 0.0, zp - 0.085 + 0.0),
             ],
@@ -1790,7 +1792,7 @@ pub(crate) fn wash_hopper(h: &WashHopper, o: &mut Out) {
         collar(
             o,
             "metal",
-            v3(xa - 0.016, yp, zp),
+            v3(xw - 0.022, yp, zp),
             Vec3::X,
             (0.03, 0.0165),
             0.012,
