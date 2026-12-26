@@ -24,12 +24,12 @@ pub const DOC: &str = r#"BODY PIECES: large ready-made details, used like any de
 - house_shell: excavator upper body, origin = slew centre on the bearing face (z=0 sits on the undercarriage's turntable). Covers: counterweight band round the tail, engine cover above it, a side tower beside the operator, a seat base, a floor sill with a tread plate. width (1.5), front (0.66 slew centre to front face), rear (0.77 tail swing radius), tail_round (1 = round in plan as a zero-tail mini, 0 = square as a large machine), corner (0.06 front corners), height (0.8 engine cover top), counterweight_height (0.36; 0 = no band, use a separate counterweight), engine_front (-0.36 x of the engine cover's front edge), tower_width (0.4), tower_height (0.72), tower_split (none; x of a second split in the tower), seat_base_front (0.12), seat_base_height (0.52), floor_height (0.27), boom_slot (0; a trough between tower and operator bay for a large machine's boom foot), operator_side left|right, crown (0.012), shoulder (0.045 top edge radius), gap (0.008 between covers), floor_pattern studs|ribs|plain, swing_mount (true: two hinge plates for a boom swing bracket at the front), swing_pin_x (front+0.06), boom_y (0), skirt_radius (0.42), skirt_height (0.05), frame_height (0.055 dark underframe showing between the skirt and the covers; 0 = none), band_gap (0.02 shadow gap between counterweight band and engine cover), band_step (0.02 the engine cover stands in from the band), rear_lamps (2 lamp clusters set in the counterweight's tail; 0 = none), entry_step (true: a studded step out of the underframe below the entry sill), grilles (default set; else [{"on": tail|tower|sill|seat_front, "along": 0.5, "up": 0.5, "size": [w,h], "slats": 6, "door": true, "latch": true}]). Roles paint, counterweight, grille, dark, floor (tread plates: dark painted or bare steel), gap, trim, metal (underframe, slew skirt, hinge plates: dark), lens (rear lamps: red). It draws its own filler cap at `filler`, grilles, door seams and rear lamps: add no filler_cap there (the exhaust, beacon and rails are yours to add at their anchors). Anchors: slew_centre, operator_floor, seat_mount, canopy_foot_fl/fr/rl/rr, canopy_centre, swing_pin_bottom/top, exhaust, filler, tower_top, entry_step.
 - counterweight: separate cast counterweight, origin = centre of its front (mounting) face at the bottom, tail toward -X. width (2.7), depth (0.75), height (1.0), tail_round (0.5), radius (0.09 edge), crown (0.02), draft (0.02), lifting_eyes (2), recess (true: pockets with tie-down bars). Roles counterweight, metal, dark. Anchors: mount_top_l/r, mount_bottom_l/r, lift_eye_0.., tail.
 - canopy: ROPS/TOPS frame of bent tube with a moulded roof, origin = on the floor midway between the front feet line and rear feet line. style four_post|two_post, width (0.96 between post centres), rear_width (same), depth (1.05 front feet to rear feet), height (1.62 floor to roof top), rear_rise (0; rear feet higher than the front by this), post_diameter (0.06), post_lean_deg (6 front posts lean back), roof_overhang (0.07), roof_thickness (0.06), roof_crown (0.015), guard_bar (false: bar across the front posts), foot_bolts (4), lights (2 twin-LED work lights under the roof's front edge beside the posts; 0 = none), mirrors (2 on stalks from the front posts; 1 = left only, 0 = none), mirror_reach (0.3 stalk length, outward and forward), mirror_size [w,h] ([0.11,0.17]), grab_handle left|right|both|none (left: on the outside of that front post). It draws its own lights, mirrors and handle: add work_light / mirror details only for extra ones (light_l/r, mirror_l/r, rear_light stay free for them). Roles tube, roof, foot (feet, light and mirror housings), bolt, lens, glass. Anchors: foot_fl/fr/rl/rr, roof_centre, light_l/r, mirror_l/r, rear_light.
-- cab_shell: closed pressed-steel cab, open inside, origin = floor centre at the bottom. width (1.0), depth (1.5), height (1.65), front_rake_deg (8), pillar (0.07), corner (0.07 pillar radius), door_side left|right, lower_front_pane (true), door_half_pane (true), rear_window (true), roof_crown (0.03), roof_overhang (0.03), sill (0.75 waist: lower edge of the main windows), handle_height (0.9). The door is a panel in its own gap with two hinges and a latch. Roles paint, glass, seal, trim, floor. Anchors: seat_mount, door_handle, wiper_pivot, mirror_l/r, roof_light_l/r, roof_centre, beacon.
+- cab_shell: closed pressed-steel cab, open inside, origin = floor centre at the bottom. width (1.0), depth (1.5), height (1.65), front_rake_deg (8), pillar (0.07), corner (0.07 pillar radius), door_side left|right, both_doors (false; true: a door each side), hinges rear|front (rear: an excavator's door, handle at the front edge; front: a road vehicle's), lower_front_pane (true), door_half_pane (true), rear_window (true), roof_crown (0.03), roof_overhang (0.03), sill (0.75 waist: lower edge of the main windows), handle_height (0.9). The door is a panel in its own gap with two hinges and a latch. The defaults are an excavator's; for a truck: both_doors true, hinges front, lower_front_pane false, door_half_pane false, with your own grille and lamps on the nose. Roles paint, glass, seal, trim, floor. Anchors: seat_mount, door_handle, wiper_pivot, mirror_l/r, roof_light_l/r, roof_centre, beacon.
 - operator_station: seat on a pedestal, a console pod each side (dark deck, role frame, over a deep body, role console) with a joystick in a boot, armrests on the seat back, travel levers and pedals, blade lever, throttle, display on an arm from the console, red safety lever, pilot hoses from the console noses down to the floor, floor mat. Origin = on the seat mount surface under the seat, facing +X; the floor is floor_drop below and must reach 0.15 past the console noses (x = console_length - 0.14). seat_width (0.48), seat_height (0.22 cushion top above the mount), back_height (0.55), headrest (true), armrests (true), console_length (0.55), console_width (0.16), safety_lever left|right|both|none (left: on that console's outer side), floor_drop (0.25), lever_reach (0.52 x of the travel levers), travel_levers (2; 0 = none), lever_height (0.52), pedals (true), blade_lever (true), throttle (true), display (true), display_side left|right, hoses (true), mat [length,width] ([0.5,0.6]; 0 = none), suspension (true: boot under the seat). Roles cushion, frame, console, grip, boot, lever, rubber, metal, screen, mat, safety (red). Anchors: seat_reference, eye, joystick_l, joystick_r, travel_l, travel_r, blade, throttle, display, safety_lever.
 - hood: engine hood, origin = centre of the rear (cab-side) face at the bottom, nose toward +X. length (1.4), width (1.1), height (0.75), front_width (0.85 of width), drop (0.08 the top falls to the front), crown (0.03), shoulder (0.09), corner (0.12 nose corners in plan), grille [w,h] ([0.55,0.4]), slats (7), slats_along horizontal|vertical, lamps none|round|square, lamp_size (0.13), side_louvres (5; 0 = none), split (0.5; 0 = none: a panel gap across). Roles paint, grille, dark, lens, trim, gap. Anchors: grille_centre, lamp_l/r, top_rear, exhaust, hinge_l/r.
-- fender: round-topped wheel guard, origin = wheel centre, wheel axis Y, front end +X, rolled edge on +Y, stays run out 0.1 past the -Y edge to the frame (turn 180 about Z for the other side). radius (0.62 inside), width (0.4), arc_deg (150), flat_top (0), tilt_deg (0 the arc's middle leans forward by this), thickness (0.006), lip (0.03 rolled edge), stays (2), flap (false). Roles paint, stay, rubber. Anchors: stay_0.., top, front_end, rear_end.
-- dump_body: tipper body, origin = underside of its sills at the front centre, body runs toward -X (cab guard toward +X). length (4.2), width (2.3), height (0.9), floor_rake_deg (0 floor rising to the rear), ribs (6 per side), rib_style box|flat|none, top_rail (0.09), cab_guard (0.5 length over the cab; 0 = none), headboard_extra (0.25 above the sides), mid_rail (true), hinge_x (length-0.5), hoist_x (1.4 from the front), sill (0.14 depth of the sills under the floor). Roles paint, metal. Anchors: tip_pin_l/r, hoist_lug, tailgate_pivot_l/r, tailgate_latch_l/r, floor_centre.
-- tailgate: for dump_body, its own part on a hinge about Y through the pivots; origin = midpoint of the top pivot line, hangs down -Z, outside face -X. width (2.3), height (0.9), ribs (2 uprights), rails (2). Place its part at the middle of dump_body's tailgate_pivot_l/r and declare the four pins as contacts. Roles paint, metal. Anchors: pivot_l/r, latch_l/r."#;
+- fender: round-topped wheel guard, origin = wheel centre, wheel axis Y, front end +X, rolled edge on +Y, stays run out 0.1 past the -Y edge to the frame; side left|right (right: mirrored for the machine's right side, the flap still behind; don't turn it 180, which puts the flap in front). radius (0.62 inside), width (0.4), arc_deg (150), flat_top (0), tilt_deg (0 the arc's middle leans forward by this), thickness (0.006), lip (0.03 rolled edge), stays (2), flap (false). Roles paint, stay, rubber. Anchors: stay_0.., top, front_end, rear_end.
+- dump_body: tipper body, origin = underside of its sills at the front centre, body runs toward -X (cab guard toward +X). length (4.2), width (2.3), height (0.9), floor_rake_deg (0 floor rising to the rear), ribs (6 per side), rib_style box|flat|none, top_rail (0.09), cab_guard (0.5 length over the cab; 0 = none), headboard_extra (0.25 above the sides), mid_rail (true), hinge_x (length-0.5), hoist_x (1.4 from the front), sill (0.14 depth of the sills under the floor). Outer surfaces, for what you mount on it: side sheets' outside at y = ±width/2, posts out to width/2 + 0.075 and the top rail to + 0.07; floor top at z = sill + 0.012 (at the front, before any rake), side top at sill + 0.012 + height; inside width = width - 0.024. Keep tyres, fenders and lamps clear of the posts, not of the sheet. The hoist is a cylinder of the machine from the frame to hoist_lug (this also stands for a scissor hoist, whose folding arms have no piece); draw a trailer's or truck's rod with its barrel on the frame or on the body as room allows. Roles paint, metal. Anchors: tip_pin_l/r, hoist_lug, tailgate_pivot_l/r, tailgate_latch_l/r, floor_centre.
+- tailgate: for dump_body, its own part on a hinge about Y through the pivots; origin = midpoint of the top pivot line, hangs down -Z, outside face -X. width (2.3), height (0.9), ribs (2 uprights), rails (2). Outer surfaces: the frame's outside at x = -0.039, its inside sheet at x = 0.024, y = ±(width/2 - 0.008), from z = 0.04 down to -(height + 0.04); trunnions and latch pins run out to y = ±(width/2 + 0.092). Place its part at the middle of dump_body's tailgate_pivot_l/r and declare the four pins as contacts. Roles paint, metal. Anchors: pivot_l/r, latch_l/r."#;
 
 // ---------------------------------------------------------------------------
 // Output and small helpers
@@ -4392,6 +4392,8 @@ pub struct Fender {
     pub stays: usize,
     // A rubber flap hanging from the rear end.
     pub flap: bool,
+    // The machine's side it is for: the rolled edge outward, stays inward.
+    pub side: Side,
 }
 
 impl Default for Fender {
@@ -4406,6 +4408,7 @@ impl Default for Fender {
             lip: 0.03,
             stays: 2,
             flap: false,
+            side: Side::Left,
         }
     }
 }
@@ -4474,6 +4477,11 @@ impl Fender {
         for (k, name) in STAYS.iter().enumerate().take(self.stays) {
             let (q, d) = self.stay_at(k);
             a.push((name, v(q - d * 0.011, -0.5 * w - 0.1)));
+        }
+        if self.side == Side::Right {
+            for (_, p) in &mut a {
+                p.y = -p.y;
+            }
         }
         named(a)
     }
@@ -4608,6 +4616,9 @@ pub(crate) fn fender(f: &Fender) -> Vec<(String, MeshData)> {
                     + Vec3::new(d.x, 0.0, d.y) * 0.007,
             ),
         );
+    }
+    if f.side == Side::Right {
+        o.mirror_y();
     }
     o.0
 }
@@ -5295,6 +5306,10 @@ pub struct CabShell {
     // Radius of the corner pillars.
     pub corner: f64,
     pub door_side: Side,
+    // Doors on both sides, as on a truck (door_side is then of no matter).
+    pub both_doors: bool,
+    // Which edge of a door the hinges are on; the handle is at the other.
+    pub hinges: DoorHinges,
     // A second pane low in the front, under a cross bar.
     pub lower_front_pane: bool,
     // A pane in the door's lower half.
@@ -5317,6 +5332,8 @@ impl Default for CabShell {
             pillar: 0.07,
             corner: 0.07,
             door_side: Side::Left,
+            both_doors: false,
+            hinges: DoorHinges::Rear,
             lower_front_pane: true,
             door_half_pane: true,
             rear_window: true,
@@ -5326,6 +5343,16 @@ impl Default for CabShell {
             handle_height: 0.9,
         }
     }
+}
+
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum DoorHinges {
+    #[default]
+    Rear,
+    Front,
 }
 
 const WALL: f32 = 0.04;
@@ -5400,6 +5427,17 @@ impl CabShell {
         }
     }
 
+    /// x of the middle of the door handle.
+    fn handle_x(&self) -> f32 {
+        let l = self.lay();
+        match self.hinges {
+            DoorHinges::Rear => {
+                self.front_x(self.handle_height as f32) - l.r / l.cos - l.p * 0.6 - 0.1
+            }
+            DoorHinges::Front => l.xb + 0.1,
+        }
+    }
+
     /// x of the front face (outside) at height z.
     fn front_x(&self, z: f32) -> f32 {
         let l = self.lay();
@@ -5418,10 +5456,7 @@ impl CabShell {
         let on = |x: f32, y: f32| rb.on_top(Vec2::new(x, y));
         named(vec![
             ("seat_mount", Vec3::new(-0.3 * l.hd, 0.0, 0.02)),
-            (
-                "door_handle",
-                Vec3::new(fx(hh) - l.r / l.cos - l.p * 0.6 - 0.1, ds * l.hw, hh),
-            ),
+            ("door_handle", Vec3::new(self.handle_x(), ds * l.hw, hh)),
             (
                 "wiper_pivot",
                 Vec3::new(fx(l.waist - 0.03), 0.0, l.waist - 0.03),
@@ -5509,7 +5544,7 @@ pub(crate) fn cab_shell(c: &CabShell) -> Vec<(String, MeshData)> {
         |m: MeshData, y: f32| place(m, Quat::from_rotation_x(FRAC_PI_2), Vec3::new(0.0, y, 0.0));
     let yw = -(l.hw - 0.5 * WALL);
     for side in [Side::Right, Side::Left] {
-        let is_door = side == c.door_side;
+        let is_door = c.both_doors || side == c.door_side;
         let mut paint = MeshData::default();
         let mut seal = MeshData::default();
         let mut glass = MeshData::default();
@@ -5578,7 +5613,11 @@ pub(crate) fn cab_shell(c: &CabShell) -> Vec<(String, MeshData)> {
                 merge(&mut seal, to_side(s, yw));
                 merge(&mut glass, to_side(g, yw));
             }
-            // Two hinges on the rear pillar, a handle near the front edge.
+            // Two hinges on one edge, a handle near the other.
+            let hinge_x = |z: f32| match c.hinges {
+                DoorHinges::Rear => l.xb + 0.5 * gap,
+                DoorHinges::Front => fe(z) - 0.5 * gap,
+            };
             for z in [0.28 * l.zt, 0.8 * l.zt] {
                 if let Ok(parts) = gen::expand(&Detail::Hinge(gen::Hinge {
                     length: 0.11,
@@ -5588,21 +5627,19 @@ pub(crate) fn cab_shell(c: &CabShell) -> Vec<(String, MeshData)> {
                 })) {
                     let q = gen::frame(Vec3::X, Vec3::NEG_Y);
                     for (_, m) in parts {
-                        merge(
-                            &mut trim,
-                            place(m, q, Vec3::new(l.xb + 0.5 * gap, -l.hw, z)),
-                        );
+                        merge(&mut trim, place(m, q, Vec3::new(hinge_x(z), -l.hw, z)));
                     }
                 }
             }
             let hh = c.handle_height as f32;
+            let handle = match c.hinges {
+                DoorHinges::Rear => fe(hh) - gap - 0.1,
+                DoorHinges::Front => l.xb + gap + 0.1,
+            };
             if let Ok(parts) = gen::expand(&Detail::Latch(gen::Latch { length: 0.15 })) {
                 let q = gen::frame(Vec3::X, Vec3::NEG_Y);
                 for (_, m) in parts {
-                    merge(
-                        &mut trim,
-                        place(m, q, Vec3::new(fe(hh) - gap - 0.1, -l.hw, hh)),
-                    );
+                    merge(&mut trim, place(m, q, Vec3::new(handle, -l.hw, hh)));
                 }
             }
         }
@@ -5779,6 +5816,52 @@ mod tests {
             }
         }
         edges.values().filter(|&&c| c != 2).count()
+    }
+
+    #[test]
+    fn a_right_fender_keeps_its_flap_behind() {
+        let left = Fender {
+            flap: true,
+            ..Default::default()
+        };
+        let right = Fender {
+            side: Side::Right,
+            ..left.clone()
+        };
+        let box_of = |f: &Fender, role: &str| {
+            let (_, m) = fender(f).into_iter().find(|(r, _)| r == role).unwrap();
+            let k = |i: usize| m.positions.iter().map(move |p| p[i]);
+            (
+                k(0).fold(f32::MAX, f32::min),
+                k(1).fold(f32::MAX, f32::min),
+                k(1).fold(f32::MIN, f32::max),
+            )
+        };
+        assert_eq!(box_of(&left, "rubber").0, box_of(&right, "rubber").0);
+        assert!(box_of(&right, "rubber").0 < -0.5);
+        // Stays run in toward the frame: -Y on the left, +Y on the right.
+        let (l, r) = (box_of(&left, "stay"), box_of(&right, "stay"));
+        assert!((l.1 + r.2).abs() < 1e-5 && r.2 > 0.29, "{l:?} {r:?}");
+        let (a, b) = (left.anchors(), right.anchors());
+        assert!(a.iter().zip(&b).all(|(a, b)| a.1[1] == -b.1[1]));
+    }
+
+    #[test]
+    fn a_truck_cab_has_two_front_hung_doors() {
+        let one = CabShell::default();
+        let two = CabShell {
+            both_doors: true,
+            hinges: DoorHinges::Front,
+            ..one.clone()
+        };
+        let trim = |c: &CabShell, s: f32| {
+            let (_, m) = cab_shell(c).into_iter().find(|(r, _)| r == "trim").unwrap();
+            m.positions.iter().filter(|p| p[1] * s > 0.0).count()
+        };
+        assert_eq!(trim(&one, -1.0), 0);
+        assert_eq!(trim(&two, -1.0), trim(&two, 1.0));
+        let x = |c: &CabShell| c.anchors().iter().find(|a| a.0 == "door_handle").unwrap().1[0];
+        assert!(x(&two) < x(&one) - 0.2);
     }
 
     /// Signed volume: positive when the faces point outward.
@@ -5962,6 +6045,8 @@ mod tests {
             r#"{"kind":"operator_station","seat_width":0.55,"headrest":false,"suspension":false,"travel_levers":0,"pedals":false,"blade_lever":false,"throttle":false,"display":false,"hoses":false,"mat":[0.0,0.0]}"#,
             r#"{"kind":"hood","length":2.4,"width":1.8,"height":1.2,"front_width":1.0,"drop":0.0,"crown":0.0,"grille":[1.2,0.8],"slats":12,"slats_along":"vertical","lamps":"square","side_louvres":0,"split":0.0}"#,
             r#"{"kind":"hood","length":0.6,"width":0.5,"height":0.35,"shoulder":0.03,"corner":0.05,"grille":[0.0,0.0],"lamps":"none","lamp_size":0.06}"#,
+            r#"{"kind":"fender","side":"right","flap":true}"#,
+            r#"{"kind":"cab_shell","both_doors":true,"hinges":"front","lower_front_pane":false,"width":2.0}"#,
             r#"{"kind":"fender","radius":0.3,"width":0.2,"arc_deg":180.0,"flat_top":0.4,"tilt_deg":20.0,"lip":0.0,"stays":4,"flap":true}"#,
             r#"{"kind":"dump_body","length":6.5,"width":2.5,"height":1.4,"floor_rake_deg":6.0,"ribs":10,"rib_style":"flat","cab_guard":0.0,"headboard_extra":0.0,"mid_rail":false}"#,
             r#"{"kind":"dump_body","length":1.6,"width":1.1,"height":0.35,"ribs":0,"rib_style":"none","hoist_x":0.5,"sill":0.08}"#,

@@ -6,6 +6,7 @@
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
+use vs_project::MachineClass;
 
 pub const FILE: &str = "reviews.json";
 /// Passes a machine needs before it counts as reviewed.
@@ -24,6 +25,64 @@ pub const AREAS: [(&str, &str); 10] = [
     ("paint", "Paint is glossy with clean reflections; rubber, bare steel, cast steel and paint each read differently. Low sun shows facets and flat panels: any there?"),
     ("wear", "Wear only where it happens (teeth, cutting edge, treads, shoes, pin joints), not the same everywhere."),
 ];
+
+/// What an area means on this class of machine: other words where the
+/// usual ones name parts it does not have, None where it has nothing there.
+fn on(class: MachineClass, area: &'static str, usual: &'static str) -> Option<&'static str> {
+    use MachineClass::*;
+    Some(match (class, area) {
+        (Trailer, "silhouette") => "Overall proportions against the real machine: body length and height, deck height, tongue length, where the axles sit under the body, ground clearance. Shape before detail.",
+        (Trailer, "cab") => return None,
+        (Trailer, "front") => "The tongue: coupler, jack, safety chains, tool or pump box, headboard, and how the tongue rails meet the frame.",
+        (Trailer, "arm") => "The body: floor, side sheets, posts and top rail, tailgate on its pivots with latches, the hoist with chrome rods, the rear hinge; ramps if it has them.",
+        (Trailer, "wheels_tracks") => "Tyres and rims: round with no facets, real tread, standing on the ground, fenders close round them.",
+        (Trailer, "wear") => "Wear only where it happens (floor, tail edge, coupler, treads, pin joints), not the same everywhere.",
+        (Trailer, "hoses") => "Hoist hoses and the light cable leave a fitting and run along the frame in clamps; the plug hangs at the tongue; none pass through anything.",
+        (Trailer, "handles_steps") => "Tie-down rings, tarp roller, fenders a person can stand on, steps.",
+        (Truck, "silhouette") => "Overall proportions against the real machine: length, wheel base, overhangs, cab and body height, the gap between cab and body, ground clearance. Shape before detail.",
+        (Truck, "front") => "The face of the truck: grille slats in front of a dark core, headlamps in their housings, bumper close under them, windscreen with its wipers, panel gaps.",
+        (Truck, "wheels_tracks") => "Tyres and rims: round with no facets, real tread, duals as a pair behind, all standing on the ground, fenders close round them.",
+        (Truck, "arm") => "The load body: floor, side sheets, posts and top rail, cab guard, tailgate on its pivots with latches, the hoist with chrome rods, the rear hinge.",
+        (Truck, "hoses") => "Brake and hoist hoses, and the exhaust, run along the frame in clamps; none pass through anything.",
+        (Truck, "underside") => "Frame rails, cross-members, axles with their differential, drive shaft, springs, tanks: nothing left as a bare box where the camera can see.",
+        _ => usual,
+    })
+}
+
+/// The stages to build in: the first, and the ones after it.
+pub fn stages(class: MachineClass) -> (&'static str, &'static str) {
+    use MachineClass::*;
+    match class {
+        Excavator => ("undercarriage", "body, cab, arm, tool, hoses and details"),
+        Trailer => (
+            "frame, tongue and wheels",
+            "body or deck, tailgate or ramps, hoist, lamps and details",
+        ),
+        Truck => (
+            "chassis, axles and wheels",
+            "cab and hood, load body, hoist, lamps and details",
+        ),
+        Loader | Crane => (
+            "chassis or undercarriage",
+            "body, cab, arm or boom, tool, hoses and details",
+        ),
+        _ => (
+            "skid or chassis",
+            "housing, machinery, pipework, lamps and details",
+        ),
+    }
+}
+
+/// What the last stage holds.
+pub fn last_stage(class: MachineClass) -> &'static str {
+    match class {
+        MachineClass::Trailer => {
+            "lamps and their cable, jack, safety chains, tie-down rings, hoist hoses, bolts"
+        }
+        MachineClass::Truck => "lamps, mirrors, handles, steps, exhaust, tanks, hoses, mud flaps",
+        _ => "hoses, lights, mirrors, handles, steps, exhaust, beacon",
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Fault {
@@ -144,12 +203,14 @@ fn key(f: &Fault) -> (String, String) {
 }
 
 /// The questions, with what the earlier passes found.
-pub fn questions(r: &Reviews, version: Option<u64>) -> String {
+pub fn questions(r: &Reviews, version: Option<u64>, class: MachineClass) -> String {
     let mut s = String::from(
         "REVIEW. Look at every picture above beside what you know of the real machine (and the user's photos, if any). Be harsh: an approved machine took about three passes.\nGo through these areas in order:\n",
     );
     for (name, q) in AREAS {
-        s.push_str(&format!("- {name}: {q}\n"));
+        if let Some(q) = on(class, name, q) {
+            s.push_str(&format!("- {name}: {q}\n"));
+        }
     }
     match r.passes.last() {
         None => s.push_str("\nThis is the first pass.\n"),
@@ -205,6 +266,19 @@ mod tests {
         // A later change needs another look.
         assert!(!r.done(Some(5)));
         assert_eq!(r.summary(Some(4))["passes"], 4);
+    }
+
+    #[test]
+    fn a_trailer_is_not_asked_about_a_cab() {
+        let r = Reviews::default();
+        let q = questions(&r, Some(1), MachineClass::Trailer).to_lowercase();
+        for w in ["cab", "pedals", "stick", "blade", "bucket", "sprocket"] {
+            let found = q.split(|c: char| !c.is_alphanumeric()).any(|x| x == w);
+            assert!(!found, "a trailer has no {w}: {q}");
+        }
+        assert!(questions(&r, Some(1), MachineClass::Excavator).contains("Boom, stick"));
+        let (a, b) = stages(MachineClass::Trailer);
+        assert!(!format!("{a} {b} {}", last_stage(MachineClass::Trailer)).contains("arm"));
     }
 
     #[test]

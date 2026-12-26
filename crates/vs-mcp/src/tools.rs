@@ -83,7 +83,7 @@ pub fn list() -> Vec<Value> {
             json!({ "project": p, "params": { "type": "object" } }), &["project", "params"]),
         tool(
             "get_schema",
-            "The format of anything you send, with notes and a worked example: custom_machine (read first), pieces (large ready-made pieces: booms, cabs, bodies, tracks...), details (small ready-made details: bolts, hoses, lights...), part, shape, detail, hinge, game_spec, texture.",
+            "The format of anything you send, with notes and a worked example: custom_machine (read first), pieces (large ready-made pieces: booms, cabs, bodies, tracks...), details (small ready-made details: bolts, hoses, lights...), part, shape, detail, hinge, game_spec, game_numbers (every field name of its `machine`, `bed`, `hitch` and `tow`), texture.",
             json!({ "of": { "type": "string", "enum": SCHEMAS }, "full": { "type": "boolean" } }),
             &["of"],
         ),
@@ -407,7 +407,15 @@ impl Server {
                 .map(|v| v.value)
         };
         let known = vs_pack::draft::Known {
-            operating_weight_t: value("operating_weight").or_else(|| tonnes_in(&p.meta.name)),
+            // A truck's or a trailer's tonnes in a name are its gross weight.
+            operating_weight_t: value("operating_weight").or_else(|| {
+                let t = tonnes_in(&p.meta.name)?;
+                Some(match p.meta.machine_class {
+                    MachineClass::Truck => t * 0.48,
+                    MachineClass::Trailer => t * 0.3,
+                    _ => t,
+                })
+            }),
             engine_kw: value("engine_power"),
             fuel_l: value("fuel_tank_capacity"),
             class: format!("{:?}", p.meta.machine_class).to_lowercase(),
@@ -516,10 +524,11 @@ impl Server {
             );
         }
         let pass = errors.is_empty();
+        let warnings = [check.warnings.clone(), vs_pack::numbers::unknown(&spec)].concat();
         let mut report = json!({
             "pass": pass,
             "errors": errors,
-            "warnings": check.warnings,
+            "warnings": warnings,
             "notes": check.notes,
             "summary": check.summary,
             "cylinders": cylinders,
@@ -1161,10 +1170,28 @@ impl Server {
                 vs_project::write_json(&p.path.join(vs_pack::GAME_FILE), &spec)
                     .map_err(|e| e.to_string())?;
                 let missing = vs_pack::missing(&scene, &m, &spec);
-                Ok(text(if missing.is_empty() {
-                    "Saved. Nothing missing: run check_game_pack, then export_pack.".to_string()
-                } else {
-                    format!("Saved. Still missing: {}", missing.join("; "))
+                if !missing.is_empty() {
+                    let mut s = format!("Saved. Still missing: {}", missing.join("; "));
+                    for u in vs_pack::numbers::unknown(&spec) {
+                        s.push_str(&format!("\n- {u}"));
+                    }
+                    return Ok(text(s));
+                }
+                // The whole check, so that "saved" never reads as "good".
+                let (report, _) = self.pack(&p, None, false)?;
+                let list = |k: &str| -> Vec<String> {
+                    report[k]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .map(|x| format!("- {}", x.as_str().map_or(x.to_string(), str::to_owned)))
+                        .collect()
+                };
+                let (errors, warnings) = (list("errors"), list("warnings"));
+                Ok(text(match (errors.is_empty(), warnings.is_empty()) {
+                    (true, true) => "Saved. Nothing missing, and the pack check passes: export_pack when the model is finished.".to_string(),
+                    (true, false) => format!("Saved. Nothing missing; the pack check passes with warnings to clear:\n{}", warnings.join("\n")),
+                    _ => format!("Saved, but the pack check fails:\n{}", [errors, warnings].concat().join("\n")),
                 }))
             }
             "check_game_pack" => {
@@ -1232,7 +1259,7 @@ impl Server {
                 if args.get("faults").is_none_or(|f| f.is_null()) {
                     let mut out = self.pictures(args, true)?;
                     out.push(
-                        json!({ "type": "text", "text": crate::review::questions(&r, version) }),
+                        json!({ "type": "text", "text": crate::review::questions(&r, version, p.meta.machine_class) }),
                     );
                     return Ok(out);
                 }
@@ -1675,8 +1702,10 @@ impl Server {
                 } else {
                     " list_photos shows the user's reference photos: match them."
                 };
+                let stages = crate::review::stages(p.meta.machine_class);
                 return done(&format!(
-                    "the model, in stages. 1) get_class_guide for typical sizes and the order to build in. 2) get_schema of `pieces` for the ready-made pieces (boom, cab, tyres...): use them instead of drawing boxes. 3) set_custom_machine with the first stage only (undercarriage or chassis), then add one stage at a time with edit_custom_machine (body, cab, arm, tool, hoses and details); each save is checked and kept. render_view after each stage.{photos}"
+                    "the model, in stages. 1) get_class_guide for typical sizes and the order to build in. 2) get_schema of `pieces` for the ready-made pieces (boom, cab, tyres...): use them instead of drawing boxes. 3) set_custom_machine with the first stage only ({}), then add one stage at a time with edit_custom_machine ({}); each save is checked and kept. render_view after each stage.{photos}",
+                    stages.0, stages.1
                 ));
             }
         };
@@ -1696,7 +1725,8 @@ impl Server {
             ));
         }
         if !p.path.join(TEXTURE_FILE).is_file() {
-            return done("first make sure every stage of get_class_guide is in, the last one too (hoses, lights, mirrors, handles, steps, exhaust, beacon). Then the texture step, so the review sees the machine as it will look: get_texture, then set_texture (each material's colour, finish and wear; condition for overall age), then bake_textures.");
+            let last = crate::review::last_stage(p.meta.machine_class);
+            return done(&format!("first make sure every stage of get_class_guide is in, the last one too ({last}). Then the texture step, so the review sees the machine as it will look: get_texture, then set_texture (each material's colour, finish and wear; condition for overall age), then bake_textures."));
         }
         let version = vs_project::versions::latest(&p.path).map(|v| v.n as u64);
         let reviews = crate::review::Reviews::load(&p.path);
@@ -2458,7 +2488,7 @@ pub fn downscale(bytes: &[u8], max: u32) -> Result<(String, &'static str), Strin
 }
 
 /// How to describe a machine part by part (the set_custom_machine tool).
-pub const SCHEMAS: [&str; 9] = [
+pub const SCHEMAS: [&str; 10] = [
     "custom_machine",
     "pieces",
     "details",
@@ -2467,6 +2497,7 @@ pub const SCHEMAS: [&str; 9] = [
     "detail",
     "hinge",
     "game_spec",
+    "game_numbers",
     "texture",
 ];
 
@@ -2513,6 +2544,7 @@ pub fn schema_of(of: &str) -> Result<(Value, Value), String> {
             Value::Null,
         ),
         "details" => (json!(vs_parts::generators::DOC), Value::Null),
+        "game_numbers" => (json!(vs_pack::numbers::doc()), Value::Null),
         "part" => (to(schemars::schema_for!(CustomPart)), part),
         "shape" => (to(schemars::schema_for!(Shape)), shape),
         "detail" => (
@@ -2584,7 +2616,8 @@ pub fn parse_at<T: serde::de::DeserializeOwned>(v: &Value, root: &str) -> Result
 pub const CUSTOM_MACHINE_DOC: &str = "Design the machine from scratch, part by part, from the reference photos (every machine \
 type, excavators included: there are no templates). Replaces the project's machine. Metres, X forward, Y left, Z up. \
 materials: [{name, color (sRGB 0-1), roughness, metallic, opacity, wear, finish}]. \
-parts (parents listed before children): {name, parent?, position (in the parent's frame), rotation_deg [x,y,z], material, \
+parts (parents listed before children): {name, parent?, position (in the parent's frame), rotation_deg [x,y,z] (turned about \
+the parent's X first, then its Y, then its Z: matrix Rz*Ry*Rx; the same for shapes, details and pieces), material, \
 fillet (edge radius), shape?, shapes?: [{shape, position (offset in the part), rotation_deg, material?, fillet}], \
 hinge?: {axis, min_deg, max_deg, default_deg}, spins_with?: {track, axis (default Y), radius}, \
 contacts?: [{with, kind: pin{point,radius} | slides | meshes}] (real-life overlaps only)}. \
@@ -2619,15 +2652,14 @@ get_game_spec; `replace` to write it whole). Points are in the machine's own coo
 Z up, metres; the machine stands on the ground at z = 0 with its middle at x = y = 0). Fields: id (4-40 of a-z 0-9 _ -), \
 name (no make or model), kind (wheeled | tracked | trailer | attachment), controls (pickup, loader, truck, excavator, semi...), \
 shelf, price, fuel_tank_l; bodies {Name: {mass_kg, parts: [part names]}} (left out: one per hinged part, fixed parts join \
-the body they hang on; at most 24 with wheels and cylinder barrels and rods); com [x,y,z]; machine {the spec sheet's \
-`machine` numbers, named as in the kit's spec sheet reference: engine {power_w or power, peak_torque_nm, governed_rpm...}, \
-gears, reverse, final_drive, brake_nm, suspension, travel_kmh...}; motors {Body: {lever, deg_per_s, torque_nm, flow_m3s}} \
+the body they hang on; at most 24 with wheels and cylinder barrels and rods); com [x,y,z]; machine {engine, gears, brakes, \
+suspension...: get_schema of `game_numbers` names every field for each kind of machine; other names do nothing}; motors {Body: {lever, deg_per_s, torque_nm, flow_m3s}} \
 for a pin a motor turns (an excavator's swing); cylinders {cylinder name: {bore, rod, lever, reverse, pair}}; \
 system_pressure (Pa, at most 35e6), pump_flow (m3/s); seat {point, camera, exit, body}; lamps [{point, aim, kind: head | tail \
 | work | beacon, group, body, name}]; wheels [{part (the drawn wheel) or point (the game draws it), axle, steer, driven \
 (true | \"4wd\"), frame, radius, width, duals, oscillate_deg}]; places {\"HITCH_Ball\": {point, body}, \"JACK_Side\", \
 \"BED_Floor\", \"TOW_Ball\", \"COUPLER_Plate\", \"EDGE_L\"...}; sheet {further spec-sheet sections as the reference \
-writes them, naming places and bodies: hitch, bed, tow, coupler, levers, actions, stations, tiedowns, ramps, winch, \
+writes them, naming places and bodies: hitch, bed, tow (get_schema of `game_numbers` has these three), coupler, levers, actions, stations, tiedowns, ramps, winch, \
 fifth_wheel, steering_wheel, deck}; static_tracks (default false: the game draws moving tracks from one shoe, sprocket, idler and roller that the export \
 gives it; true: the belts as fixed mesh, which don't move); estimated [fields worked out rather than read off a spec sheet]. Never invent spec-sheet fields: anything with no \
 field goes in the export's report. No dozers or dozer blades as machines.";
@@ -2641,7 +2673,7 @@ mod parse_tests {
         use vs_parts::custom::{CustomPart, Hinge, Shape};
         for of in SCHEMAS {
             let (schema, ex) = schema_of(of).unwrap();
-            if matches!(of, "pieces" | "details") {
+            if matches!(of, "pieces" | "details" | "game_numbers") {
                 assert!(schema.as_str().is_some_and(|s| s.len() > 100), "{of}");
                 continue;
             }

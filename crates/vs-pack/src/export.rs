@@ -347,6 +347,7 @@ pub fn missing(scene: &Scene, m: &CustomMachine, spec: &GameSpec) -> Vec<String>
         }
         _ => {}
     }
+    out.extend(crate::numbers::sections(spec));
     for c in &m.cylinders {
         let g = spec.cylinders.get(&c.name);
         if g.and_then(|g| g.lever.as_ref()).is_none() {
@@ -462,11 +463,14 @@ pub(crate) fn shells(tris: &[[DVec3; 3]]) -> Vec<Vec<[DVec3; 3]>> {
         .collect();
     let mut edge: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
     for (ti, t) in tri_ids.iter().enumerate() {
+        // A strip of no width would put four triangles on its edge and tear
+        // the shell apart there.
+        if t[0] == t[1] || t[1] == t[2] || t[2] == t[0] {
+            continue;
+        }
         for k in 0..3 {
             let (a, b) = (t[k], t[(k + 1) % 3]);
-            if a != b {
-                edge.entry((a.min(b), a.max(b))).or_default().push(ti);
-            }
+            edge.entry((a.min(b), a.max(b))).or_default().push(ti);
         }
     }
     let mut uf: Vec<usize> = (0..tris.len()).collect();

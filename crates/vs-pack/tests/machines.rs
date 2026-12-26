@@ -252,3 +252,75 @@ fn the_seat_and_the_cab_view_hang_on_the_house() {
         }
     }
 }
+
+/// The draft of a truck and of a trailer is worth saving as it stands: it
+/// has the bed and the hitch the game needs, passes the checker, and its
+/// numbers are those of a road vehicle, not of an excavator.
+#[test]
+fn drafts_of_a_truck_and_a_trailer_pass_as_they_stand() {
+    for (class, machine, name) in [
+        (
+            "truck",
+            include_str!("fixtures/truck_machine.json"),
+            "Single Axle Dump Truck",
+        ),
+        (
+            "trailer",
+            include_str!("fixtures/trailer_machine.json"),
+            "Tandem Dump Trailer",
+        ),
+    ] {
+        let m: CustomMachine = serde_json::from_str(machine).unwrap();
+        let scene = vs_parts::custom::build(&mut PreviewKernel::new(), &m).unwrap();
+        let known = vs_pack::draft::Known {
+            class: class.into(),
+            ..Default::default()
+        };
+        let spec = vs_pack::draft::draft(&scene, &m, name, &[], &known);
+        passes(machine, &serde_json::to_string(&spec).unwrap());
+        assert!(spec
+            .cylinders
+            .values()
+            .any(|c| c.lever.as_deref() == Some("tip")));
+        assert!(spec.system_pressure.unwrap() < 21e6);
+        let kg: f64 = spec.bodies.values().filter_map(|b| b.mass_kg).sum();
+        let com = spec.com.unwrap();
+        if class == "trailer" {
+            // (The truck's fixture has no tail lenses to find.)
+            assert_eq!(
+                spec.lamps.iter().filter(|l| l.kind == "tail").count(),
+                2,
+                "{class}: {:?}",
+                spec.lamps
+            );
+            assert!((1000.0..3500.0).contains(&kg), "{kg} kg");
+            assert!(spec
+                .wheels
+                .iter()
+                .all(|w| w.axle == "rear" && !w.steer && w.driven.is_null()));
+            let ball = spec.places["HITCH_Ball"].point;
+            assert!(ball[0] > 2.5 && com[0] < 0.5 * ball[0], "{ball:?} {com:?}");
+            assert_eq!(spec.sheet["hitch"]["node"], "HITCH_Ball");
+        } else {
+            assert!((5000.0..10_000.0).contains(&kg), "{kg} kg");
+        }
+    }
+}
+
+/// A hood whose grille pockets fall in line with its split used to be
+/// read as torn sheets passing through each other.
+#[test]
+fn a_hood_does_not_clip_itself() {
+    for (split, lamps) in [(0.5, "square"), (0.55, "round"), (0.6, "square")] {
+        let m: CustomMachine = serde_json::from_value(serde_json::json!({
+            "materials": [{ "name": "paint", "color": [0.8, 0.1, 0.1] }],
+            "parts": [{ "name": "hood", "material": "paint", "details": [{
+                "kind": "hood", "length": 1.9, "width": 1.7, "height": 0.85, "front_width": 0.82,
+                "drop": 0.2, "shoulder": 0.13, "split": split, "lamps": lamps }] }]
+        }))
+        .unwrap();
+        let scene = vs_parts::custom::build(&mut PreviewKernel::new(), &m).unwrap();
+        let v = vs_scene::rules::check(&scene, &Default::default());
+        assert!(v.is_empty(), "{split}: {}", vs_scene::rules::report(&v));
+    }
+}
