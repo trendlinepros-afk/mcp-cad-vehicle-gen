@@ -3522,6 +3522,7 @@ mod tests {
             diameter: 0.02,
             sag: 0.05,
             clamps: 2,
+            ends: [HoseEndKind::Crimp; 2],
         };
         let mut o = Out::default();
         hose(&h, &mut o).unwrap();
