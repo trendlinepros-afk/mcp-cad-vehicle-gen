@@ -325,12 +325,14 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
     let ao = mix(0.45, 1.0, clamp(in.world_pos.z / (0.9 * scale) + 0.15, 0.0, 1.0)) * baked_ao;
     // Reflected sky for metals and glass.
     let r = reflect(-v, n);
-    let env = environment(in.world_pos, r);
+    // (The ground it mirrors lies in the machine's own shadow.)
+    let under = mix(1.0, 0.35, smoothstep(0.05, 0.5, -r.z));
+    let env = environment(in.world_pos, r) * under;
     let fres = f0 + (1.0 - f0) * pow(1.0 - max(dot(n, v), 0.0), 5.0);
     color += diffuse * sky * ao + env * fres * (1.0 - rough) * ao;
     // The clear coat lies level over the paint's fine grain.
     let coat_n = normalize(mix(smooth_n, n, 0.3));
-    color += environment(in.world_pos, reflect(-v, coat_n)) * coat_f * coat * ao;
+    color += environment(in.world_pos, reflect(-v, coat_n)) * under * coat_f * coat * ao;
 
     // Screens and lit gauges.
     color += base * object.layers2.z * glow * 2.5;

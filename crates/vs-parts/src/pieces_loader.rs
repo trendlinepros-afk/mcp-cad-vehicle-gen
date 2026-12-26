@@ -1547,7 +1547,7 @@ impl LoaderRear {
             ("axle", v3(ax, 0.0, az)),
             ("wheel_l", v3(ax, t, az)),
             ("wheel_r", v3(ax, -t, az)),
-            ("exhaust_tip", v3(e.x - 0.1, e.y, e.z + 0.72)),
+            ("exhaust_tip", self.stack_tip()),
             (
                 "beacon",
                 v3(
@@ -1564,6 +1564,17 @@ impl LoaderRear {
         let (x0, x1) = (self.cab[1] as f32 - 0.9, self.tail as f32 + 0.1);
         let t = ((x - x0) / (x1 - x0)).clamp(0.0, 1.0);
         self.hood_top as f32 - self.hood_drop as f32 * t * t * (1.4 - 0.4 * t)
+    }
+
+    /// The outlet: rearward on a loader's tail, outward on a nose (never at
+    /// the windscreen behind it).
+    fn stack_tip(&self) -> Vec3 {
+        let e = self.stack();
+        if self.nose {
+            v3(e.x, e.y + 0.1, e.z + 0.72)
+        } else {
+            v3(e.x - 0.1, e.y, e.z + 0.72)
+        }
     }
 
     fn stack(&self) -> Vec3 {
@@ -2001,7 +2012,7 @@ pub(crate) fn loader_rear(f: &LoaderRear, o: &mut Out) {
         &[
             v3(e.x, e.y, e.z + 0.36),
             v3(e.x, e.y, e.z + 0.62),
-            v3(e.x - 0.1, e.y, e.z + 0.72),
+            f.stack_tip(),
         ],
         0.044,
         0.04,
@@ -2199,6 +2210,62 @@ fn front_bumper(f: &LoaderRear, o: &mut Out, (xc, x1, hy, cy, zh): (f32, f32, f3
         (1.4 * hy, (zh - zc - 0.5 * h - 0.1).max(0.08)),
         6,
     );
+    // On a long nose the engine bay behind the guard would stand open.
+    if xc - x1 > 0.75 {
+        let (a, b) = (x1 + 0.316, xc - 0.02);
+        let zb = zc + 0.5 * h + 0.03;
+        // Engine and sump over the skid plate.
+        moulded(
+            o,
+            "cast",
+            &[
+                st(
+                    a + 0.05,
+                    0.0,
+                    0.5 * (zc - 0.17 + zh),
+                    0.62,
+                    zh - zc + 0.17,
+                    0.05,
+                ),
+                st(
+                    b - 0.1,
+                    0.0,
+                    0.5 * (zc - 0.1 + zh),
+                    0.62,
+                    zh - zc + 0.1,
+                    0.05,
+                ),
+            ],
+            0.015,
+        );
+        both_sides(o, |o| {
+            // The hood's lower side panel, cut up towards the wheel.
+            side(
+                o,
+                "paint",
+                &rounded(
+                    &[
+                        v2(a, zh + 0.012),
+                        v2(b, zh + 0.012),
+                        v2(b, zh - 0.16),
+                        v2(a + 0.45 * (b - a), zb),
+                        v2(a, zb),
+                    ],
+                    0.02,
+                ),
+                &[],
+                (hy - 0.045, hy - 0.02),
+            );
+            vent(
+                o,
+                ("dark", "dark"),
+                v3(a + 0.24 * (b - a), hy - 0.0205, 0.5 * (zb + zh)),
+                Vec3::Y,
+                (0.32 * (b - a), 0.5 * (zh - zb)),
+                5,
+            );
+        });
+    }
     both_sides(o, |o| {
         // Head lamps in one framed cluster: high, low, indicator.
         let yh = 0.56 * w;
