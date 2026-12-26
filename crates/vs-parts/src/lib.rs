@@ -9,11 +9,14 @@ pub mod generators;
 pub mod interior;
 mod kit;
 pub mod pieces;
+pub mod pieces_adt;
 pub mod pieces_arm;
 pub mod pieces_body;
 pub mod pieces_dozer;
 pub mod pieces_haul;
+pub mod pieces_loader;
 pub mod pieces_under;
+pub mod pieces_wash;
 pub mod profile;
 pub mod smooth;
 
