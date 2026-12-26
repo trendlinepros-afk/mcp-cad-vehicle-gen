@@ -1675,6 +1675,115 @@ pub fn scan(files: &[(String, Vec<u8>)], banned: &[String]) -> Vec<String> {
                 out.push(format!("`{w}` is in {name}"));
             }
         }
+        // Makers' names, whatever the project was told: as whole words in
+        // file names and in everything written as text (names of parts,
+        // bodies and materials, the sheet, the notes).
+        let mut written = name.to_lowercase();
+        written.push(' ');
+        written.push_str(&readable(name, bytes));
+        let mut found: Vec<&str> = written
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .filter(|w| MAKERS.binary_search(w).is_ok())
+            .collect();
+        found.sort_unstable();
+        found.dedup();
+        for w in found {
+            out.push(format!("the maker's name `{w}` is in {name}"));
+        }
     }
     out
+}
+
+/// Makers of machines, trucks and trailers, lower case and sorted. Only
+/// names that are not also ordinary words for a part (no "case", "ram",
+/// "man", "bell").
+pub const MAKERS: &[&str] = &[
+    "bobcat",
+    "cat",
+    "caterpillar",
+    "chevrolet",
+    "daf",
+    "deere",
+    "develon",
+    "dodge",
+    "doosan",
+    "freightliner",
+    "gehl",
+    "gmc",
+    "hino",
+    "hitachi",
+    "hyundai",
+    "isuzu",
+    "iveco",
+    "jcb",
+    "kato",
+    "kenworth",
+    "kobelco",
+    "komatsu",
+    "kubota",
+    "liebherr",
+    "liugong",
+    "mack",
+    "manitou",
+    "mercedes",
+    "navistar",
+    "neuson",
+    "peterbilt",
+    "sany",
+    "scania",
+    "sumitomo",
+    "takeuchi",
+    "tatra",
+    "terex",
+    "volvo",
+    "wacker",
+    "xcmg",
+    "yanmar",
+    "zoomlion",
+];
+
+/// The part of a file a person or the game reads as text: all of a text
+/// file, the JSON chunk of a GLB, nothing of a picture.
+fn readable(name: &str, bytes: &[u8]) -> String {
+    let low = name.to_lowercase();
+    if low.ends_with(".glb") {
+        let len = bytes
+            .get(12..16)
+            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
+            .unwrap_or(0);
+        return bytes
+            .get(20..20 + len)
+            .map(|j| String::from_utf8_lossy(j).to_lowercase())
+            .unwrap_or_default();
+    }
+    if [".json", ".md", ".txt", ".csv", ".gltf"]
+        .iter()
+        .any(|e| low.ends_with(e))
+    {
+        return String::from_utf8_lossy(bytes).to_lowercase();
+    }
+    String::new()
+}
+
+#[cfg(test)]
+mod maker_tests {
+    use super::*;
+
+    #[test]
+    fn makers_are_sorted_and_found_as_whole_words() {
+        let mut sorted = MAKERS.to_vec();
+        sorted.sort_unstable();
+        assert_eq!(sorted, MAKERS, "keep MAKERS sorted: it is searched");
+        let hit = |name: &str, text: &str| scan(&[(name.into(), text.as_bytes().to_vec())], &[]);
+        assert_eq!(hit("machine.json", r#"{"name":"Komatsu_boom"}"#).len(), 1);
+        assert_eq!(hit("cat_320.json", "{}").len(), 1);
+        // Ordinary words that only contain one.
+        assert!(hit(
+            "machine.json",
+            r#"{"name":"catwalk","note":"category, mackerel"}"#
+        )
+        .is_empty());
+        // Bytes of a picture are not text.
+        assert!(hit("preview.png", "komatsu").is_empty());
+    }
 }

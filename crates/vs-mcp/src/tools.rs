@@ -421,16 +421,21 @@ impl Server {
 
     /// The real machine's make and model, which must never reach the files.
     fn banned(p: &Project) -> Vec<String> {
-        [&p.meta.make, &p.meta.model]
-            .into_iter()
-            .flatten()
-            .flat_map(|s| {
-                s.split_whitespace()
-                    .map(|w| w.to_lowercase())
-                    .collect::<Vec<_>>()
-            })
-            .filter(|w| w.len() >= 2)
-            .collect()
+        let words = |s: &Option<String>| -> Vec<String> {
+            s.iter()
+                .flat_map(|s| s.split_whitespace())
+                .map(|w| w.to_lowercase())
+                .filter(|w| w.len() >= 2)
+                .collect()
+        };
+        let mut out = words(&p.meta.make);
+        out.extend(words(&p.meta.model));
+        // Of the variant only series codes (letters with digits): its
+        // other words are ordinary ones ("canopy", "long", a year).
+        out.extend(words(&p.meta.variant).into_iter().filter(|w| {
+            w.chars().any(|c| c.is_ascii_digit()) && w.chars().any(|c| c.is_alphabetic())
+        }));
+        out
     }
 
     /// Export to memory, check, and (with a preview) write the files.
