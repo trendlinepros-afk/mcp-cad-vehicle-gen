@@ -292,12 +292,12 @@ pub(crate) fn hauler_frame(f: &HaulerFrame, o: &mut Out) {
         (-0.405, -0.36),
     );
     crate::pieces_loader::shaft_eye(o, -0.362, az + 0.02);
-    // Lines on from the hitch's hoses, over the drum, along the rails.
+    // Hoses on from the hitch, over the drum that turns below them.
     for i in 0..4 {
         let y = -0.12 + 0.08 * i as f32;
         rod(
             o,
-            "metal",
+            "rubber",
             &[v3(-0.4, y, h1 - 0.02), v3(-0.935, y, h1 - 0.02)],
             0.0125,
             0.0,

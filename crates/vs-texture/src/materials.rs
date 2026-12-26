@@ -759,8 +759,10 @@ pub fn shade(r: &Recipe, ctx: &Ctx) -> Texel {
         // A thin film stays everywhere it can lie, and a fainter one on the
         // sides, thicker toward the ground.
         let height = (ctx.pw.z / (2.2 * ctx.scale)).clamp(0.0, 1.0);
-        let film = up * (0.22 + 0.5 * smoothstep(0.35, 0.8, dust_n))
-            + vertical * (1.0 - height) * (0.16 + 0.6 * smoothstep(0.35, 0.8, dust_n));
+        // (Even with a fine grain: strong patches would look like clouds.)
+        let speck = fbm3(ctx.pw * 60.0, 3, r.seed ^ 71);
+        let even = (0.65 + 0.7 * dust_n) * (0.6 + 0.8 * speck);
+        let film = (up * 0.3 + vertical * (1.0 - height).powi(2) * 0.3) * even;
         let film = film * smoothstep(0.02, 0.3, c) * (0.55 + 0.6 * wear).min(1.2);
         let dust = ((settled * up * up * grime + film) * l.dust).clamp(0.0, 0.8);
         t.albedo = mix(t.albedo, Vec3::new(0.38, 0.34, 0.27), dust);
