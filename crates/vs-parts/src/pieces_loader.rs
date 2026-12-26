@@ -1192,6 +1192,14 @@ impl LoaderBucket {
             reach: 0.95 * self.depth as f32,
             height: 0.75 * self.height as f32,
             bed: None,
+            hollow: Some((
+                [
+                    0.45 * self.depth as f32,
+                    0.0,
+                    0.45 * self.height as f32 - self.drop as f32,
+                ],
+                0.6 * (self.depth as f32).hypot(self.height as f32),
+            )),
         }
     }
 

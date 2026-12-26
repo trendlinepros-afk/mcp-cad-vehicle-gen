@@ -89,7 +89,7 @@ pub fn scene_hash(scene: &Scene, choices: &Choices) -> String {
     eat(serde_json::to_string(&scene.rubs)
         .unwrap_or_default()
         .as_bytes());
-    eat(b"v2");
+    eat(b"v3");
     format!("{h:016x}")
 }
 
@@ -450,11 +450,125 @@ fn rubbed(rubs: &[vs_scene::Rub], node: usize, p: Vec3, n: Vec3) -> (f32, Vec3) 
                 }
             }
         };
+        let k = match r.hollow {
+            Some((c, radius)) if k < 1.0 => {
+                let across = along.cross(up);
+                let to = Vec3::from(c) - p;
+                let side = to.dot(across);
+                let flat = to - across * side;
+                let cheek = n.dot(across);
+                let inside = flat.length() < radius
+                    && if cheek.abs() > 0.7 {
+                        cheek * side > 0.0
+                    } else {
+                        n.dot(flat) > 0.15 * flat.length()
+                    };
+                if inside {
+                    k.max(0.92)
+                } else {
+                    k
+                }
+            }
+            _ => k,
+        };
         if k > best.0 {
             best = (k, Vec3::new(d.dot(along.cross(up)), h, s));
         }
     }
     best
+}
+
+/// Where the machine gets dirty by itself: what throws mud, and the pins
+/// that are greased (all in world space, in the rest pose).
+struct Places {
+    scale: f32,
+    throwers: Vec<(usize, Vec3, Vec3)>,
+    pins: Vec<(Vec3, Vec3)>,
+}
+
+impl Places {
+    fn of(scene: &Scene, world: &[Mat4], scale: f32) -> Self {
+        let mut throwers = Vec::new();
+        let mut pins = Vec::new();
+        for (i, n) in scene.nodes.iter().enumerate() {
+            let (mut lo, mut hi) = (Vec3::MAX, Vec3::MIN);
+            let mut rubber = false;
+            for s in &n.surfaces {
+                rubber |= scene.materials[s.material].finish == vs_scene::Finish::Rubber;
+                for p in &s.mesh.positions {
+                    let p = world[i].transform_point3(Vec3::from(*p));
+                    lo = lo.min(p);
+                    hi = hi.max(p);
+                }
+            }
+            let size = hi - lo;
+            let name = n.name.to_lowercase();
+            let wheel = rubber
+                && size.x > 0.5
+                && (size.x - size.z).abs() < 0.12 * size.x
+                && size.y < size.x
+                && lo.z < 0.12 * size.z;
+            let track = size.x > 1.0 && name.starts_with("track") && lo.z < 0.1;
+            let drum = name.contains("trommel") || name.contains("drum");
+            if wheel || track || (drum && size.x > 0.8) {
+                throwers.push((i, lo, hi));
+            }
+            match n.joint {
+                vs_scene::Joint::Revolute { axis, min, max, .. }
+                    if !wheel && !drum && max - min < 6.2 =>
+                {
+                    let turn = match n.parent {
+                        Some(p) => world[p],
+                        None => Mat4::IDENTITY,
+                    };
+                    pins.push((
+                        world[i].w_axis.truncate(),
+                        turn.transform_vector3(Vec3::from(axis))
+                            .normalize_or(Vec3::Y),
+                    ));
+                }
+                vs_scene::Joint::AimY { .. } | vs_scene::Joint::Aim { .. } => {
+                    pins.push((world[i].w_axis.truncate(), world[i].y_axis.truncate()));
+                }
+                _ => {}
+            }
+        }
+        Self {
+            scale,
+            throwers,
+            pins,
+        }
+    }
+
+    fn splash(&self, node: usize, p: Vec3) -> f32 {
+        self.throwers
+            .iter()
+            .filter(|t| t.0 != node)
+            .map(|(_, lo, hi)| {
+                let d = (*lo - p).max(p - *hi).max(Vec3::ZERO);
+                // Little goes up, more goes back, out and down.
+                let up = (p.z - 0.5 * (lo.z + hi.z)).max(0.0) / (hi.z - lo.z).max(0.1);
+                let far = d.length() / (0.55 * self.scale);
+                (-far).exp() * (1.0 - 0.75 * up).clamp(0.0, 1.0)
+            })
+            .fold(0.0, f32::max)
+    }
+
+    fn grease(&self, p: Vec3) -> f32 {
+        let r0 = 0.13 * self.scale;
+        self.pins
+            .iter()
+            .map(|(c, axis)| {
+                let d = p - *c;
+                let along = d.dot(*axis);
+                if along.abs() > 0.8 * self.scale {
+                    return 0.0;
+                }
+                let r = (d - *axis * along).length();
+                (1.0 - (r - r0) / (1.5 * r0)).clamp(0.0, 1.0)
+            })
+            .fold(0.0, f32::max)
+    }
 }
 
 struct Job<'a> {
@@ -504,6 +618,8 @@ pub fn bake(
         .bounds(&pose)
         .map(|(a, b)| ((b.truncate() - a.truncate()).length().max(4.0) / 12.0).max(0.3))
         .unwrap_or(1.0);
+
+    let places = Places::of(scene, &world, scale);
 
     // Library textures per material.
     let mut sources = Vec::new();
@@ -711,9 +827,10 @@ pub fn bake(
                 let local = (uv - bmin) / span;
                 let (a1, a2) = ao_at(x, y);
                 let (rub, rub_c) = rubbed(&scene.rubs, job.node, g.p[i], g.n[i]);
+                let pw = job.world.transform_point3(g.p[i]);
                 let ctx = Ctx {
                     p: g.p[i],
-                    pw: job.world.transform_point3(g.p[i]),
+                    pw,
                     nw: normal_w(g.n[i]),
                     q,
                     border_dir: bdir,
@@ -723,6 +840,8 @@ pub fn bake(
                     ao_far: a2,
                     rub,
                     rub_c,
+                    splash: places.splash(job.node, pw),
+                    grease: places.grease(pw),
                     chart_uv: Vec2::new(local.x, 1.0 - local.y),
                     chart_size: span * m_per_uv,
                     scale,

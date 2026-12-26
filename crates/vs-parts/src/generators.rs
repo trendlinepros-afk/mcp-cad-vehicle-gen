@@ -2607,7 +2607,7 @@ pub(crate) fn weld_bead(wb: &WeldBead, o: &mut Out) {
     let w = wb.size as f32;
     let pts: Vec<Vec3> = wb.points.iter().map(|p| v3(*p)).collect();
     let total = path_len(&pts);
-    let step = w * 0.5;
+    let step = w * 0.667;
     let n = ((total / step).ceil() as usize).max(2);
     let mut path = Vec::new();
     let mut radii = Vec::new();
@@ -2620,7 +2620,7 @@ pub(crate) fn weld_bead(wb: &WeldBead, o: &mut Out) {
             .clamp(0.35, 1.0);
         radii.push(w * 0.5 * ripple * taper);
     }
-    o.add("weld", sweep_r(&path, &radii, 8));
+    o.add("weld", sweep_r(&path, &radii, 6));
 }
 
 fn panel_gap(p: &PanelGap, o: &mut Out) {
@@ -2638,14 +2638,12 @@ pub(crate) fn optic(r: f32) -> MeshData {
             (0.0, -0.001),
             (r, -0.001),
             (r, 0.0035),
-            (0.86 * r, 0.004),
             (0.7 * r, 0.0022),
-            (0.52 * r, 0.0022),
-            (0.4 * r, 0.0045),
+            (0.5 * r, 0.0024),
             (0.2 * r, 0.0065),
             (0.0, 0.007),
         ],
-        20,
+        14,
     )
 }
 
@@ -2663,18 +2661,19 @@ fn work_light(wl: &WorkLight, o: &mut Out) {
         ),
     );
     o.add("bracket", bracket);
-    let (hx, hy, hz) = (0.35 * s, 0.55 * s, 0.425 * s);
+    let (hx, hy, hz) = (0.19 * s, 0.55 * s, 0.425 * s);
     let zc = zk + 0.06 * s + hz;
     let mut body = at(
-        smooth::rounded([2.0 * hx, 2.0 * hy, 2.0 * hz], Soft::round(0.14 * s)),
+        smooth::rounded([2.0 * hx, 2.0 * hy, 2.0 * hz], Soft::round(0.1 * s)),
         Vec3::new(0.0, 0.0, zc),
     );
-    for dz in [-0.2 * s, 0.0, 0.2 * s] {
+    // (Cooling fins on the back.)
+    for dz in [-0.3 * s, -0.18 * s, -0.06 * s, 0.06 * s, 0.18 * s, 0.3 * s] {
         merge(
             &mut body,
             at(
-                brick(Vec3::new(0.08 * s, 0.8 * s, 0.035 * s), 0.008 * s),
-                Vec3::new(-hx - 0.02 * s, 0.0, zc + dz),
+                brick(Vec3::new(0.18 * s, 0.86 * s, 0.03 * s), 0.008 * s),
+                Vec3::new(-hx - 0.05 * s, 0.0, zc + dz),
             ),
         );
     }
@@ -2721,7 +2720,7 @@ fn work_light(wl: &WorkLight, o: &mut Out) {
             merge(&mut lens, at(optic(r), p));
             merge(
                 &mut tray,
-                at(ring(0.99 * r, 1.12 * r, -0.001, 0.0045, 18), p),
+                at(ring(0.99 * r, 1.12 * r, -0.001, 0.0045, 14), p),
             );
         }
     }

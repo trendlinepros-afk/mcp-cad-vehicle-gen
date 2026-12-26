@@ -208,7 +208,7 @@ pub(crate) fn turned(o: &mut Out, role: &str, at: Vec3, axis: Vec3, prof: &[(f32
 
 /// Segments for a round part of radius `r`: smooth at arm's length.
 pub(crate) fn round(r: f32) -> usize {
-    ((r / 0.0009).sqrt() * 2.2) as usize / 4 * 4 + 12
+    ((r / 0.0009).sqrt() * 2.5) as usize / 4 * 4 + 8
 }
 
 /// A plain round bar or boss from `a` along `axis` for `l`, edges broken.

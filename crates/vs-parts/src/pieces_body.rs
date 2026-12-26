@@ -5070,6 +5070,7 @@ impl DumpBody {
             reach: l,
             height: z1 - z0,
             bed: Some([[-l, -hw, z0], [0.0, hw, z1]]),
+            hollow: None,
         }
     }
 }

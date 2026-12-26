@@ -12,8 +12,8 @@ use crate::generators::Out;
 use crate::kit::*;
 use crate::pieces_haul::o_block;
 
-pub const DOC: &str = r#"- wash_frame: skid frame of a small trommel wash plant, origin on the ground, water and stones run toward +X: runners with towing tubes, legs, two tilted rails with four support rollers and a thrust roller for the drum, friction drive (gear motor), catch pan under the drum with a spout to the sluice, chute that throws the washed stones out to the right, spray pipe through the drum on two arches, walkway with ladder on the left, control box. drum [diameter, length] ([0.9, 2.4]), axis [x, z] ([0, 2.2] the drum's middle), tilt_deg (5 down to +X), rings (1.05 = support rings' distance from the drum's middle), width (1.9 over the runners' middles), rear (-3.2), front (2.4), walkway (true), chute (true), axle [x, tyre diameter] ([0, 0] none; e.g. [-0.53, 0.72] makes it towable: a road axle on the runners between the first two legs, hubs for your own tyre details, A-frame drawbar at the hopper's end for a trailer_coupler). Roles paint, dark, metal, cast, rubber, tread, red, lens, worn (insides of pan and chute: bare steel). Anchors: hub_l/r, tongue (faces -X), trommel (its middle), hopper (chute lip inside the drum), sluice (under the spout), pump (deck under the hopper), spray_in, box.
-- wash_hopper: origin = its chute's lip (put it at the frame's hopper anchor): plate funnel with stiffeners, grizzly bars on top, spray pipes, four legs down to the frame. mouth [long x, wide y] ([1.45, 1.9]), rise (1.2 lip to rim), lip [width, height] ([0.4, 0.22]), leg (1.88 = lip above the runners' top), leg_y (0.95), bars (9), grizzly_tilt_deg (12). Anchors: spray_in, rim.
+pub const DOC: &str = r#"- wash_frame: skid frame of a small trommel wash plant, origin on the ground, water and stones run toward +X: runners with towing tubes, legs, two tilted rails with four support rollers and a thrust roller for the drum, friction drive (gear motor), catch pan under the drum with a spout to the sluice, chute that throws the washed stones out to the right, spray pipe through the drum on two arches, walkway with ladder on the left, control box. drum [diameter, length] ([0.9, 2.4]), axis [x, z] ([0, 2.2] the drum's middle), tilt_deg (5 down to +X), rings (1.05 = support rings' distance from the drum's middle), width (1.9 over the runners' middles), rear (-3.2), front (2.4), walkway (true), chute (true), axle [x, tyre diameter] ([0, 0] none; e.g. [-0.53, 0.72] makes it towable: the frame then stands about 0.42 higher, on a road axle under the runners between the first two legs and four pinned corner legs, hubs for your own tyre details, A-frame drawbar at the hopper's end for a trailer_coupler). Roles paint, dark, metal, cast, rubber, tread, red, lens, worn (insides of pan and chute: bare steel). Anchors: hub_l/r, tongue (faces -X), trommel (its middle), hopper (chute lip inside the drum), sluice (under the spout), pump (deck under the hopper), spray_in, box, runner_top.
+- wash_hopper: origin = its chute's lip (put it at the frame's hopper anchor): plate funnel with stiffeners, grizzly bars on top, spray pipes, four legs down to the frame. mouth [long x, wide y] ([1.45, 1.9]), rise (1.2 lip to rim), lip [width, height] ([0.4, 0.22]), leg (1.88 = lip above the runners' top: the lip's z less the frame's runner_top anchor z), leg_y (0.95), bars (9), grizzly_tilt_deg (12). Anchors: spray_in, rim.
 - trommel: the drum, origin = its middle, axis +X; its own part that spins: rolled shell with lifters, punched screen (real holes), two support rings. diameter (0.9), length (2.4), rings (1.05), screen [x, x] ([-0.4, 0.82]; keep it over the frame's catch pan, which ends 0.2 before the rings), hole (0.045), pitch (0.078), mouth (0.68 opening at the feed end), lifters (4). Roles paint, metal (rings), screen.
 - sluice: origin = the floor's middle at its head, runs toward +X falling by slope_deg (7): trough with folded flanges, punched plate at the head, matting, angle riffles, cross ties, two pairs of screw legs. length (3), width (0.9), depth (0.25), riffles (18), head_z (0.75 above the ground). Roles paint, metal, mat, dark. Anchors: tail.
 - water_pump: origin = middle of its base on the deck, shaft along X: finned electric motor, coupling guard, spiral casing with flanges, base frame. size (1 = 0.95 m long). Roles paint, cast, metal, dark, red. Anchors: suction (faces -X), out_l and out_r (the valved header on its outlet, hoses leave upward).
@@ -213,6 +213,16 @@ impl WashFrame {
         0.5 * self.drum[0] as f32 + 0.75
     }
 
+    /// How high the runners stand: on the axle hung under them and four
+    /// corner legs, or flat on the ground without one.
+    fn lift(&self) -> f32 {
+        if self.axle[1] > 0.0 {
+            0.5 * self.axle[1] as f32 + 0.06
+        } else {
+            0.0
+        }
+    }
+
     /// Hub faces' distance from the middle.
     fn hub(&self) -> f32 {
         0.5 * self.width as f32 + 0.25
@@ -220,39 +230,56 @@ impl WashFrame {
 
     pub fn anchors(&self) -> Vec<(&'static str, [f64; 3])> {
         let (ax, ar) = (self.axle[0] as f32, 0.5 * self.axle[1] as f32);
+        let up = self.lift();
         let t = self.tilt();
         let l = 0.5 * self.drum[1] as f32;
         let r = 0.5 * self.drum[0] as f32;
         let spout = t.at(l + 0.16, 0.0, -self.sump());
-        named(vec![
-            ("hub_l", v3(ax, self.hub(), ar)),
-            ("hub_r", v3(ax, -self.hub(), ar)),
-            ("tongue", v3(self.rear as f32 - 1.05, 0.0, 0.43)),
-            ("trommel", t.c),
-            ("hopper", t.at(-l + 0.09, 0.0, -0.49 * r)),
-            ("sluice", v3(spout.x - 0.12, 0.0, spout.z - 0.14)),
-            ("pump", v3(self.rear as f32 + 0.85, 0.0, DECK)),
-            (
-                "spray_in",
-                t.at(-l - 0.12, 0.5 * self.width as f32 - 0.2, r - 0.05),
-            ),
-            (
-                "box",
-                v3(
-                    self.axis[0] as f32 - 0.35 * l,
-                    -0.5 * self.width as f32,
-                    1.16,
+        named(
+            vec![
+                ("hub_l", v3(ax, self.hub(), ar - up)),
+                ("hub_r", v3(ax, -self.hub(), ar - up)),
+                ("tongue", v3(self.rear as f32 - 1.05, 0.0, TOW - up)),
+                ("trommel", t.c),
+                ("runner_top", v3(self.rear as f32 + 0.85, 0.0, RUN)),
+                ("hopper", t.at(-l + 0.09, 0.0, -0.49 * r)),
+                ("sluice", v3(spout.x - 0.12, 0.0, spout.z - 0.14)),
+                ("pump", v3(self.rear as f32 + 0.85, 0.0, DECK)),
+                (
+                    "spray_in",
+                    t.at(-l - 0.12, 0.5 * self.width as f32 - 0.2, r - 0.05),
                 ),
-            ),
-        ])
+                (
+                    "box",
+                    v3(
+                        self.axis[0] as f32 - 0.35 * l,
+                        -0.5 * self.width as f32,
+                        1.16,
+                    ),
+                ),
+            ]
+            .into_iter()
+            .map(|(n, p)| (n, p + Vec3::Z * up))
+            .collect(),
+        )
     }
 }
 
 /// Runners' top and the deck on them.
 const RUN: f32 = 0.2;
 const DECK: f32 = 0.206;
+/// Coupler's height over the ground.
+const TOW: f32 = 0.43;
 
-pub(crate) fn wash_frame(f: &WashFrame, o: &mut Out) {
+pub(crate) fn wash_frame(f: &WashFrame, out: &mut Out) {
+    let up = f.lift();
+    let mut all = Out::default();
+    // (Drawn with the runners' underside at 0, the ground at -up.)
+    frame_parts(f, up, &mut all);
+    set(out, all, Quat::IDENTITY, Vec3::Z * up);
+}
+
+fn frame_parts(f: &WashFrame, up: f32, o: &mut Out) {
     let t = f.tilt();
     let (r, l) = (0.5 * f.drum[0] as f32, 0.5 * f.drum[1] as f32);
     let rr = r + 0.05; // support rings' outside
@@ -333,7 +360,7 @@ pub(crate) fn wash_frame(f: &WashFrame, o: &mut Out) {
     o_block(o, "tread", (dx0, dx1), (-w + 0.08, w - 0.08), (0.194, DECK));
     // ---- road axle on pedestals over the runners, A-frame to the coupler
     if f.axle[1] > 0.0 {
-        let (ax, ar) = (f.axle[0] as f32, 0.5 * f.axle[1] as f32);
+        let (ax, ar) = (f.axle[0] as f32, 0.5 * f.axle[1] as f32 - up);
         let hub = f.hub();
         beam(
             o,
@@ -344,27 +371,56 @@ pub(crate) fn wash_frame(f: &WashFrame, o: &mut Out) {
             0.09,
         );
         both_sides(o, |o| {
+            // Axle seat welded under the runner, U-bolts round the beam.
             o_block(
                 o,
                 "paint",
-                (ax - 0.1, ax + 0.1),
-                (w - 0.06, w + 0.06),
-                (RUN - 0.001, ar - 0.044),
+                (ax - 0.12, ax + 0.12),
+                (w - 0.07, w + 0.07),
+                (ar + 0.044, 0.001),
             );
-            // U-bolts over the beam.
             for x in [ax - 0.056, ax + 0.056] {
-                for y in [w - 0.035, w + 0.035] {
-                    boss(o, "metal", v3(x, y, ar - 0.046), Vec3::Z, 0.008, 0.125);
-                    bolt(o, "metal", v3(x, y, ar + 0.055), Vec3::Z, 0.013);
+                for y in [w - 0.045, w + 0.045] {
+                    boss(o, "metal", v3(x, y, ar - 0.075), Vec3::Z, 0.008, 0.12);
+                    bolt(o, "metal", v3(x, y, ar - 0.056), -Vec3::Z, 0.013);
                 }
             }
             o_block(
                 o,
                 "dark",
                 (ax - 0.075, ax + 0.075),
-                (w - 0.055, w + 0.055),
-                (ar + 0.0445, ar + 0.056),
+                (w - 0.062, w + 0.062),
+                (ar - 0.056, ar - 0.0445),
             );
+            // Corner legs: a sleeve on the runner's outside, the inner tube
+            // pinned at height on a foot plate.
+            for x in [x0 + 0.42, x1 - 0.3] {
+                let y = w + 0.075 + 0.044;
+                beam(o, "paint", v3(x, y, -0.02), v3(x, y, RUN + 0.3), 0.09, 0.09);
+                beam(
+                    o,
+                    "metal",
+                    v3(x, y, -up + 0.01),
+                    v3(x, y, RUN + 0.36),
+                    0.07,
+                    0.07,
+                );
+                o_block(
+                    o,
+                    "metal",
+                    (x - 0.1, x + 0.1),
+                    (y - 0.1, y + 0.1),
+                    (-up, -up + 0.012),
+                );
+                boss(
+                    o,
+                    "metal",
+                    v3(x, y - 0.075, RUN + 0.2),
+                    Vec3::Y,
+                    0.011,
+                    0.15,
+                );
+            }
             turned(
                 o,
                 "cast",
@@ -381,7 +437,7 @@ pub(crate) fn wash_frame(f: &WashFrame, o: &mut Out) {
                 ],
             );
             // Drawbar's side beam from the runner's nose to the tongue.
-            let (a, b) = (v3(x0 + 0.3, w - 0.1, 0.17), v3(x0 - 0.78, 0.085, 0.43));
+            let (a, b) = (v3(x0 + 0.3, w - 0.1, 0.17), v3(x0 - 0.78, 0.085, TOW - up));
             beam(o, "paint", a, b, 0.07, 0.1);
             o_block(
                 o,
@@ -394,8 +450,8 @@ pub(crate) fn wash_frame(f: &WashFrame, o: &mut Out) {
         beam(
             o,
             "paint",
-            v3(x0 - 0.62, 0.0, 0.43),
-            v3(x0 - 1.05, 0.0, 0.43),
+            v3(x0 - 0.62, 0.0, TOW - up),
+            v3(x0 - 1.05, 0.0, TOW - up),
             0.09,
             0.1,
         );
@@ -634,31 +690,45 @@ pub(crate) fn wash_frame(f: &WashFrame, o: &mut Out) {
             sheet(o, "worn", &p, &[tri], 0.0025);
         }
     }
-    // Rubber skirts from the pan's rim up beside the drum stop the splash.
-    for y in [-yp, yp] {
+    // Rolled splash hoods from the pan's rim up round the drum; the slot on
+    // top is where the spray arches hang.
+    for y in [-1.0f32, 1.0] {
         let mut one = Out::default();
-        let s = y.signum();
-        o_block(
-            &mut one,
-            "rubber",
-            (pa + 0.02, pb - 0.02),
-            sorted(y + s * 0.002, y + s * 0.008),
-            (ht + 0.0115, ht + 0.26),
-        );
-        o_block(
-            &mut one,
-            "metal",
-            (pa + 0.02, pb - 0.02),
-            sorted(y + s * 0.0075, y + s * 0.0125),
-            (ht + 0.0145, ht + 0.044),
-        );
+        let k = 14;
+        let end = 66f32.to_radians();
+        let mut p = vec![
+            v2(y * (yp + 0.004), ht - 0.03),
+            v2(y * (yp + 0.004), ht + 0.02),
+        ];
+        let (cy, ry) = (0.0, yp + 0.004);
+        for i in 1..=k {
+            let a = end * i as f32 / k as f32;
+            p.push(v2(y * (cy + ry * a.cos()), ht + 0.02 + ry * a.sin()));
+        }
+        // A rolled edge along the top.
+        let (e, d) = (p[p.len() - 1], v2(y * end.cos(), end.sin()));
+        p.push(e + d * 0.02);
+        let b = band(&p, if y > 0.0 { -0.004 } else { 0.004 });
+        across(&mut one, "paint", &b, &[], (pa + 0.02, pb - 0.02));
+        let _ = b;
+        for x in [pa + 0.05, 0.5 * (pa + pb), pb - 0.05] {
+            let q: Vec<Vec2> = p[1..p.len() - 1]
+                .iter()
+                .map(|c| {
+                    let n = (*c - v2(0.0, ht + 0.02)).normalize();
+                    *c + n * 0.0035
+                })
+                .collect();
+            let b = band(&q, if y > 0.0 { -0.02 } else { 0.02 });
+            across(&mut one, "paint", &b, &[], (x - 0.004, x + 0.004));
+        }
         for i in 0..6 {
-            let x = pa + 0.1 + (pb - pa - 0.2) * i as f32 / 5.0;
+            let x = pa + 0.14 + (pb - pa - 0.28) * i as f32 / 5.0;
             bolt(
                 &mut one,
                 "metal",
-                v3(x, y + s * 0.0125, ht + 0.029),
-                Vec3::Y * s,
+                v3(x, y * (yp + 0.0075), ht + 0.012),
+                Vec3::Y * y,
                 0.011,
             );
         }
@@ -1087,7 +1157,7 @@ pub(crate) fn wash_frame(f: &WashFrame, o: &mut Out) {
             beam(
                 o,
                 "paint",
-                v3(wb + 0.34, y, 0.02),
+                v3(wb + 0.34, y, 0.02 - up),
                 v3(wb + 0.025, y, z - 0.03),
                 0.02,
                 0.06,
@@ -1572,6 +1642,14 @@ pub(crate) fn wash_hopper(h: &WashHopper, o: &mut Out) {
             0.04,
             0.04,
         );
+        beam(
+            o,
+            "paint",
+            v3(b, ly + 0.032, 0.42 * g),
+            v3(a, ly + 0.032, 0.05 * g),
+            0.04,
+            0.04,
+        );
     });
     beam(
         o,
@@ -1810,6 +1888,17 @@ pub(crate) fn trommel(d: &Trommel, o: &mut Out) {
         (r, r - t),
         h - sb + 0.012,
     );
+    // Gravel keeps the inside bare.
+    for (x, len) in [(-h + 0.02, sa + h - 0.03), (sb + 0.01, h - sb - 0.02)] {
+        collar(
+            o,
+            "metal",
+            v3(x, 0.0, 0.0),
+            ax,
+            (r - t - 0.0005, r - t - 0.003),
+            len,
+        );
+    }
     // Feed end: an inward collar holds the material back.
     collar(
         o,
@@ -1987,6 +2076,15 @@ pub(crate) fn trommel(d: &Trommel, o: &mut Out) {
             v3(sa - 0.06, 0.0, -r + 0.035),
             0.012,
             0.058,
+        );
+        // A lower bar on over the screen tumbles the stones.
+        beam(
+            &mut one,
+            "metal",
+            v3(sa - 0.05, 0.0, -r + 0.026),
+            v3(sb + 0.05, 0.0, -r + 0.026),
+            0.012,
+            0.034,
         );
         set(o, one, Quat::from_rotation_x(a), Vec3::ZERO);
     }

@@ -598,7 +598,7 @@ fn one_tyre(t: &Tyre, o: &mut Out, pair: Option<(f32, bool)>) {
     let rc = r_out - hl;
     let rho = 0.15 * w;
     let s = 0.01 * dd;
-    let segs = if dd > 1.2 { 48 } else { 36 };
+    let segs = 36;
     // Carcass section: bead, a sidewall that bulges to the full width at
     // mid height and carries two raised bands, shoulder, crown.
     let r_bead = rr + 0.025 * dd;
@@ -800,7 +800,8 @@ fn one_tyre(t: &Tyre, o: &mut Out, pair: Option<(f32, bool)>) {
         dish_top[0],
     ];
     merge(&mut rim, revolve_loop(&dish, segs));
-    let rh = 0.3 * rr;
+    // (An earthmover's hub is a planetary drive half as wide as the rim.)
+    let rh = if t.tread == Tread::Rock { 0.5 } else { 0.3 } * rr;
     let r_holes = (rh + r_disc) * 0.5 + 0.03 * rr;
     let mut holes = Vec::new();
     if n_holes > 0 {
@@ -901,17 +902,17 @@ fn one_tyre(t: &Tyre, o: &mut Out, pair: Option<(f32, bool)>) {
         ],
         20,
     );
-    for k in 0..6 {
-        let p = (Vec2::from_angle(TAU * k as f32 / 6.0) * 0.62 * rh).extend(cap_face);
-        merge(
-            &mut hubm,
-            at(hex(0.16 * rh, -0.002, 0.07 * rh, 0.0, 0.0), p),
-        );
+    let nc = if t.tread == Tread::Rock { 8 } else { 6 };
+    let rc = if nc > 6 { 0.78 } else { 0.62 } * rh;
+    let bc = if nc > 6 { 0.07 } else { 0.16 } * rh;
+    for k in 0..nc {
+        let p = (Vec2::from_angle(TAU * k as f32 / nc as f32) * rc).extend(cap_face);
+        merge(&mut hubm, at(hex(bc, -0.002, 0.45 * bc, 0.0, 0.0), p));
     }
     merge(
         &mut hubm,
         at(
-            hex(0.3 * rh, -0.002, 0.1 * rh, 0.0, 0.02 * rh),
+            hex(1.9 * bc, -0.002, 0.65 * bc, 0.0, 0.13 * bc),
             Vec3::new(0.0, 0.0, cap_face),
         ),
     );
