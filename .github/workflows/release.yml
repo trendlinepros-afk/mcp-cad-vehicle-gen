@@ -118,6 +118,26 @@ jobs:
           Copy-Item target/release/vehicle-studio-mcp.exe app/src-tauri/binaries/vehicle-studio-mcp-x86_64-pc-windows-msvc.exe
           $out = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' | app/src-tauri/binaries/vehicle-studio-mcp-x86_64-pc-windows-msvc.exe
           if ($out -notmatch 'vehicle-studio') { throw "MCP handshake failed: $out" }
+      # Shows as an error on the run, but doesn't stop the release.
+      - name: Check that the MCP server starts on a clean PC (no Visual C++ runtime needed)
+        if: steps.mcp.outcome == 'success'
+        continue-on-error: true
+        run: node scripts/check-runtime.mjs app/src-tauri/binaries/vehicle-studio-mcp-x86_64-pc-windows-msvc.exe
+      # One-click install for Claude Desktop. The installed app makes the same
+      # bundle itself; this one is for people who only take the download.
+      - name: Pack the Claude Desktop extension
+        id: mcpb
+        if: steps.mcp.outcome == 'success'
+        continue-on-error: true
+        env:
+          BUNDLE_OCCT: ${{ steps.smoke.outcome == 'success' }}
+        run: node scripts/make-mcpb.mjs vehicle-studio.mcpb
+      # MIT, BSD and the like ask for their text to come with every copy. The
+      # OpenCascade texts are in the repo (app/src-tauri/licenses), so they
+      # ship whether or not the OCCT build came from the cache.
+      - name: Collect the third-party licence texts
+        continue-on-error: true
+        run: python tools/third_party.py --texts app/src-tauri/licenses/THIRD-PARTY-LICENSE-TEXTS.txt
       - name: Stamp version and updater config
         env:
           BUNDLE_MCP: ${{ steps.mcp.outcome == 'success' }}
@@ -145,3 +165,10 @@ jobs:
           releaseDraft: false
           prerelease: false
           includeUpdaterJson: true
+      - name: Add the Claude Desktop extension to the release
+        if: steps.mcpb.outcome == 'success'
+        continue-on-error: true
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "v$env:VERSION" vehicle-studio.mcpb --clobber

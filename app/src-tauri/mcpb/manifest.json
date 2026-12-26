@@ -1,0 +1,23 @@
+{
+  "manifest_version": "0.3",
+  "name": "vehicle-studio",
+  "display_name": "Vehicle Studio",
+  "version": "0.0.0",
+  "description": "Build game-ready 3D machines (excavators, trucks, loaders and more) with Claude in Vehicle Studio.",
+  "long_description": "Lets Claude design, check, picture and export machines in Vehicle Studio, the free Windows app. Keep the app open to watch the machine grow. It works only in Vehicle Studio's projects folder in your Documents, plus picture files you name. No API key is needed and nothing is sent to the makers of Vehicle Studio.",
+  "author": { "name": "Vehicle Studio" },
+  "icon": "icon.png",
+  "server": {
+    "type": "binary",
+    "entry_point": "server/vehicle-studio-mcp.exe",
+    "mcp_config": {
+      "command": "${__dirname}/server/vehicle-studio-mcp.exe",
+      "args": []
+    }
+  },
+  "tools_generated": true,
+  "compatibility": {
+    "claude_desktop": ">=0.10.0",
+    "platforms": ["win32"]
+  }
+}
