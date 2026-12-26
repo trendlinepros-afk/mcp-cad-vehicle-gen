@@ -1,4 +1,12 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke as call } from "@tauri-apps/api/core";
+import { noteError } from "./errors";
+
+/** Calls the app's core; failures are remembered for a problem report. */
+const invoke = <T>(command: string, args?: Record<string, unknown>): Promise<T> =>
+  call<T>(command, args).catch((e) => {
+    noteError(command, e);
+    throw e;
+  });
 
 export type MachineClass =
   | "excavator" | "dozer" | "loader" | "truck" | "trailer" | "wash_plant" | "crane"
@@ -269,6 +277,15 @@ export interface McpInfo {
   command: string | null;
   claude_desktop_config: string;
   claude_code_command: string;
+  chatgpt_config: string;
+}
+
+/** One line of the connection test. */
+export interface Check {
+  title: string;
+  state: "ok" | "info" | "warn" | "bad";
+  message: string;
+  fix: string | null;
 }
 
 export interface Field {
@@ -323,6 +340,15 @@ export const api = {
   runLog: (path: string) => invoke<RunMarker | null>("run_log", { path }),
   loadSpec: (path: string) => invoke<MachineSpec | null>("load_spec", { path }),
   projectStamp: (path: string) => invoke<number>("project_stamp", { path }),
+  chatLimit: (path: string) => invoke<number>("chat_limit", { path }),
+  setChatLimit: (path: string, usd: number) => invoke<number>("set_chat_limit", { path, usd }),
+  /** Make the Claude Desktop extension and open it; returns where it is. */
+  addToClaude: () => invoke<string>("add_to_claude"),
+  testConnection: () => invoke<Check[]>("test_connection"),
+  licenceText: (which: "third-party" | "lgpl" | "occt-exception") => invoke<string>("licence_text", { which }),
+  saveProblemReport: (window: { about: string[]; errors: string[]; note: string }) =>
+    invoke<{ path: string; text: string }>("save_problem_report", { window }),
+  showProblemReport: () => invoke<void>("show_problem_report"),
   mcpInfo: () => invoke<McpInfo>("mcp_info"),
   listPins: (path: string) => invoke<Pin[]>("list_pins", { path }),
   addPin: (

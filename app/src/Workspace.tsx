@@ -250,14 +250,14 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
           className="credits"
           title={
             usage
-              ? "Claude API usage for this machine (list prices)\n" +
+              ? "What this machine has cost on your Claude API key (estimated from list prices)\n" +
                 Object.entries(usage.by_source)
                   .map(([k, v]) => k + ": $" + v.toFixed(2))
                   .join("\n") +
                 "\n" + usage.requests + " requests, " + Math.round(usage.input_tokens / 1000) + "k tokens in, " +
                 Math.round(usage.output_tokens / 1000) + "k out, " + usage.web_searches + " web searches" +
-                "\nWork done by Claude over MCP (Claude Desktop / Claude Code) is on your Claude plan and isn't counted here."
-              : "Claude API usage for this machine"
+                "\nWhat a connected Claude or ChatGPT does is on your own plan with them and isn't counted here."
+              : "What this machine has cost on your Claude API key"
           }
         >
           <span className="muted small">Credits</span> ${(usage?.total_usd ?? 0).toFixed(2)}
@@ -376,6 +376,11 @@ export function Workspace({ project, fields }: { project: Project; fields: Recor
                     <p className="muted small">
                       Claude designs it from scratch, part by part, from the {photoCount} reference photo{photoCount === 1 ? "" : "s"}
                       {" "}and the researched specs. It takes a while; you can keep working and switch pages.
+                    </p>
+                    <p className="muted small">
+                      Without an API key, ask your connected Claude or ChatGPT instead: "Build {project.meta.name} in Vehicle
+                      Studio." That costs nothing extra and needs no photos. With a key, this button spends your own money, up to
+                      the limit under the chat box.
                     </p>
                     <button className="primary" disabled={photoCount === 0} onClick={() => ask("Design the model from scratch, part by part, from the reference photos and the spec.")}>
                       Build from photos with Claude

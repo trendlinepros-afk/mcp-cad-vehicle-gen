@@ -64,7 +64,9 @@ export default function App() {
     <div className="app">
       <aside className="sidebar">
         <header>
-          <h1>Vehicle Studio</h1>
+          <h1>
+            Vehicle Studio <span className="beta" title="A test version: things can break or change. Your machines are saved as plain folders on this PC.">BETA</span>
+          </h1>
           {info && <span className="muted">v{info.version}</span>}
         </header>
 
@@ -130,7 +132,7 @@ export default function App() {
           }}
         >
           <span>Settings</span>
-          <span className="muted">Claude API · MCP</span>
+          <span className="muted">AI · help</span>
         </button>
         <button
           className={showKnowledge ? "project active" : "project"}
@@ -161,6 +163,10 @@ export default function App() {
           <div className="empty">
             <h2>Pick or create a machine</h2>
             <p className="muted">Each machine is a project folder with its photos, spec, versions and exports.</p>
+            <p className="muted">
+              Your own Claude or ChatGPT does the designing, at no extra cost.{" "}
+              <button className="link" onClick={() => setShowSettings(true)}>Connect it in Settings</button>
+            </p>
             {info && <p className="muted small">Geometry kernel: {info.kernel}</p>}
           </div>
         )}
