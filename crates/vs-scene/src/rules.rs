@@ -136,6 +136,7 @@ fn joint_zone(
                 .transform_vector3(Vec3::from(*axis))
                 .normalize_or_zero(),
         ),
+        Joint::Aim { .. } => Some(world[child].transform_vector3(Vec3::Y)),
         Joint::AimY { .. } | Joint::Reach { .. } => Some(world[parent].transform_vector3(Vec3::Y)),
         Joint::Drive { .. } | Joint::OnPath { .. } => None,
     };
@@ -1519,7 +1520,8 @@ pub fn report(v: &[Violation]) -> String {
         return "All build rules pass: no clipping, every part attached.".into();
     }
     let mut s = format!("{} build rule violation(s) (hard rules: no clipping, every part attached like the real machine):\n", v.len());
-    for x in v.iter().take(30) {
+    let all = std::env::var_os("VS_RULES_DEBUG").is_some();
+    for x in v.iter().take(if all { v.len() } else { 30 }) {
         s.push_str(&format!(
             "- [{}] {} at ({:.2}, {:.2}, {:.2})\n",
             match x.rule {

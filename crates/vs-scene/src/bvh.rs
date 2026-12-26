@@ -162,8 +162,11 @@ impl Bvh {
     /// Is `p` inside the closed solid(s) (odd number of crossings)? Uses an
     /// oblique direction to avoid grazing edges.
     pub fn inside(&self, p: Vec3) -> bool {
-        let d = Vec3::new(0.5773, 0.6123, 0.5401).normalize();
-        self.count_hits(p, d) % 2 == 1
+        let odd = |d: Vec3| self.count_hits(p, d.normalize()) % 2 == 1;
+        // A ray that grazes an edge miscounts, so a hit needs a second
+        // direction to agree.
+        odd(Vec3::new(0.5773, 0.6123, 0.5401))
+            && (odd(Vec3::new(-0.4127, 0.3391, 0.8453)) || odd(Vec3::new(0.2719, -0.8011, -0.5333)))
     }
 
     /// The nearest surface within `r` of `p`: (distance, triangle normal).

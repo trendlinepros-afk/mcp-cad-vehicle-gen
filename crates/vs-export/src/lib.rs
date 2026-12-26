@@ -92,6 +92,9 @@ fn joint_extras(j: &Joint, scene: &Scene) -> Value {
         Joint::Spin { drive, axis, ratio } => {
             json!({ "joint": "spin", "drive": scene.nodes[*drive].name, "axis_z_up": axis, "ratio": ratio })
         }
+        Joint::Aim { target, point, pin } => {
+            json!({ "joint": "aim", "target": scene.nodes[*target].name, "point": point, "pin": pin })
+        }
         Joint::AimY { target, point } => {
             json!({ "joint": "aim_y", "target": scene.nodes[*target].name, "point": point })
         }

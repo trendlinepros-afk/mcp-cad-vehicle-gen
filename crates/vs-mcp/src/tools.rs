@@ -2246,7 +2246,7 @@ impl Server {
             camera.target = eye + f;
             camera.yaw = a + std::f32::consts::PI;
             camera.pitch = -b;
-        } else if let Some(target) = v3(&args["target"]) {
+        } else if let Some(target) = v3(&args["target"]).or(v3(&args["look_at"])) {
             camera.target = target;
             camera.distance = args["distance"].as_f64().unwrap_or(3.0).max(0.2) as f32
         } else if let Some(part) = args["look_at"].as_str() {
@@ -2774,7 +2774,8 @@ grouser_height?, style: steel | rubber, material}]: a chain of shoes round the s
 track; sprockets, idlers and rollers you model with spins_with that track. \
 cylinders: [{name, from, from_point, to, to_point, radius, barrel_material, rod_material, fitting_material?}]: barrel and \
 rod on pins between two parts, staying on both pins as the Y-axis hinges between them move (booms, sticks, buckets, loader \
-arms, dump bodies). Model the lugs the pins pass through. \
+arms, dump bodies). Model the lugs the pins pass through. A cylinder opens to less than twice its closed length; \
+trunnion: 0.1-0.7 holds the barrel by pins on its sides that far from its closed end (dozer lift cylinders). \
 A part with no hinge of its own that must move with a linkage takes `follow` in place of a hinge (bucket links: see the \
 pieces' notes under bucket_link). \
 condition: 0 new .. 1 derelict. HARD RULES checked on every save: no part may pass through another at rest or at any \

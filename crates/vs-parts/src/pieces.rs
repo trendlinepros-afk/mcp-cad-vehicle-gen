@@ -12,6 +12,11 @@ pub fn anchors(d: &PartDetail) -> Option<Vec<(&'static str, [f64; 3])>> {
     let own = match &d.kind {
         Detail::TrackFrame(p) => p.anchors(),
         Detail::Carbody(p) => p.anchors(),
+        Detail::LeafAxle(p) => p.anchors(),
+        Detail::TrailerCoupler(p) => p.anchors(),
+        Detail::PushBlade(p) => p.anchors(),
+        Detail::PushArms(p) => p.anchors(),
+        Detail::DozerHull(p) => p.anchors(),
         k => crate::pieces_body::anchors(k).or_else(|| crate::pieces_arm::anchors(k))?,
     };
     let rot = crate::custom::euler_quat(d.rotation_deg);
@@ -35,6 +40,7 @@ pub fn rub(d: &PartDetail, node: usize) -> Option<vs_scene::Rub> {
     let mut r = match &d.kind {
         Detail::Bucket(p) => p.rub(),
         Detail::DozerBlade(p) => p.rub(),
+        Detail::PushBlade(p) => p.rub(),
         Detail::DumpBody(p) => p.rub(),
         _ => return None,
     };
@@ -58,6 +64,8 @@ pub fn pieces_doc() -> String {
         crate::pieces_under::DOC,
         crate::pieces_body::DOC,
         crate::pieces_arm::DOC,
+        crate::pieces_haul::DOC,
+        crate::pieces_dozer::DOC,
     ]
     .join("\n\n")
 }
