@@ -630,6 +630,7 @@ impl HaulBody {
             reach: f + t,
             height: h,
             bed: Some([[-t, -hw, z0], [f + 0.36, hw, z0 + h]]),
+            hollow: None,
         }
     }
 

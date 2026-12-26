@@ -79,6 +79,26 @@ pub fn game_end(scene: &Scene, node: usize, point: Vec3) -> (usize, Vec3) {
     }
 }
 
+/// Does `node` hang on `top` (or is it that node)?
+fn under(scene: &Scene, node: usize, top: usize) -> bool {
+    let mut at = Some(node);
+    while let Some(n) = at {
+        if n == top {
+            return true;
+        }
+        at = scene.nodes[n].parent;
+    }
+    false
+}
+
+/// The nearest part up from here that isn't a fixed child.
+fn body_of(scene: &Scene, mut node: usize) -> usize {
+    while let (Joint::Fixed, Some(p)) = (&scene.nodes[node].joint, scene.nodes[node].parent) {
+        node = p;
+    }
+    node
+}
+
 /// One sample of the cylinder over the travel: pin distance, the moment
 /// arm about each driving hinge.
 struct Sample {
@@ -114,15 +134,19 @@ fn sweep(scene: &Scene, c: &CustomCylinder) -> Option<Vec<Sample>> {
         let pb = w[b].transform_point3(to_point);
         // Arm: the hinge pin's distance from the cylinder's line, in the
         // plane the hinge turns in.
-        let arm = ranges
-            .first()
-            .map(|&(d, ..)| {
+        // (On a linkage bar it's the bar the cylinder turns.)
+        let bar = [b, a]
+            .into_iter()
+            .find(|&n| matches!(scene.nodes[n].joint, Joint::Reach { .. }));
+        let arm = bar
+            .or(ranges.first().map(|r| r.0))
+            .map(|d| {
                 let pin = w[d].transform_point3(Vec3::ZERO);
                 let axis = match scene.nodes[d].joint {
                     Joint::Revolute { axis, .. } => w[d.min(scene.nodes.len() - 1)]
                         .transform_vector3(Vec3::from(axis))
                         .normalize_or_zero(),
-                    _ => Vec3::Y,
+                    _ => w[d].transform_vector3(Vec3::Y).normalize_or(Vec3::Y),
                 };
                 let flat = |v: Vec3| v - axis * v.dot(axis);
                 let (u, q) = (flat(pb - pa), flat(pin - pa));
@@ -191,8 +215,23 @@ pub fn for_game(scene: &Scene, m: &CustomMachine, c: &CustomCylinder) -> Option<
             rod_longer: 0.0,
         });
     }
-    // The one hinge between the two bodies the ends now ride.
-    let d = *drivers(scene, ga, gb).first()?;
+    // The one hinge between the two bodies the ends now ride. With two (a
+    // loader's tilt cylinder runs from the front frame past the arms to the
+    // bucket's lever) the game needs both ends beside the same pin: the far
+    // end rides the part between, at the same place at rest.
+    let d = *drivers(scene, ga, gb).last()?;
+    let ((ga, pa), (gb, pb)) = if drivers(scene, ga, gb).len() > 1 {
+        let mid = body_of(scene, scene.nodes[d].parent?);
+        let w = scene.world_transforms(&rest_pose(scene));
+        let carry = |n: usize, q: Vec3| (mid, (w[mid].inverse() * w[n]).transform_point3(q));
+        if under(scene, gb, d) {
+            (carry(ga, pa), (gb, pb))
+        } else {
+            ((ga, pa), carry(gb, pb))
+        }
+    } else {
+        ((ga, pa), (gb, pb))
+    };
     let Joint::Revolute { min, max, .. } = scene.nodes[d].joint else {
         return None;
     };

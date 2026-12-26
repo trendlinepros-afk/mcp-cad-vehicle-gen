@@ -335,6 +335,10 @@ pub struct Rub {
     /// these corners, are rubbed.
     #[serde(default)]
     pub bed: Option<[[f32; 3]; 2]>,
+    /// A digging bucket's pocket: its middle and radius (seen from the
+    /// side). Every face that looks into it is scoured by the load.
+    #[serde(default)]
+    pub hollow: Option<([f32; 3], f32)>,
 }
 
 fn working() -> f32 {

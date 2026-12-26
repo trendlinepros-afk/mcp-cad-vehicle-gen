@@ -1351,6 +1351,7 @@ impl PushBlade {
             reach: 1.2 * self.height as f32,
             height: 0.8 * self.height as f32,
             bed: None,
+            hollow: None,
         }
     }
 }

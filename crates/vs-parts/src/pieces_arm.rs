@@ -2289,6 +2289,7 @@ impl Bucket {
     /// The lip and floor cut the ground.
     pub(crate) fn rub(&self) -> vs_scene::Rub {
         let g = BucketGeom::new(self);
+        let back = g.path.iter().fold(f32::MIN, |m, p| m.max(p.x));
         let (f, up) = g.lip();
         let v = |p: Vec2| bucket_frame(p, 0.0).map(|c| c as f32);
         vs_scene::Rub {
@@ -2299,6 +2300,10 @@ impl Bucket {
             reach: 0.95 * g.r,
             height: 0.75 * g.r,
             bed: None,
+            hollow: Some((
+                v(0.5 * (g.e + Vec2::new(back, g.u.y))),
+                0.6 * (back - g.e.x).hypot(g.u.y - g.e.y),
+            )),
         }
     }
 }
@@ -2316,6 +2321,7 @@ impl DozerBlade {
             reach: 1.1 * self.height as f32,
             height: 0.8 * self.height as f32,
             bed: None,
+            hollow: None,
         }
     }
 }

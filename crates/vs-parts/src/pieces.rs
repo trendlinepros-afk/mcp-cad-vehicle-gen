@@ -66,6 +66,9 @@ pub fn rub(d: &PartDetail, node: usize) -> Option<vs_scene::Rub> {
     r.origin = (rot * Vec3::from(r.origin) + at).into();
     r.along = (rot * Vec3::from(r.along)).into();
     r.up = (rot * Vec3::from(r.up)).into();
+    if let Some((c, _)) = &mut r.hollow {
+        *c = (rot * Vec3::from(*c) + at).into();
+    }
     if let Some([a, b]) = r.bed {
         // Turned by quarter turns the box stays a box.
         let (a, b) = (rot * Vec3::from(a) + at, rot * Vec3::from(b) + at);

@@ -38,6 +38,10 @@ pub struct Ctx {
     /// along the scratches (metres).
     pub rub: f32,
     pub rub_c: Vec3,
+    /// How close the nearest wheel, track or wet drum throws mud (0..1).
+    pub splash: f32,
+    /// How close the nearest greased pin is (0..1).
+    pub grease: f32,
     /// Position inside this chart's box, 0..1 (+y up), and the box size.
     pub chart_uv: Vec2,
     pub chart_size: Vec2,
@@ -465,14 +469,15 @@ pub fn shade(r: &Recipe, ctx: &Ctx) -> Texel {
                     );
                     smoothstep(0.7, 0.8, g) * smoothstep(0.15, 0.5, worn)
                 };
-                let thin = smoothstep(0.42, 0.68, worn) * on;
+                let thin = smoothstep(0.5, 0.66, worn) * on;
                 t.albedo = mix(
                     t.albedo,
                     t.albedo * 0.6 + Vec3::new(0.06, 0.055, 0.05),
                     thin * 0.6,
                 );
                 t.rough = lerp(t.rough, 0.5, thin);
-                let bare = (smoothstep(0.56, 0.86, worn) + 0.7 * score).min(1.0) * on;
+                // Paint breaks off at a hard edge, not in a haze.
+                let bare = (smoothstep(0.64, 0.7, worn) + 0.7 * score).min(1.0) * on;
                 let grain = fbm3(
                     Vec3::new(s.x * 420.0, s.y * 420.0, s.z * 9.0),
                     3,
@@ -764,6 +769,51 @@ pub fn shade(r: &Recipe, ctx: &Ctx) -> Texel {
         t.rough = lerp(t.rough, 1.0, mud);
         t.metal *= 1.0 - mud;
         t.height += mud * 0.0008 * mud_s.map(|s| s.disp + 0.5).unwrap_or(1.0);
+        let used = smoothstep(0.02, 0.3, c) * l.mud.min(1.3);
+        // Thrown up by the wheels and tracks: a film that has run down and
+        // dried, thick near them, and single splashes further out.
+        if ctx.splash > 0.0 && used > 0.0 {
+            let sp = ctx.splash;
+            let runs = fbm3(ctx.pw * Vec3::new(26.0, 26.0, 1.7), 3, r.seed ^ 81);
+            let film = smoothstep(
+                0.5,
+                0.95,
+                sp * 0.72 + (mud_n - 0.5) * 1.05 + (1.0 - ctx.ao) * 0.45 + (runs - 0.5) * 0.35,
+            ) * (0.55 + 0.7 * grit);
+            let mut dots = 0.0f32;
+            for (k, f) in [34.0f32, 75.0, 150.0].into_iter().enumerate() {
+                let (d, _, id) = worley2(ctx.q * f, r.seed ^ (91 + k as u32));
+                let size = 0.12 + 0.24 * unit(id.rotate_left(7));
+                if unit(id) < sp * sp * 0.4 {
+                    dots = dots.max(1.0 - smoothstep(size * 0.7, size, d + (grit - 0.5) * 0.12));
+                }
+            }
+            let k = ((film * 0.85 + dots * 0.7) * used).clamp(0.0, 0.8);
+            let col = Vec3::new(0.235, 0.187, 0.135) * (0.65 + 0.55 * grit);
+            t.albedo = mix(t.albedo, col, k);
+            t.rough = lerp(t.rough, 0.97, k);
+            t.metal *= 1.0 - k;
+            t.height += k * 0.0005 * grit;
+        }
+        // Old grease pressed out round the pins, dust stuck to its rim.
+        if ctx.grease > 0.0 && used > 0.0 {
+            let n = fbm3(ctx.p * 55.0, 4, r.seed ^ 83);
+            let black = smoothstep(
+                0.55,
+                0.85,
+                ctx.grease * 0.8 + (n - 0.5) * 0.7 + (1.0 - ctx.ao) * 0.5,
+            );
+            let rim = smoothstep(0.2, 0.7, ctx.grease * 0.8 + (n - 0.5) * 0.8);
+            t.albedo = mix(
+                t.albedo,
+                t.albedo * 0.55 + Vec3::new(0.05, 0.04, 0.03),
+                rim * 0.5 * used,
+            );
+            let k = (black * 0.85 * used).clamp(0.0, 0.85);
+            t.albedo = mix(t.albedo, Vec3::new(0.03, 0.026, 0.022), k);
+            t.rough = lerp(t.rough, 0.42 + 0.3 * n, k);
+            t.metal *= 1.0 - k;
+        }
         if mud > 0.3 {
             t.detail = mix(t.detail, mud_s.map(|s| s.normal).unwrap_or(Vec3::Z), mud).normalize();
         }
