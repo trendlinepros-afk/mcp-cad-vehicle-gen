@@ -262,6 +262,24 @@ pub fn truck(mass_kg: f64, engine_kw: Option<f64>) -> Map<String, Value> {
     v.as_object().cloned().unwrap_or_default()
 }
 
+/// Turn a road truck's numbers into an articulated hauler's: all wheels
+/// driven, steered by the hinge, geared down in the hubs.
+pub fn hauler(m: &mut Map<String, Value>, mass_kg: f64, engine_kw: Option<f64>) {
+    let kw = engine_kw.unwrap_or((mass_kg / 1000.0 * 11.0).clamp(150.0, 400.0));
+    let brake = (mass_kg * 1.2).round();
+    m.remove("max_steer_deg");
+    let v = serde_json::json!({
+        "engine": { "power_w": (kw * 1000.0).round(), "peak_torque_nm": (kw * 7.0).round(),
+                    "peak_rpm": 1300, "max_rpm": 2100, "idle_rpm": 800 },
+        "gears": [5.35, 3.45, 2.28, 1.52, 1.0, 0.68], "reverse": 5.1, "final_drive": 14.0,
+        "road_speed_limit_kmh": 55,
+        "brake_nm": { "front": brake, "rear": brake }, "park_brake_nm": (brake * 1.5).round(),
+    });
+    if let Value::Object(v) = v {
+        m.extend(v);
+    }
+}
+
 /// Typical `machine` numbers for a small road trailer.
 pub fn trailer(mass_kg: f64) -> Map<String, Value> {
     let brake = (mass_kg).clamp(500.0, 14_000.0).round();

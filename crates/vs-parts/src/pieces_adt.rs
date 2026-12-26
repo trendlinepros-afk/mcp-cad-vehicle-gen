@@ -748,19 +748,29 @@ pub(crate) fn haul_body(b: &HaulBody, o: &mut Out) {
         for i in 0..b.ribs {
             let x = fr - 0.3 - (fr - 0.35) * i as f32 / (b.ribs - 1) as f32;
             let (z, c, top, w) = b.at(x);
-            let ol = rounded(
+            // (Two lengths, welded at the chine: one bent piece would close
+            // off the load space where the game wraps it for collision.)
+            let post = rounded(
                 &[
                     v2(w - 0.028, c),
                     v2(w + 0.004, top - 0.008),
                     v2(w + 0.075, top - 0.012),
                     v2(w + 0.075, c + 0.05),
                     v2(w - 0.02, c - 0.09),
-                    v2(fy + 0.03, z - 0.105),
-                    v2(fy + 0.004, z - 0.008),
                 ],
-                0.012,
+                0.01,
             );
-            across(o, "paint", &ol, &[], (x - 0.045, x + 0.045));
+            across(o, "paint", &post, &[], (x - 0.045, x + 0.045));
+            let foot = rounded(
+                &[
+                    v2(w - 0.027, c - 0.014),
+                    v2(w - 0.0185, c - 0.0885),
+                    v2(fy + 0.03, z - 0.105),
+                    v2(fy + 0.004, z - 0.01),
+                ],
+                0.01,
+            );
+            across(o, "paint", &foot, &[], (x - 0.042, x + 0.042));
         }
     });
     // Front wall, leaning forward, ribbed, with the guard over the cab.

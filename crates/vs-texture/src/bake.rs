@@ -89,7 +89,7 @@ pub fn scene_hash(scene: &Scene, choices: &Choices) -> String {
     eat(serde_json::to_string(&scene.rubs)
         .unwrap_or_default()
         .as_bytes());
-    eat(b"v3");
+    eat(b"v6");
     format!("{h:016x}")
 }
 
@@ -548,14 +548,14 @@ impl Places {
                 let d = (*lo - p).max(p - *hi).max(Vec3::ZERO);
                 // Little goes up, more goes back, out and down.
                 let up = (p.z - 0.5 * (lo.z + hi.z)).max(0.0) / (hi.z - lo.z).max(0.1);
-                let far = d.length() / (0.55 * self.scale);
+                let far = d.length() / (0.8 * self.scale);
                 (-far).exp() * (1.0 - 0.75 * up).clamp(0.0, 1.0)
             })
             .fold(0.0, f32::max)
     }
 
     fn grease(&self, p: Vec3) -> f32 {
-        let r0 = 0.13 * self.scale;
+        let r0 = 0.09 * self.scale;
         self.pins
             .iter()
             .map(|(c, axis)| {

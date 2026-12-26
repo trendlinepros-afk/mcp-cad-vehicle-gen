@@ -29,7 +29,7 @@ fix them, and repeat. At least two passes; a machine is not finished while fault
 RULES the app enforces on every save: no part passes through another in any pose; every part is attached the way the real one is \
 (pins, bolts, welds). Pieces of ONE part sink 1 to 5 mm into each other; two DIFFERENT parts touch flush (1.5 mm at most) unless declared in `contacts`; hoses bend no tighter than six diameters. A refused save says what and where: fix that and save again.\n\
 NEVER put a maker's name, logo, badge or model number in a name, material or text: packs are brand-free. \
-Everything in a pack is made by the app: no downloaded textures or models. No dozers or dozer blades as machines (a small blade on an excavator is fine).\n\
+Everything in a pack is made by the app: no downloaded textures or models. A dozer can be modelled and exported as GLB, but the game takes none as a pack (a small blade on an excavator is fine).\n\
 Shape before detail: get the proportions right against the guide first; curved panels, layered depth (slats before a dark core, glass in a seal, \
 doors with a gap), bevelled edges and glossy paint are what make it look real.";
 

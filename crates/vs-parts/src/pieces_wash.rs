@@ -12,8 +12,8 @@ use crate::generators::Out;
 use crate::kit::*;
 use crate::pieces_haul::o_block;
 
-pub const DOC: &str = r#"- wash_frame: skid frame of a small trommel wash plant, origin on the ground, water and stones run toward +X: runners with towing tubes, legs, two tilted rails with four support rollers and a thrust roller for the drum, friction drive (gear motor), catch pan under the drum with a spout to the sluice, chute that throws the washed stones out to the right, spray pipe through the drum on two arches, walkway with ladder on the left, control box. drum [diameter, length] ([0.9, 2.4]), axis [x, z] ([0, 2.2] the drum's middle), tilt_deg (5 down to +X), rings (1.05 = support rings' distance from the drum's middle), width (1.9 over the runners' middles), rear (-3.2), front (2.4), walkway (true), chute (true), axle [x, tyre diameter] ([0, 0] none; e.g. [-0.53, 0.72] makes it towable: the frame then stands about 0.42 higher, on a road axle under the runners between the first two legs and four pinned corner legs, hubs for your own tyre details, A-frame drawbar at the hopper's end for a trailer_coupler). Roles paint, dark, metal, cast, rubber, tread, red, lens, worn (insides of pan and chute: bare steel). Anchors: hub_l/r, tongue (faces -X), trommel (its middle), hopper (chute lip inside the drum), sluice (under the spout), pump (deck under the hopper), spray_in, box, runner_top.
-- wash_hopper: origin = its chute's lip (put it at the frame's hopper anchor): plate funnel with stiffeners, grizzly bars on top, spray pipes, four legs down to the frame. mouth [long x, wide y] ([1.45, 1.9]), rise (1.2 lip to rim), lip [width, height] ([0.4, 0.22]), leg (1.88 = lip above the runners' top: the lip's z less the frame's runner_top anchor z), leg_y (0.95), bars (9), grizzly_tilt_deg (12). Anchors: spray_in, rim.
+pub const DOC: &str = r#"- wash_frame: skid frame of a small trommel wash plant, origin on the ground, water and stones run toward +X: runners with towing tubes, legs, two tilted rails with four support rollers and a thrust roller for the drum, friction drive (gear motor), catch pan under the drum with a spout to the sluice, chute that throws the washed stones out to the right, spray pipe through the drum on two arches, walkway with ladder on the left, control box. drum [diameter, length] ([0.9, 2.4]), axis [x, z] ([0, 2.2] the drum's middle), tilt_deg (5 down to +X), rings (1.05 = support rings' distance from the drum's middle), width (1.9 over the runners' middles), rear (-3.2), front (2.4), walkway (true), chute (true), axle [x, tyre diameter] ([0, 0] none; e.g. [-0.53, 0.72] makes it towable: the frame then stands about 0.42 higher, on a road axle under the runners between the first two legs and four pinned corner legs, hubs for your own tyre details, each moved in from its hub anchor by 0.1 x width - 0.008 x diameter; A-frame drawbar at the hopper's end, tied together by a trailer_coupler's jack plate: without the coupler its tongue floats). Roles paint, dark, metal, cast, rubber, tread, red, lens, worn (insides of pan and chute: bare steel), rail (handrails; follows paint when left out: yellow or galvanised on most real plants). Anchors: hub_l/r, tongue (faces -X), trommel (its middle), hopper (chute lip inside the drum), sluice (under the spout), pump (deck under the hopper), spray_in, box, runner_top.
+- wash_hopper: origin = its chute's lip (put it at the frame's hopper anchor): plate funnel with stiffeners, grizzly bars on top, spray pipes, four legs down to the frame. mouth [long x, wide y] ([1.45, 1.9]), rise (1.2 lip to rim), lip [width, height] ([0.4, 0.22]), leg (1.88 = lip above the runners' top: the lip's z less the frame's runner_top anchor z), leg_y (0.95), bars (9), grizzly_tilt_deg (12). For a smaller mouth keep rise at least 0.45 x its length + 0.45 and leg_y at half its width. Roles paint, inside, metal. Anchors: spray_in, rim.
 - trommel: the drum, origin = its middle, axis +X; its own part that spins: rolled shell with lifters, punched screen (real holes), two support rings. diameter (0.9), length (2.4), rings (1.05), screen [x, x] ([-0.4, 0.82]; keep it over the frame's catch pan, which ends 0.2 before the rings), hole (0.045), pitch (0.078), mouth (0.68 opening at the feed end), lifters (4). Roles paint, metal (rings), screen.
 - sluice: origin = the floor's middle at its head, runs toward +X falling by slope_deg (7): trough with folded flanges, punched plate at the head, matting, angle riffles, cross ties, two pairs of screw legs. length (3), width (0.9), depth (0.25), riffles (18), head_z (0.75 above the ground). Roles paint, metal, mat, dark. Anchors: tail.
 - water_pump: origin = middle of its base on the deck, shaft along X: finned electric motor, coupling guard, spiral casing with flanges, base frame. size (1 = 0.95 m long). Roles paint, cast, metal, dark, red. Anchors: suction (faces -X), out_l and out_r (the valved header on its outlet, hoses leave upward).
@@ -149,7 +149,7 @@ impl Default for WashFrame {
 }
 
 pub const WASH_FRAME_ROLES: &[&str] = &[
-    "paint", "dark", "metal", "cast", "rubber", "tread", "red", "lens", "worn",
+    "paint", "dark", "metal", "cast", "rubber", "tread", "red", "lens", "worn", "rail",
 ];
 
 /// The drum's own frame: along it, across, square off it.
@@ -1062,14 +1062,14 @@ fn frame_parts(f: &WashFrame, up: f32, o: &mut Out) {
             let x = wa + 0.05 + (wb - wa - 0.1) * i as f32 / n as f32;
             rod(
                 o,
-                "paint",
+                "rail",
                 &[v3(x, yb - 0.026, z + 0.002), v3(x, yb - 0.026, z + 1.03)],
                 0.02,
                 0.0,
             );
             collar(
                 o,
-                "paint",
+                "rail",
                 v3(x, yb - 0.026, z + 0.005),
                 Vec3::Z,
                 (0.034, 0.0195),
@@ -1078,7 +1078,7 @@ fn frame_parts(f: &WashFrame, up: f32, o: &mut Out) {
         }
         rod(
             o,
-            "paint",
+            "rail",
             &[
                 v3(wa + 0.05, ya + 0.05, z + 1.03),
                 v3(wa + 0.05, yb - 0.026, z + 1.03),
@@ -1093,7 +1093,7 @@ fn frame_parts(f: &WashFrame, up: f32, o: &mut Out) {
             let y = yb - 0.026;
             boss(
                 o,
-                "paint",
+                "rail",
                 v3(px(i) + 0.018, y, z + 0.52),
                 Vec3::X,
                 0.017,
@@ -1102,7 +1102,7 @@ fn frame_parts(f: &WashFrame, up: f32, o: &mut Out) {
         }
         boss(
             o,
-            "paint",
+            "rail",
             v3(wa + 0.05, ya + 0.068, z + 0.52),
             Vec3::Y,
             0.017,
@@ -1110,7 +1110,7 @@ fn frame_parts(f: &WashFrame, up: f32, o: &mut Out) {
         );
         rod(
             o,
-            "paint",
+            "rail",
             &[
                 v3(wa + 0.05, ya + 0.05, z + 0.002),
                 v3(wa + 0.05, ya + 0.05, z + 1.05),
@@ -1123,7 +1123,7 @@ fn frame_parts(f: &WashFrame, up: f32, o: &mut Out) {
         for i in 1..=n {
             rod(
                 o,
-                "paint",
+                "rail",
                 &[v3(px(i), yi, z + 0.002), v3(px(i), yi, z + 1.03)],
                 0.018,
                 0.0,
@@ -1132,7 +1132,7 @@ fn frame_parts(f: &WashFrame, up: f32, o: &mut Out) {
         for h in [0.52f32, 1.03] {
             rod(
                 o,
-                "paint",
+                "rail",
                 &[v3(wa + 0.05, yi, z + h), v3(px(n), yi, z + h)],
                 0.017,
                 0.0,
@@ -1164,7 +1164,7 @@ fn frame_parts(f: &WashFrame, up: f32, o: &mut Out) {
             );
             rod(
                 o,
-                "paint",
+                "rail",
                 &[
                     v3(wb + 0.21, y, 0.5 * z + 0.06),
                     v3(wb + 0.14, y, z + 0.55),
@@ -1435,6 +1435,23 @@ impl WashHopper {
         )?;
         count("bars", self.bars, 3, 24)?;
         within("grizzly_tilt_deg", self.grizzly_tilt_deg, 0.0, 30.0)
+    }
+
+    /// Rock dropped on the grizzly beats the paint off it and the rim, less
+    /// and less down the walls.
+    pub(crate) fn rub(&self) -> vs_scene::Rub {
+        let (a, _) = self.xs();
+        vs_scene::Rub {
+            node: 0,
+            // (Far off along X, so that the wear is even across it.)
+            origin: [a - 14.0, 0.0, self.rise as f32 + 0.02],
+            along: [0.0, 0.0, 1.0],
+            up: [1.0, 0.0, 0.0],
+            reach: 0.4,
+            height: 22.0,
+            bed: None,
+            hollow: None,
+        }
     }
 
     /// Mouth's rear and front x (lip at 0).
@@ -1753,7 +1770,7 @@ pub(crate) fn wash_hopper(h: &WashHopper, o: &mut Out) {
                 o,
                 "paint",
                 v3(x, yp + 0.012, zp + 0.012),
-                v3(x, w - 0.028, z - 0.02),
+                v3(x, w - 0.004 - 0.01 * (w - lw) / (z - fl(xt)), z - 0.01),
                 0.03,
                 0.008,
             );

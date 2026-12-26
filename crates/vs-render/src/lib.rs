@@ -1286,7 +1286,10 @@ impl Renderer {
             pass.set_bind_group(1, &self.objects_bind, &[0]);
             pass.set_vertex_buffer(0, self.ground.vertices.slice(..));
             pass.set_index_buffer(self.ground.indices.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(0..self.ground.index_count, 0, 0..1);
+            // (Seen from below, the machine stands on glass.)
+            if camera.eye().z > 0.0 {
+                pass.draw_indexed(0..self.ground.index_count, 0, 0..1);
+            }
             for i in 0..self.markers.len() {
                 pass.set_bind_group(
                     1,
