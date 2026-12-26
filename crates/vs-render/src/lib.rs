@@ -1032,8 +1032,14 @@ impl Renderer {
                         sample_count: SAMPLES,
                         dimension: wgpu::TextureDimension::D2,
                         format,
-                        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                            | wgpu::TextureUsages::TEXTURE_BINDING,
+                        // Only still pictures read the depth back; WebGL 2 has
+                        // no multisampled textures, only attachments.
+                        usage: if self.ao.is_some() {
+                            wgpu::TextureUsages::RENDER_ATTACHMENT
+                                | wgpu::TextureUsages::TEXTURE_BINDING
+                        } else {
+                            wgpu::TextureUsages::RENDER_ATTACHMENT
+                        },
                         view_formats: &[],
                     })
                     .create_view(&Default::default())

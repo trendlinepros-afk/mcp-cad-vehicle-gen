@@ -30,6 +30,28 @@ pub fn anchors(d: &PartDetail) -> Option<Vec<(&'static str, [f64; 3])>> {
     )
 }
 
+/// Where this piece works the ground or carries a load.
+pub fn rub(d: &PartDetail, node: usize) -> Option<vs_scene::Rub> {
+    let mut r = match &d.kind {
+        Detail::Bucket(p) => p.rub(),
+        Detail::DozerBlade(p) => p.rub(),
+        Detail::DumpBody(p) => p.rub(),
+        _ => return None,
+    };
+    let rot = crate::custom::euler_quat(d.rotation_deg);
+    let at = Vec3::from(d.position.map(|v| v as f32));
+    r.node = node;
+    r.origin = (rot * Vec3::from(r.origin) + at).into();
+    r.along = (rot * Vec3::from(r.along)).into();
+    r.up = (rot * Vec3::from(r.up)).into();
+    if let Some([a, b]) = r.bed {
+        // Turned by quarter turns the box stays a box.
+        let (a, b) = (rot * Vec3::from(a) + at, rot * Vec3::from(b) + at);
+        r.bed = Some([a.min(b).into(), a.max(b).into()]);
+    }
+    Some(r)
+}
+
 /// The large pieces' settings, in words.
 pub fn pieces_doc() -> String {
     [

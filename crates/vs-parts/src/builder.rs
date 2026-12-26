@@ -410,6 +410,7 @@ pub struct Ctx<'k, K: Kernel> {
     pub hoses: Vec<Hose>,
     /// Real-life overlaps the no-clipping rule allows (see `vs_scene::rules`).
     pub contacts: Vec<vs_scene::rules::Contact>,
+    pub rubs: Vec<vs_scene::Rub>,
 }
 
 impl<'k, K: Kernel> Ctx<'k, K> {
@@ -421,6 +422,7 @@ impl<'k, K: Kernel> Ctx<'k, K> {
             paths: Vec::new(),
             hoses: Vec::new(),
             contacts: Vec::new(),
+            rubs: Vec::new(),
         }
     }
 
@@ -461,6 +463,7 @@ impl<'k, K: Kernel> Ctx<'k, K> {
             condition: 0.35,
             textured: false,
             contacts: Vec::new(),
+            rubs: Vec::new(),
         }
     }
 
@@ -477,6 +480,7 @@ impl<'k, K: Kernel> Ctx<'k, K> {
             condition: 0.35,
             textured: false,
             contacts: self.contacts,
+            rubs: self.rubs,
         };
         scene.validate().map_err(BuildError::Param)?;
         Ok(scene)

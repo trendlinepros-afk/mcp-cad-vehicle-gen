@@ -364,6 +364,7 @@ mod tests {
             condition: 0.35,
             textured: true,
             contacts: vec![],
+            rubs: vec![],
         };
         let png = vec![0x89, b'P', b'N', b'G'];
         let out = glb(&scene, &|node, _| {

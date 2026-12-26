@@ -1599,6 +1599,7 @@ mod tests {
             condition: 0.0,
             textured: false,
             contacts: vec![],
+            rubs: vec![],
         }
     }
 
