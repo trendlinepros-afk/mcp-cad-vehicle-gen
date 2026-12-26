@@ -20,7 +20,7 @@ fn passes(machine: &str, game: &str) {
     assert!(r.warnings.is_empty(), "{:?}", r.warnings);
     let files = vs_pack::export::files(&out.zip);
     assert!(vs_pack::export::scan(&files, &[]).is_empty());
-    for (line, bad) in vs_pack::cyl::report(&scene, &m) {
+    for (line, bad) in vs_pack::cyl::report_with(&scene, &m, &spec.cylinders) {
         assert!(bad.is_empty(), "{line}: {bad:?}");
     }
 }
@@ -305,6 +305,94 @@ fn drafts_of_a_truck_and_a_trailer_pass_as_they_stand() {
             assert!((5000.0..10_000.0).contains(&kg), "{kg} kg");
         }
     }
+}
+
+/// A bare tipper of ready-made pieces: rails, two axles with duals behind,
+/// a cab with seats, dump body, tailgate and hoist.
+fn tipper() -> CustomMachine {
+    let cube = |size: [f64; 3], at: [f64; 3]| serde_json::json!({ "shape": { "type": "box", "size": size }, "position": at });
+    let mut frame = Vec::new();
+    for y in [0.42, -0.42] {
+        frame.push(cube([6.0, 0.08, 0.25], [0.05, y, 0.925]));
+        frame.push(cube([0.18, 0.048, 0.33], [-2.55, y * 0.8333, 1.0]));
+        frame.push(cube([0.1, 0.08, 0.10], [2.0, y, 1.1]));
+        for x in [1.6, -1.95] {
+            frame.push(cube([0.1, 0.06, 0.26], [x, y, 0.68]));
+        }
+    }
+    for x in [-2.55, -1.12, 2.0] {
+        frame.push(cube([0.12, 0.77, 0.16], [x, 0.0, 0.90]));
+    }
+    for y in [0.1, -0.1] {
+        frame.push(cube([0.2, 0.02, 0.14], [-0.965, y, 0.88]));
+    }
+    let bar = |r: f64, l: f64, at: [f64; 3]| serde_json::json!({ "shape": { "type": "cylinder", "radius": r, "length": l, "axis": "y" }, "position": at });
+    frame.push(bar(0.03, 1.05, [-2.55, 0.0, 1.14]));
+    frame.push(bar(0.05, 1.92, [1.6, 0.0, 0.525]));
+    frame.push(bar(0.05, 1.96, [-1.95, 0.0, 0.525]));
+    let pins = [[1.18, 0.0], [-1.18, 0.0], [1.18, -0.82], [-1.18, -0.82]].map(|[y, z]| {
+        serde_json::json!({ "with": "body", "kind": "pin", "point": [0, y, z], "radius": 0.04 })
+    });
+    let mut parts = vec![
+        serde_json::json!({ "name": "frame", "material": "steel", "shapes": frame }),
+        serde_json::json!({ "name": "cab", "parent": "frame", "position": [2.4, 0, 1.15], "material": "paint", "details": [
+            { "kind": "cab_shell", "width": 2.2, "depth": 1.6, "height": 1.85, "both_doors": true, "hinges": "front" },
+            { "kind": "seat", "position": [-0.3, -0.5, 0.02] }, { "kind": "seat", "position": [-0.3, 0.5, 0.02] } ] }),
+        serde_json::json!({ "name": "body", "parent": "frame", "position": [-2.55, 0, 1.14], "material": "paint",
+            "hinge": { "axis": "y", "min_deg": -48, "max_deg": 0 },
+            "contacts": [ { "with": "frame", "kind": "pin", "point": [0, 0.437, 0], "radius": 0.05 },
+                          { "with": "frame", "kind": "pin", "point": [0, -0.437, 0], "radius": 0.05 } ],
+            "details": [ { "kind": "dump_body", "length": 4.1, "width": 2.3, "height": 0.85, "cab_guard": 0, "hinge_x": 3.75, "hoist_x": 0.7, "position": [3.75, 0, 0.055] } ] }),
+        serde_json::json!({ "name": "tailgate", "parent": "body", "position": [-0.395, 0, 1.087], "material": "paint",
+            "hinge": { "axis": "y", "min_deg": 0, "max_deg": 75 },
+            "contacts": pins,
+            "details": [ { "kind": "tailgate", "width": 2.3, "height": 0.85 } ] }),
+    ];
+    for (n, g) in [("l", 1.0), ("r", -1.0)] {
+        let tyre = |y: f64| serde_json::json!({ "kind": "tyre", "diameter": 1.05, "width": 0.28, "position": [0, y, 0], "rotation_deg": [0.0, 0.0, 90.0 - 90.0 * g] });
+        let (front, rear) = (tyre(0.0), [tyre(0.15), tyre(-0.15)]);
+        parts.push(serde_json::json!({ "name": format!("wheel_f{n}"), "parent": "frame", "position": [1.6, g * 0.94, 0.525], "material": "steel", "details": [front] }));
+        parts.push(serde_json::json!({ "name": format!("wheel_r{n}"), "parent": "frame", "position": [-1.95, g * 0.84, 0.525], "material": "steel", "shapes": [bar(0.12, 0.58, [0.0, 0.0, 0.0])], "details": rear }));
+    }
+    serde_json::from_value(serde_json::json!({
+        "materials": [ { "name": "paint", "color": [0.8, 0.5, 0.1] }, { "name": "steel", "color": [0.3, 0.3, 0.3] } ],
+        "parts": parts,
+        "cylinders": [ { "name": "hoist", "from": "frame", "from_point": [-0.93, 0, 0.88], "to": "body", "to_point": [3.05, 0, 0.09],
+                         "radius": 0.065, "barrel_material": "steel", "rod_material": "steel" } ]
+    }))
+    .unwrap()
+}
+
+#[test]
+fn a_draft_reads_the_bed_duals_and_seat_from_the_pieces() {
+    let m = tipper();
+    let scene = vs_parts::custom::build(&mut PreviewKernel::new(), &m).unwrap();
+    let known = vs_pack::draft::Known {
+        class: "truck".into(),
+        ..Default::default()
+    };
+    let spec = vs_pack::draft::draft(&scene, &m, "Bare tipper", &[], &known);
+    passes(
+        &serde_json::to_string(&m).unwrap(),
+        &serde_json::to_string(&spec).unwrap(),
+    );
+    let bed = &spec.sheet["bed"];
+    assert_eq!(bed["length"], 4.1);
+    assert_eq!(bed["tailgate"]["body"], "Tailgate");
+    assert!(spec.bodies["Tailgate"].drawn);
+    // Floor at the tail edge: hinge height + body rise + sill + plate.
+    let floor = spec.places["BED_Floor"].point;
+    assert!(
+        (floor[2] - 1.347).abs() < 0.002 && (floor[0] + 2.9).abs() < 0.002,
+        "{floor:?}"
+    );
+    for w in &spec.wheels {
+        assert_eq!(w.duals, w.axle == "rear", "{:?}", w.part);
+        assert_eq!(w.width, Some(0.28));
+    }
+    let seat = spec.seat.unwrap();
+    assert!(seat.point[1] > 0.4, "the driver sits on the left: {seat:?}");
+    assert!(seat.camera[2] > seat.point[2] + 0.5);
 }
 
 /// A hood whose grille pockets fall in line with its split used to be

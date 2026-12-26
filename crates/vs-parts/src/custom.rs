@@ -407,7 +407,8 @@ pub struct CustomPart {
     pub shapes: Vec<SubShape>,
     #[serde(default)]
     pub position: [f64; 3],
-    /// Rotation of the solid, degrees about X, then Y, then Z.
+    /// Rotation of the main `shape` (not of `shapes`, `details` or the parts
+    /// on this one), degrees about X, then Y, then Z.
     #[serde(default)]
     pub rotation_deg: [f64; 3],
     pub material: String,
