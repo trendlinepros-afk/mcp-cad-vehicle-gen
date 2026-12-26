@@ -1028,6 +1028,7 @@ mod tests {
             },
             radius: 0.02,
             material: 0,
+            length: 0.0,
         });
         s.validate().unwrap();
         let w = s.world_transforms(&s.default_pose());
