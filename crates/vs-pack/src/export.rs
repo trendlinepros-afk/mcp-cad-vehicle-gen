@@ -442,7 +442,7 @@ fn linear_rgba(m: &vs_scene::Material) -> [f32; 4] {
 
 /// Split a body's triangles into closed shells (welded by position, joined
 /// through edges two triangles share).
-fn shells(tris: &[[DVec3; 3]]) -> Vec<Vec<[DVec3; 3]>> {
+pub(crate) fn shells(tris: &[[DVec3; 3]]) -> Vec<Vec<[DVec3; 3]>> {
     let key = |p: DVec3| {
         [
             (p.x * 1e4).round() as i64,
