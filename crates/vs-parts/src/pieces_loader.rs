@@ -2192,7 +2192,7 @@ fn front_bumper(f: &LoaderRear, o: &mut Out, (xc, x1, hy, cy, zh): (f32, f32, f3
             0.016,
         ),
         &[],
-        (-0.55, 0.55),
+        (-0.36, 0.36),
     );
     // Guard between bumper and hood, on the rails' ends.
     o_block(
