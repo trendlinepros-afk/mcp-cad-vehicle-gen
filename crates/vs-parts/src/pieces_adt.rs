@@ -9,7 +9,7 @@ use crate::kit::*;
 use crate::pieces_haul::o_block;
 use crate::pieces_loader::{cyl_lug_flat, loader_rear, planet_axle, LoaderRear, FRAME_ROLES};
 
-pub const DOC: &str = r#"- hauler_tractor: an articulated dump truck's front half, origin = the articulation pin on the ground, facing +X: hitch forks, rails, front axle, cab platform with ladders and handrails, sloping engine hood with louvred doors, grille, bumper with head lamps, exhaust. axle [x, z] ([1.85, 0.78]), track (2.2), tyre [diameter, width] ([1.6, 0.6]), steer [x, y, z] ([0.8, 0.46, 0.92] base pins of the steering cylinders), steer_radius (0.05), hitch_z ([0.5, 1.3]), platform_z (1.78), cab [rear x, front x] ([0.6, 1.95]), cab_width (1.46), hood_top (2.5), hood_drop (0.42 to the nose), nose (3.75), fenders (true). Anchors: cab_mount, steer_base_l/r, axle, wheel_l/r, exhaust_tip.
+pub const DOC: &str = r#"- hauler_tractor: an articulated dump truck's front half, origin = the articulation pin on the ground, facing +X: hitch forks, rails, front axle, cab platform with ladders and handrails, sloping engine hood with louvred doors, grille, bumper with head lamps, exhaust. axle [x, z] ([1.85, 0.78]), track (2.2), tyre [diameter, width] ([1.6, 0.6]), steer [x, y, z] ([0.8, 0.46, 0.92] base pins of the steering cylinders), steer_radius (0.05), hitch_z ([0.5, 1.3]), platform_z (1.78), cab [rear x, front x] ([0.54, 2.12]: its front a little ahead of the axle, as on real ones; the ladder fills the space between the tyre and the rear x, at least 0.35 m), cab_width (1.46), hood_top (2.5), hood_drop (0.55 to the nose), nose (4.3: well ahead of the wheels; from there on the engine bay is closed with side panels, shorter it looks like a loader's tail), fenders (true). Anchors: cab_mount, steer_base_l/r, axle, wheel_l/r, exhaust_tip.
 - hauler_frame: the rear half on a hinge about z at the same origin: hitch ears, oscillation drum with its bolted ring, box rails, two drive axles on walking beams, body hinge ears, hoist cylinder bases, body rest pads. axles [x, x] ([-2.75, -4.45]), axle_z (0.78), track, tyre, steer [x, y, z] ([-0.445, 0.44, 0.92] rod pins), steer_radius, hitch_z, body_hinge [x, z] ([-5.0, 1.5]), hoist [x, y, z] ([-1.55, 0.62, 0.94]), hoist_radius (0.08). Anchors: body_hinge, hoist_base_l/r, steer_rod_l/r, wheel_ml/mr (middle axle), wheel_rl/rr, pads.
 - haul_body: the dump body, origin = the hinge's middle, hinge y -68 (tipped) to 0: floor with chines, tail chute rising to the back, ribbed sides, leaning front wall with a rock guard, top rail. width (2.7), front (4.2 hinge to the floor's front), tail (0.75 behind the hinge), height (1.45 floor to rail), floor (0.24 floor above the hinge), tail_rise (0.5), ribs (5 a side), hoist [x, y, z] ([1.5, 0.62, 0.0] rod pins), hoist_radius (0.08), rail_y (0.36 = the frame's rails: its hinge ears and rest pads). Roles paint, inside (worn steel), metal, rubber. Anchors: hoist_l/r, floor_front, tail.
 Joining them: root = hauler_tractor; hauler_frame at [0,0,0] on hinge z (-42 to 42) with contacts pin at [0,0,0.5] and [0,0,1.3]; haul_body at body_hinge. Cylinders: steer_l/r tractor -> frame, hoist_l/r frame -> body. Tyres (kind tyre, tread rock) are your own parts at the wheel anchors. Roles of both halves: paint, hood, chassis (frames and hitch), weight (the bumper), lip (fender edge), dark, cast, metal, tread, lens, red, amber, exhaust, rubber; chassis, weight and hood are paint when left out: give the first two a dark grey. A drive shaft with its joint crosses the hinge."#;
@@ -42,11 +42,11 @@ impl Default for HaulerTractor {
             steer_radius: 0.05,
             hitch_z: [0.5, 1.3],
             platform_z: 1.78,
-            cab: [0.6, 1.95],
+            cab: [0.54, 2.12],
             cab_width: 1.46,
             hood_top: 2.5,
-            hood_drop: 0.42,
-            nose: 3.75,
+            hood_drop: 0.55,
+            nose: 4.3,
             fenders: true,
         }
     }
@@ -635,7 +635,8 @@ impl HaulBody {
             up: [0.0, 0.0, 1.0],
             reach: f + t,
             height: h,
-            bed: Some([[-t, -hw, z0], [f + 0.36, hw, z0 + h]]),
+            // (Up to the headboard's foot: its ribs outside stay painted.)
+            bed: Some([[-t, -hw, z0], [f, hw, z0 + h]]),
             hollow: None,
         }
     }
