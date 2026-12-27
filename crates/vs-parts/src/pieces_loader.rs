@@ -1532,7 +1532,6 @@ impl LoaderRear {
         let s = self.steer.map(|v| v as f32);
         let (ax, az) = (self.axle[0] as f32, self.axle[1] as f32);
         let t = 0.5 * self.track as f32;
-        let e = self.stack();
         named(vec![
             (
                 "cab_mount",
