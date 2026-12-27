@@ -352,7 +352,7 @@ pub fn missing(scene: &Scene, m: &CustomMachine, spec: &GameSpec) -> Vec<String>
         }
         Kind::Trailer => {
             if spec.wheels.len() < 2 {
-                out.push("wheels (a trailer needs two or more)".into());
+                out.push("wheels (a trailer needs two or more: make each wheel a part of its own, named wheel_..., with the tyre in it, not a detail of the frame)".into());
             }
             if !spec.sheet.contains_key("hitch") {
                 out.push("sheet.hitch (with a HITCH_ place)".into());
