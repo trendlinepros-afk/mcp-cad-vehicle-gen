@@ -446,7 +446,9 @@ fn rubbed(rubs: &[vs_scene::Rub], node: usize, p: Vec3, n: Vec3) -> (f32, Vec3) 
                         && n.dot(mid) < -0.2 * mid.length()
                         // (Not the flanks of the ribs outside the walls.)
                         && (n.x.abs() < 0.7 && p.x < hi.x - 0.004
-                            || p.y.abs() < hi.y - 0.05 && p.x > lo.x + 0.7 * (hi.x - lo.x));
+                            || n.x.abs() >= 0.7
+                                && p.y.abs() < hi.y - 0.05
+                                && p.x > lo.x + 0.7 * (hi.x - lo.x));
                 if within && inward {
                     1.0 - 0.6 * (h / r.height.max(1e-3)).clamp(0.0, 1.0)
                 } else {
