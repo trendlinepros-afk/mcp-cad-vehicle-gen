@@ -834,17 +834,19 @@ pub fn shade(r: &Recipe, ctx: &Ctx) -> Texel {
         // Old grease pressed out round the pins, dust stuck to its rim.
         if ctx.grease > 0.0 && used > 0.0 {
             let n = fbm3(ctx.p * 55.0, 4, r.seed ^ 83);
+            let g = ctx.grease;
+            // Solid at the joint itself, in the gap where the parts meet.
             let black = smoothstep(
-                0.55,
-                0.85,
-                ctx.grease * 0.8 + (n - 0.5) * 0.7 + (1.0 - ctx.ao) * 0.5,
+                0.62,
+                0.95,
+                g * 0.85 + (n - 0.5) * 0.35 + (1.0 - ctx.ao) * 0.4 * g,
             );
-            let rim = smoothstep(0.2, 0.7, ctx.grease * 0.8 + (n - 0.5) * 0.8);
-            t.albedo = mix(
-                t.albedo,
-                t.albedo * 0.45 + Vec3::new(0.03, 0.028, 0.025),
-                rim * 0.22 * used,
-            );
+            // Round it a smooth grey film of dust on oil. (Never a tint of
+            // the paint in patches: dark yellow reads as spots of rust.)
+            let film = smoothstep(0.1, 0.9, g) * (0.75 + 0.5 * n);
+            let dust = Vec3::new(0.085, 0.076, 0.064);
+            t.albedo = mix(t.albedo, dust, (film * 0.42 * used).clamp(0.0, 0.5));
+            t.rough = lerp(t.rough, 0.75, (film * 0.5 * used).clamp(0.0, 0.5));
             let k = (black * 0.85 * used).clamp(0.0, 0.85);
             t.albedo = mix(t.albedo, Vec3::new(0.03, 0.026, 0.022), k);
             t.rough = lerp(t.rough, 0.42 + 0.3 * n, k);

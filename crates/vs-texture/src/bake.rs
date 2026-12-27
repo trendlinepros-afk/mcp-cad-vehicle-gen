@@ -563,7 +563,7 @@ impl Places {
     }
 
     fn grease(&self, p: Vec3) -> f32 {
-        let r0 = 0.09 * self.scale;
+        let r0 = 0.07 * self.scale;
         self.pins
             .iter()
             .map(|(c, axis)| {
@@ -574,7 +574,7 @@ impl Places {
                 }
                 let r = (d - *axis * along).length();
                 let ends = 1.0 - (along.abs() / (0.8 * self.scale)).powi(3);
-                (1.0 - (r - r0) / (1.5 * r0)).clamp(0.0, 1.0) * ends
+                (1.0 - (r - r0) / r0).clamp(0.0, 1.0) * ends
             })
             .fold(0.0, f32::max)
     }
