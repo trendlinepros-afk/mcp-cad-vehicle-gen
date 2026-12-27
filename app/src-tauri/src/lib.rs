@@ -515,6 +515,15 @@ fn show_problem_report(state: tauri::State<'_, AppState>) -> Result<(), String> 
     open_with_system(&path.ok_or("no report saved yet")?, true)
 }
 
+/// Where players bring their problem reports.
+const DISCORD: &str = "https://discord.gg/Nbzq9k9Hc3";
+
+/// Open the Discord in the user's own browser.
+#[tauri::command]
+fn open_discord() -> Result<(), String> {
+    open_with_system(std::path::Path::new(DISCORD), false)
+}
+
 // ---- Spec research ----------------------------------------------------------
 
 /// Look up the machine's real dimensions from its make and model, and save
@@ -1424,6 +1433,7 @@ pub fn run() {
             licence_text,
             save_problem_report,
             show_problem_report,
+            open_discord,
             chat_limit,
             set_chat_limit,
             list_pins,

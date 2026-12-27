@@ -12,7 +12,7 @@ Every push to `main` builds a Windows installer on GitHub Actions and publishes 
 
 ## Licence
 
-Vehicle Studio is free for **non-commercial use** only: see [LICENSE.txt](LICENSE.txt). Exported machines carry [a mark](docs/WATERMARK.md) that shows they were made with it. Problems are reported on Discord.
+Vehicle Studio is free for **non-commercial use** only: see [LICENSE.txt](LICENSE.txt). Exported machines carry [a mark](docs/WATERMARK.md) that shows they were made with it. Problems are reported on [Discord](https://discord.gg/Nbzq9k9Hc3).
 
 ## Layout
 

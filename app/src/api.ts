@@ -345,10 +345,11 @@ export const api = {
   /** Make the Claude Desktop extension and open it; returns where it is. */
   addToClaude: () => invoke<string>("add_to_claude"),
   testConnection: () => invoke<Check[]>("test_connection"),
-  licenceText: (which: "third-party" | "lgpl" | "occt-exception") => invoke<string>("licence_text", { which }),
+  licenceText: (which: "own" | "third-party" | "lgpl" | "occt-exception") => invoke<string>("licence_text", { which }),
   saveProblemReport: (window: { about: string[]; errors: string[]; note: string }) =>
     invoke<{ path: string; text: string }>("save_problem_report", { window }),
   showProblemReport: () => invoke<void>("show_problem_report"),
+  openDiscord: () => invoke<void>("open_discord"),
   mcpInfo: () => invoke<McpInfo>("mcp_info"),
   listPins: (path: string) => invoke<Pin[]>("list_pins", { path }),
   addPin: (

@@ -129,7 +129,7 @@ pub fn write(f: &Facts, scrub: &Scrubber) -> String {
     format!(
         "Vehicle Studio (beta): problem report, {}\n\n\
 This file was saved on this PC only. Vehicle Studio has not sent it to anyone.\n\
-Read it, delete anything you don't want to share, then post it in our Discord.\n\
+Read it, delete anything you don't want to share, then post it in our Discord: https://discord.gg/Nbzq9k9Hc3\n\
 It holds no API key, photos or models. Your name, folders, project files and web pages are taken out.\n\n{}",
         f.made,
         scrub.clean(&body)

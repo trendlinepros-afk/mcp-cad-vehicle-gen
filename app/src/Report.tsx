@@ -53,6 +53,7 @@ export function ReportProblem() {
           {busy ? "Saving…" : "Save the report"}
         </button>
         {saved && <button onClick={() => api.showProblemReport().catch((e) => setError(String(e)))}>Show the file</button>}
+        <button onClick={() => api.openDiscord().catch((e) => setError(String(e)))}>Open our Discord</button>
       </div>
       {error && <p className="error-text small">{error}</p>}
       {saved && (

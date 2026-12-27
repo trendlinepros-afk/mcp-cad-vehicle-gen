@@ -78,7 +78,7 @@ ChatGPT stops waiting for a step after 60 seconds, and painting a large machine 
 | A blank window | Done | A crash of the interface shows a page with "Reopen" and the problem report. |
 | No usage data without asking | Done | None is sent. The app asks GitHub for a newer version when it starts, which shows GitHub the PC's address like any download. Settings says so. |
 | Says it's beta | Done | Beside the name, and in Settings. |
-| "Report a problem" | Done, not tried on Windows | Saves a text file on the desktop and shows all of it. Key, photos, models, user name, folders, project files, e-mail and web pages are taken out (tested). It sends nothing; players post it in the Discord. A button that opens the Discord needs its invite link. |
+| "Report a problem" | Done, not tried on Windows | Saves a text file on the desktop and shows all of it. Key, photos, models, user name, folders, project files, e-mail and web pages are taken out (tested). It sends nothing; players post it in the Discord, which a button beside it opens. |
 | Clean uninstall | Done, not tried on Windows | The uninstaller removes the program and downloaded textures. With "Delete the application data" ticked it also removes the settings and the saved API key. Projects in Documents always stay. An extension added to Claude is removed in Claude, and Settings says so. |
 | Never deletes a project by itself | Done | The app has no delete button. An AI's delete needs the project's name and moves the folder to `_deleted`. |
 
@@ -130,6 +130,5 @@ On a clean Windows 10 and a clean Windows 11, without developer tools:
 
 Still open:
 
-1. The Discord's invite link, for a button in the app.
-2. Making and keeping the update key (three steps above). It costs nothing.
-3. The day it is announced.
+1. Making and keeping the update key (three steps above). It costs nothing.
+2. The day it is announced.
