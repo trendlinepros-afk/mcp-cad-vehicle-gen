@@ -445,7 +445,7 @@ fn rubbed(rubs: &[vs_scene::Rub], node: usize, p: Vec3, n: Vec3) -> (f32, Vec3) 
                     || n.z.abs() < 0.7
                         && n.dot(mid) < -0.2 * mid.length()
                         // (Not the flanks of the ribs outside the walls.)
-                        && (n.x.abs() < 0.7
+                        && (n.x.abs() < 0.7 && p.x < hi.x - 0.004
                             || p.y.abs() < hi.y - 0.05 && p.x > lo.x + 0.7 * (hi.x - lo.x));
                 if within && inward {
                     1.0 - 0.6 * (h / r.height.max(1e-3)).clamp(0.0, 1.0)
@@ -514,12 +514,16 @@ impl Places {
                 && lo.z < 0.12 * size.z;
             let track = size.x > 1.0 && name.starts_with("track") && lo.z < 0.1;
             let drum = name.contains("trommel") || name.contains("drum");
+            // Hung on plain hinges, never greased.
+            let light = ["gate", "door", "hatch", "cover", "lid", "flap"]
+                .iter()
+                .any(|w| name.contains(w));
             if wheel || track || (drum && size.x > 0.8) {
                 throwers.push((i, lo, hi));
             }
             match n.joint {
                 vs_scene::Joint::Revolute { axis, min, max, .. }
-                    if !wheel && !drum && max - min < 6.2 =>
+                    if !wheel && !drum && !light && max - min < 6.2 =>
                 {
                     let turn = match n.parent {
                         Some(p) => world[p],
@@ -569,7 +573,8 @@ impl Places {
                     return 0.0;
                 }
                 let r = (d - *axis * along).length();
-                (1.0 - (r - r0) / (1.5 * r0)).clamp(0.0, 1.0)
+                let ends = 1.0 - (along.abs() / (0.8 * self.scale)).powi(3);
+                (1.0 - (r - r0) / (1.5 * r0)).clamp(0.0, 1.0) * ends
             })
             .fold(0.0, f32::max)
     }
