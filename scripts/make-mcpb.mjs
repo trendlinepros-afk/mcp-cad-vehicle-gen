@@ -28,6 +28,7 @@ if (process.env.BUNDLE_OCCT === "true" && existsSync(worker)) {
   // The licence texts travel with the OpenCascade libraries.
   cpSync(`${app}/licenses`, dir, { recursive: true });
 }
+copyFileSync("LICENSE.txt", join(dir, "LICENSE.txt"));
 copyFileSync("THIRD-PARTY-LICENSES.md", join(dir, "THIRD-PARTY-LICENSES.md"));
 const run = (args) => execSync(`npx --yes ${MCPB} ${args}`, { stdio: "inherit" });
 run(`validate "${join(dir, "manifest.json")}"`);

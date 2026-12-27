@@ -387,6 +387,7 @@ async fn test_connection(app: tauri::AppHandle) -> Result<Vec<vs_mcp::connect::C
 #[tauri::command]
 fn licence_text(which: String) -> Result<&'static str, String> {
     Ok(match which.as_str() {
+        "own" => include_str!("../../../LICENSE.txt"),
         "third-party" => include_str!("../../../THIRD-PARTY-LICENSES.md"),
         "lgpl" => include_str!("../licenses/LICENSE_LGPL_21.txt"),
         "occt-exception" => include_str!("../licenses/OCCT_LGPL_EXCEPTION.txt"),

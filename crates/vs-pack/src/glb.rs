@@ -91,10 +91,11 @@ impl Doc {
                 .iter()
                 .filter(|p| !p.indices.is_empty())
                 .map(|p| {
-                    let pos: Vec<u8> = p.positions.iter().flatten().flat_map(|f| f.to_le_bytes()).collect();
+                    let points = vs_mark::mark_points(&p.positions);
+                    let pos: Vec<u8> = points.iter().flatten().flat_map(|f| f.to_le_bytes()).collect();
                     let pv = view(&mut bin, &pos, 34962);
                     let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
-                    for q in &p.positions {
+                    for q in &points {
                         for k in 0..3 {
                             lo[k] = lo[k].min(q[k]);
                             hi[k] = hi[k].max(q[k]);
@@ -144,7 +145,7 @@ impl Doc {
             .filter(|&i| self.nodes[i].parent.is_none())
             .collect();
         let mut doc = json!({
-            "asset": { "version": "2.0", "generator": generator },
+            "asset": { "version": "2.0", "generator": generator, "extras": { vs_mark::TAG_KEY: vs_mark::TAG } },
             "scene": 0,
             "scenes": [{ "nodes": roots }],
             "nodes": nodes,

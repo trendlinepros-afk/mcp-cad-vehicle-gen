@@ -15,6 +15,7 @@ uuid = { version = "1", features = ["v4", "serde"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 tempfile = "3"
 vs-kernel = { path = "crates/vs-kernel" }
+vs-mark = { path = "crates/vs-mark" }
 vs-project = { path = "crates/vs-project" }
 vs-scene = { path = "crates/vs-scene" }
 vs-knowledge = { path = "crates/vs-knowledge" }

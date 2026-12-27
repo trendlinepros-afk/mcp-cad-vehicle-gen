@@ -5521,6 +5521,7 @@ version = "0.1.0"
 dependencies = [
  "glam 0.34.3",
  "serde_json",
+ "vs-mark",
  "vs-scene",
 ]
 
@@ -5547,6 +5548,10 @@ version = "0.1.0"
 dependencies = [
  "serde",
 ]
+
+[[package]]
+name = "vs-mark"
+version = "0.1.0"
 
 [[package]]
 name = "vs-mcp"
@@ -5603,6 +5608,7 @@ dependencies = [
  "serde",
  "serde_json",
  "vs-kernel",
+ "vs-mark",
  "vs-parts",
  "vs-render",
  "vs-scene",

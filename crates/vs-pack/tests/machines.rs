@@ -7,6 +7,31 @@ use vs_kernel::preview::PreviewKernel;
 use vs_pack::GameSpec;
 use vs_parts::custom::CustomMachine;
 
+/// The tag, and the pattern in every coordinate (docs/WATERMARK.md).
+fn carries_the_mark(glb: &[u8]) {
+    let (json, bin) = vs_pack::glb::read(glb).unwrap();
+    assert_eq!(json["asset"]["extras"][vs_mark::TAG_KEY], vs_mark::TAG);
+    let mut all = Vec::new();
+    for p in json["meshes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|m| m["primitives"].as_array().unwrap())
+    {
+        let a = &json["accessors"][p["attributes"]["POSITION"].as_u64().unwrap() as usize];
+        let v = &json["bufferViews"][a["bufferView"].as_u64().unwrap() as usize];
+        let at = v["byteOffset"].as_u64().unwrap() as usize;
+        let len = v["byteLength"].as_u64().unwrap() as usize;
+        all.extend(
+            bin[at..at + len]
+                .chunks_exact(4)
+                .map(|b| f32::from_le_bytes(b.try_into().unwrap())),
+        );
+    }
+    let found = vs_mark::find(all);
+    assert!(found.marked && found.matching == found.checked, "{found:?}");
+}
+
 fn passes(machine: &str, game: &str) {
     let m: CustomMachine = serde_json::from_str(machine).unwrap();
     let spec: GameSpec = serde_json::from_str(game).unwrap();
@@ -20,6 +45,8 @@ fn passes(machine: &str, game: &str) {
     assert!(r.warnings.is_empty(), "{:?}", r.warnings);
     let files = vs_pack::export::files(&out.zip);
     assert!(vs_pack::export::scan(&files, &[]).is_empty());
+    let glb = &files.iter().find(|f| f.0.ends_with(".glb")).unwrap().1;
+    carries_the_mark(glb);
     for (line, bad) in vs_pack::cyl::report_with(&scene, &m, &spec.cylinders) {
         assert!(bad.is_empty(), "{line}: {bad:?}");
     }

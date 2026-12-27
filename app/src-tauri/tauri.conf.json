@@ -31,7 +31,9 @@
       "nsis"
     ],
     "createUpdaterArtifacts": false,
+    "licenseFile": "../../LICENSE.txt",
     "resources": {
+      "../../LICENSE.txt": "LICENSE.txt",
       "../../THIRD-PARTY-LICENSES.md": "THIRD-PARTY-LICENSES.md",
       "licenses/LICENSE_LGPL_21.txt": "LICENSE_LGPL_21.txt",
       "licenses/OCCT_LGPL_EXCEPTION.txt": "OCCT_LGPL_EXCEPTION.txt"

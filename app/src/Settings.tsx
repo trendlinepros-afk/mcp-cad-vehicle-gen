@@ -18,6 +18,7 @@ function fill(guide: string, mcp: McpInfo) {
 }
 
 const LICENCES = [
+  ["own", "Vehicle Studio"],
   ["third-party", "All software used"],
   ["lgpl", "Open CASCADE: LGPL 2.1"],
   ["occt-exception", "Open CASCADE: exception"],
@@ -229,6 +230,13 @@ export function Settings() {
           </p>
         )}
         <h4>Licences</h4>
+        <p className="muted small">
+          Vehicle Studio is free for non-commercial use. You may not sell machines made with it or use it in paid work.
+        </p>
+        <p className="muted small">
+          Every machine you export carries a small hidden mark that shows it was made here. It holds nothing about you, your PC
+          or your project.
+        </p>
         <div className="row wrap">
           {LICENCES.map(([which, label]) => (
             <button key={which} className={licence?.which === which ? "active" : ""} onClick={() => showLicence(which)}>

@@ -1,11 +1,11 @@
 # Free public version: where it stands
 
-Checked on 26 December 2026, last after round 3. **Done** means built and tested here (on Linux, with the app's window in a browser and a stand-in backend). **Not tried on Windows** means exactly that. These changes reach players only with the next release.
+Checked on 27 December 2026, after round 3 and the owner's answers. **Done** means built and tested here (on Linux, with the app's window in a browser and a stand-in backend). **Not tried on Windows** means exactly that. These changes reach players only with the next release.
 
 ## Decide first
 
-1. **The repository and its releases are already public.** Anyone can find and download the app today, although the brief wants nothing public yet. Making the repository private also stops the update check and the download link, which use its public releases (see Updates).
-2. **A commit shows a private e-mail address.** One commit (`3f317c7`, made on GitHub's website) has a personal Gmail address as its author. Only rewriting history removes it, and copies may exist already. To stop it happening again: GitHub, Settings, Emails, "Keep my email addresses private".
+1. **The repository and its releases are public, and stay so for now** (owner's decision). Making it private later also stops the update check and the download link, which use its public releases (see Updates).
+2. **The e-mail address in the first commit is removed.** History was rewritten on 27 December 2026, so every commit and tag has a new number. GitHub can keep showing the old commit to someone who knows its number until its support clears it. To stop it happening again: GitHub, Settings, Emails, "Keep my email addresses private".
 3. **Try the installer on a clean Windows 10 and a clean Windows 11.** Nobody has. The list is at the end.
 
 ## No costs or keys of ours
@@ -18,9 +18,9 @@ Checked on 26 December 2026, last after round 3. **Done** means built and tested
 | Say what it costs before it runs | Done | Research and chat say beside the button that they spend the player's money and where they stop, and ask once before the first run. |
 | Spending limit for the chat | Done | $3.00 per message to begin with, changed under the chat box. It is checked before every request, so the last request can go somewhat over. Research works the same way. Amounts are estimates from list prices. |
 | A good machine without research | Done; judged in round 3 | Four new AI sessions built a dozer, a wheel loader, an articulated hauler and a wash plant from the app's texts alone, without research or photos. The last three passed the pack check. Strict reviewers still tell the finished machines from real ones (scores in the round 3 hand-back). |
-| Search source, history and installer for keys, tokens, e-mail and private paths | Done | Source and all commits up to round 3: no keys or tokens. E-mail: the commit above, otherwise only no-reply addresses. Paths: six lines in old commits name a temporary folder of the build session, with no person's name. Installer v0.1.32: no keys or tokens; the programs contain only the build machine's paths and an OpenSSL author's address. |
+| Search source, history and installer for keys, tokens, e-mail and private paths | Done | Source and all commits up to round 3: no keys or tokens. E-mail: only no-reply addresses, since the first commit was corrected. Paths: six lines in old commits name a temporary folder of the build session, with no person's name. Installer v0.1.32: no keys or tokens; the programs contain only the build machine's paths and an OpenSSL author's address. |
 | The update check carries no token | Done | It asks GitHub's public address without signing in. |
-| Updates need a public place | Works today, **needs owner** if the repository goes private | Then downloads need a public home, for example a second repository that holds only releases. |
+| Updates need a public place | Done: the repository stays public for now | If it goes private, downloads need a public home, for example a second repository that holds only releases. |
 
 ## Connecting
 
@@ -57,6 +57,8 @@ ChatGPT stops waiting for a step after 60 seconds, and painting a large machine 
 
 | Line of the brief | State | Notes |
 | --- | --- | --- |
+| Licence of the app itself | Done | Free for non-commercial use only (`LICENSE.txt`): shown by the installer and in Settings, About this beta. Written in plain words, not checked by a lawyer. |
+| Exported machines show where they were made | Done | A hidden mark: `docs/WATERMARK.md`, read by `tools/check-watermark.mjs`. |
 | Every library and its licence in the app | Done | Settings, About this beta, Licences. The installer also gets the full licence texts, collected at build time; 12 packages come without a text and are named in the file. |
 | Open CASCADE's conditions | Done, in the installer since v0.1.34 | LGPL 2.1 with its exception: used as separate DLLs that can be replaced, with both texts in the installer and in the app and the source named. The texts are in this repository, so a cached OCCT build doesn't matter. This is not legal advice. |
 | Reference photos never go into an export | Done | Exports are made from the model and the app's own baked maps. A test puts a photo in a project and looks for it in the exported model. |
@@ -70,13 +72,13 @@ ChatGPT stops waiting for a step after 60 seconds, and painting a large machine 
 | --- | --- | --- |
 | Test on clean Windows 10 and 11, and uninstall | **Needs owner** | See the list below. |
 | Starts without developer tools | Fixed, proven by the v0.1.34 build | In v0.1.32 the connector (`vehicle-studio-mcp.exe`) needed `VCRUNTIME140.dll`, which a clean PC may not have, so Claude could not have started it. It is now built in, and the workflow checks. The app itself never needed it; the CAD engine has its own copy. |
-| Signed installer | **Needs owner** | See below. |
+| Signed installer | Won't be done (owner's decision) | Players see Windows' warning; see below. |
 | Lowest memory and graphics card | Estimate only | 64-bit Windows 10 or 11, about 8 GB of memory, a graphics card with DirectX 12. Measured here: painting the default excavator took 600 MB and one minute on 4 shared cores. No other figure is measured. |
 | PC without a good graphics card | Done, with a limit | A message says why and what to do; the rest of the app works. The crash in the older drawing method (WebGL 2) has a fix since v0.1.34 that nobody has tried in a browser without WebGPU, so such a PC may still get the message. |
 | A blank window | Done | A crash of the interface shows a page with "Reopen" and the problem report. |
 | No usage data without asking | Done | None is sent. The app asks GitHub for a newer version when it starts, which shows GitHub the PC's address like any download. Settings says so. |
 | Says it's beta | Done | Beside the name, and in Settings. |
-| "Report a problem" | Done, not tried on Windows | Saves a text file on the desktop and shows all of it. Key, photos, models, user name, folders, project files, e-mail and web pages are taken out (tested). It sends nothing. **Needs owner:** where players should send it. |
+| "Report a problem" | Done, not tried on Windows | Saves a text file on the desktop and shows all of it. Key, photos, models, user name, folders, project files, e-mail and web pages are taken out (tested). It sends nothing; players post it in the Discord. A button that opens the Discord needs its invite link. |
 | Clean uninstall | Done, not tried on Windows | The uninstaller removes the program and downloaded textures. With "Delete the application data" ticked it also removes the settings and the saved API key. Projects in Documents always stay. An extension added to Claude is removed in Claude, and Settings says so. |
 | Never deletes a project by itself | Done | The app has no delete button. An AI's delete needs the project's name and moves the folder to `_deleted`. |
 
@@ -84,12 +86,12 @@ ChatGPT stops waiting for a step after 60 seconds, and painting a large machine 
 
 ### The installer (Windows' "unknown publisher" warning)
 
-Costs money and proves the owner's identity, so only the owner can do it. Choose one:
+**The owner decided not to buy a certificate.** Players will see "Windows protected your PC" and must click **More info**, then **Run anyway**: say so on the download page. If that changes, there are two ways:
 
 - **Azure Artifact Signing**, about $10 a month. Needs a paid Azure subscription and an identity check. Microsoft lists individuals in the USA and Canada, and organisations with three years of tax history; some reports say new individuals are on hold.
 - **An OV certificate** from a certificate company, about $150 to $500 a year, with the key on a hardware token or in their cloud.
 
-Neither removes the warning at once: Microsoft says it fades after some weeks and hundreds of clean installs. Afterwards: add the signing login as GitHub Actions secrets and a sign command to the workflow. Until then players see "Windows protected your PC" and must click **More info**, then **Run anyway**.
+Neither removes the warning at once: Microsoft says it fades after some weeks and hundreds of clean installs. Afterwards: add the signing login as GitHub Actions secrets and a sign command to the workflow.
 
 ### Updates
 
@@ -116,13 +118,18 @@ On a clean Windows 10 and a clean Windows 11, without developer tools:
 7. Update from the version before.
 8. Uninstall once without and once with "Delete the application data". The projects in Documents should stay both times; with it ticked, the API key should be gone from the Windows credential store (Credential Manager, Windows Credentials).
 
-## Only the owner can decide
+## The owner's decisions (27 December 2026)
 
-1. Whether the repository stays public, and where downloads live if it doesn't.
-2. Whether to rewrite history to remove the e-mail address in commit `3f317c7`.
-3. Buying a signing certificate for the installer, and which one.
-4. Making and keeping the update key (three steps above).
-5. Where players send problem reports (e-mail, GitHub issues, a form).
-6. Whether ChatGPT is supported only through its desktop app (advised) or also on the web.
-7. The licence the free app is given out under, its name and its price.
-8. The day it goes public.
+1. The repository stays public for now.
+2. The e-mail address is removed from the history.
+3. No signing certificate for the installer.
+4. Problem reports go to the Discord.
+5. ChatGPT: only through its desktop app.
+6. The app is called Vehicle Studio, is free, and may not be used for commercial purposes.
+7. Exported machines carry a mark, so the website can tell where they were made.
+
+Still open:
+
+1. The Discord's invite link, for a button in the app.
+2. Making and keeping the update key (three steps above). It costs nothing.
+3. The day it is announced.

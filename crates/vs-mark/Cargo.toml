@@ -1,0 +1,9 @@
+[package]
+name = "vs-mark"
+version = "0.1.0"
+description = "The mark that tells a model was made with this app: a tag in the file and a pattern in its shape."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]

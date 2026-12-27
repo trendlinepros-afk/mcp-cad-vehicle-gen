@@ -194,7 +194,7 @@ pub fn glb(scene: &Scene, maps: &dyn Fn(usize, usize) -> Option<(String, MapFile
 
     let mut meshes: Vec<Value> = Vec::new();
     let primitive = |b: &mut Builder, m: &MeshData, material: usize| -> Value {
-        let pos: Vec<f32> = m.positions.iter().flatten().copied().collect();
+        let pos = vs_mark::mark_points(&m.positions).concat();
         let nor: Vec<f32> = m.normals.iter().flatten().copied().collect();
         let mut attrs = json!({
             "POSITION": b.floats(&pos, 3, "VEC3", true),
@@ -263,7 +263,7 @@ pub fn glb(scene: &Scene, maps: &dyn Fn(usize, usize) -> Option<(String, MapFile
 
     b.align();
     let mut doc = json!({
-        "asset": { "version": "2.0", "generator": "Vehicle Studio" },
+        "asset": { "version": "2.0", "generator": "Vehicle Studio", "extras": { vs_mark::TAG_KEY: vs_mark::TAG } },
         "scene": 0,
         "scenes": [{ "name": "machine", "nodes": [root] }],
         "nodes": nodes,

@@ -10,6 +10,10 @@
 
 Every push to `main` builds a Windows installer on GitHub Actions and publishes it as the [latest release](https://github.com/trendlinepros-afk/mcp-cad-vehicle-gen/releases/latest). Run the `-setup.exe`. Installed copies check for a new release on start-up and offer **Download and install**.
 
+## Licence
+
+Vehicle Studio is free for **non-commercial use** only: see [LICENSE.txt](LICENSE.txt). Exported machines carry [a mark](docs/WATERMARK.md) that shows they were made with it. Problems are reported on Discord.
+
 ## Layout
 
 | Path | What it is |
@@ -23,6 +27,7 @@ Every push to `main` builds a Windows installer on GitHub Actions and publishes 
 | `knowledge/` + `crates/vs-knowledge` | Built-in machinery knowledge base: articles, machine-class data, engineering calculators |
 | `crates/vs-fit` | Photo matching: camera solve, machine masks, silhouette scores, overlays |
 | `crates/vs-research` | Spec research by make/model (Claude API + web search), mapping specs onto parameters |
+| `crates/vs-mark` | The mark in every exported machine |
 | `crates/vs-mcp` | `vehicle-studio-mcp`: the MCP server for Claude Desktop / Claude Code |
 | `crates/vs-build` | Build on the OpenCascade worker with preview fallback (shared by app and MCP) |
 | `crates/vs-occt` | OpenCascade kernel (our `cxx` bridge): fillets, chamfers, booleans, tessellation |

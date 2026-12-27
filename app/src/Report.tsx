@@ -38,8 +38,8 @@ export function ReportProblem() {
     <>
       <p className="muted small">
         Saves a text file on your desktop with the app's version, your Windows version and graphics card, the connection
-        test and the latest errors. It leaves out your key, photos, models, name and folders. Nothing is sent: you read it
-        and decide who gets it.
+        test and the latest errors. It leaves out your key, photos, models, name and folders. Nothing is sent: read it, then
+        post the file in our Discord.
       </p>
       <textarea
         className="report-note"

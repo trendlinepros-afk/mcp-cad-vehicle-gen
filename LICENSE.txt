@@ -1,0 +1,44 @@
+VEHICLE STUDIO: LICENCE FOR FREE, NON-COMMERCIAL USE
+
+Copyright (c) 2026 the owner of Vehicle Studio. All rights not given here
+are reserved.
+
+1. WHAT YOU MAY DO
+   You may install and use Vehicle Studio free of charge, on as many of your
+   own PCs as you like, for non-commercial purposes. You may share machines
+   you make with it, such as game mods, free of charge and for
+   non-commercial purposes.
+
+2. WHAT YOU MAY NOT DO
+   You may not use Vehicle Studio for commercial purposes. That means any
+   use meant to earn money or to serve a business. For example, you may not:
+   - sell machines, models, pictures or packs made with it, or offer them
+     behind a payment;
+   - use it, or what you made with it, in paid work or in a product or
+     service that is sold;
+   - sell, rent or charge for Vehicle Studio or a copy of it.
+   If you want to do any of this, ask the owner for permission first.
+
+3. PASSING IT ON
+   Please send others to the official download instead of passing on copies.
+   You may not publish changed versions of Vehicle Studio.
+
+4. THE MARK IN EXPORTED MACHINES
+   Every machine you export carries a mark that shows it was made with
+   Vehicle Studio. It holds nothing about you, your PC or your project.
+   Please don't remove it.
+
+5. OTHER PEOPLE'S SOFTWARE
+   Vehicle Studio contains software by others under their own licences,
+   which come with it and which this licence does not limit. In particular
+   it uses Open CASCADE Technology under the GNU LGPL 2.1 with its
+   exception: you may change and replace that library for your own use, and
+   reverse engineer Vehicle Studio as far as needed to debug such changes.
+
+6. NO WARRANTY
+   Vehicle Studio is a beta and is provided as it is, without any warranty.
+   As far as the law allows, its owner is not liable for any damage that
+   comes from using it.
+
+7. IF YOU BREAK THESE TERMS
+   Your permission to use Vehicle Studio ends.
