@@ -5,7 +5,7 @@ Checked on 27 December 2026, after round 3 and the owner's answers. **Done** mea
 ## Decide first
 
 1. **The repository and its releases are public, and stay so for now** (owner's decision). Making it private later also stops the update check and the download link, which use its public releases (see Updates).
-2. **The e-mail address in the first commit is removed.** History was rewritten on 27 December 2026, so every commit and tag has a new number. GitHub can keep showing the old commit to someone who knows its number until its support clears it. To stop it happening again: GitHub, Settings, Emails, "Keep my email addresses private".
+2. **The e-mail address in the first commit is removed.** History was rewritten on 27 December 2026, so every commit has a new number. The old release tags still lead to the old first commit until the owner moves them (the build session may not change tags). GitHub can keep showing the old commit to someone who knows its number until its support clears it. To stop it happening again: GitHub, Settings, Emails, "Keep my email addresses private".
 3. **Try the installer on a clean Windows 10 and a clean Windows 11.** Nobody has. The list is at the end.
 
 ## No costs or keys of ours

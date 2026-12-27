@@ -186,7 +186,16 @@ fn try_server(exe: &Path, timeout: Duration) -> Result<usize, (String, String)> 
         }
     }
     drop(stdin);
-    let exited = child.try_wait().ok().flatten();
+    let mut exited = child.try_wait().ok().flatten();
+    if result.is_none() && Instant::now() < until {
+        // Its output closed before the time was up: it is ending, and the
+        // system says so a moment later.
+        let soon = Instant::now() + Duration::from_secs(1);
+        while exited.is_none() && Instant::now() < soon {
+            std::thread::sleep(Duration::from_millis(10));
+            exited = child.try_wait().ok().flatten();
+        }
+    }
     let _ = child.kill();
     let _ = child.wait();
 
@@ -454,7 +463,15 @@ mod tests {
             let f = d.join(name);
             std::fs::write(&f, format!("#!/bin/sh\n{body}\n")).unwrap();
             std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
-            try_server(&f, Duration::from_secs(2))
+            // (Another test starting a program just then can hold the file
+            // open for a moment: "text file busy".)
+            for _ in 0..50 {
+                match try_server(&f, Duration::from_secs(2)) {
+                    Err(e) if e.0.contains("busy") => std::thread::sleep(Duration::from_millis(20)),
+                    other => return other,
+                }
+            }
+            panic!("the test program stayed busy")
         };
         assert!(run("stops", "exit 3")
             .unwrap_err()
