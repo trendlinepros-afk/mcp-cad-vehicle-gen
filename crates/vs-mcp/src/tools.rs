@@ -413,10 +413,19 @@ impl Server {
         m: &vs_parts::custom::CustomMachine,
         scene: &vs_scene::Scene,
     ) -> (vs_pack::GameSpec, bool) {
-        if let Ok(s) = vs_project::read_json::<vs_pack::GameSpec>(&p.path.join(vs_pack::GAME_FILE))
-        {
-            return (s, false);
-        }
+        let saved = vs_project::read_json::<vs_pack::GameSpec>(&p.path.join(vs_pack::GAME_FILE));
+        // (Saved before the model had its wheels: those are drafted now.)
+        let no_wheels = |s: &vs_pack::GameSpec| {
+            s.wheels.is_empty()
+                && vs_pack::missing(scene, m, s)
+                    .iter()
+                    .any(|w| w.starts_with("wheels"))
+        };
+        let saved = match saved {
+            Ok(s) if !no_wheels(&s) => return (s, false),
+            Ok(s) => Some(s),
+            Err(_) => None,
+        };
         let spec: Option<MachineSpec> = vs_project::read_json(&p.path.join(SPEC_FILE)).ok();
         let value = |k: &str| {
             spec.as_ref()
@@ -438,10 +447,14 @@ impl Server {
             class: format!("{:?}", p.meta.machine_class).to_lowercase(),
         };
         let banned = Self::banned(p);
-        (
-            vs_pack::draft::draft(scene, m, &p.meta.name, &banned, &known),
-            true,
-        )
+        let draft = vs_pack::draft::draft(scene, m, &p.meta.name, &banned, &known);
+        match saved {
+            Some(mut s) => {
+                s.wheels = draft.wheels;
+                (s, false)
+            }
+            None => (draft, true),
+        }
     }
 
     /// The real machine's make and model, which must never reach the files.
